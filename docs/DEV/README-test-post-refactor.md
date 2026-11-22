@@ -93,11 +93,11 @@ Six items, collected from app-graph's port and the Sonnet review, all done in th
 ```bash
 cd ~/projects/digital-duck/graflang
 python -m pytest -q tests/test_recipes_api.py         # the new API: 15 passed
-python -m pytest -q                                   # the whole suite (offline; about 19 min)
+python -m pytest -q                                   # the whole suite (offline; about 16 min)
 git status --short                                    # then restore the rewritten cookbook outputs (see Setup)
 ```
 
-Expected: **GL_COUNT, no failures**. Before the follow-up of 2026-11-22 there were 3 failures for folders that did not exist; `cookbook_v2/stock_copy` is now named `cookbook_v2/stock_report` in the tests (its original is still `cookbook/stock_copy`), and the `cookbook_v2/pocketflow` port was dropped (the three graphs stay in `cookbook/pocketflow/`). Any *other* failure is a regression;
+Expected: **1952 passed, 2 skipped, no failures (about 16 min)**. Before the follow-up of 2026-11-22 there were 3 failures for folders that did not exist; `cookbook_v2/stock_copy` is now named `cookbook_v2/stock_report` in the tests (its original is still `cookbook/stock_copy`), and the `cookbook_v2/pocketflow` port was dropped (the three graphs stay in `cookbook/pocketflow/`). Any *other* failure is a regression;
 the likeliest suspects are items 2 and 3 (a cookbook recipe whose prompt relied on a value being expanded twice,
 or a command that needed a different `python3`).
 
@@ -378,6 +378,6 @@ git -C ~/projects/digital-duck/graflang checkout -- cookbook_pocketflow cookbook
 ## Numbers recorded at hand-over (2026-11-22)
 
 - zinet: 202 passed.
-- graflang `tests/test_recipes_api.py`: 15 passed. graflang full suite: GL_COUNT (before the stock_report/pocketflow follow-up: 1956 passed, 3 failed on folders that did not exist).
+- graflang `tests/test_recipes_api.py`: 15 passed. graflang full suite: 1952 passed, 2 skipped, 0 failed (before the stock_report/pocketflow follow-up: 1956 passed, 3 failed on folders that did not exist).
 - work-graph: 125 passed.
 - app-graph: 173 passed; `validate-all apps`: 47 passed, 0 failed, 10 warnings; todo backend from graph-code's cache: 22 passed, 0 calls, identical.
