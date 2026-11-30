@@ -44,4 +44,5 @@ httpx<0.28
 pytest==8.3.3  # pytest-asyncio 0.21 (pinned by fief) breaks on pytest 8.4+
 pytest-asyncio>=0.21,<0.22
 pytest-mock
+pytest-xdist  # only for its worker_id fixture, which fief's conftest asks for; tests run without -n
 respx

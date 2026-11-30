@@ -73,6 +73,27 @@ async def main_engine(main_test_database):
     await engine.dispose()
 
 
+@pytest_asyncio.fixture(scope="session")
+async def test_data(main_engine) -> AsyncGenerator:
+    from fief.db import AsyncSession
+    from tests.data import data_mapping
+
+    async with main_engine.begin() as connection:            # fief migrates here; main_engine already has
+        async with AsyncSession(bind=connection, expire_on_commit=False) as session:
+            for model in data_mapping.values():
+                for object in model.values():
+                    session.add(object)
+            await session.commit()
+    yield data_mapping
+
+
+@pytest.fixture
+def not_existing_uuid():
+    import uuid
+
+    return uuid.uuid4()
+
+
 @pytest_asyncio.fixture
 async def main_session(main_engine) -> AsyncGenerator:
     from fief.db import AsyncSession
