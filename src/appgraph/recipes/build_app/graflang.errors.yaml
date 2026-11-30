@@ -8,7 +8,7 @@ errors:
   - code: E_NO_TESTS
     description: the component has no test suite to verify it with
     cause: no tests/ folder (Python) or no package.json (Vue) in the output folder
-    remedy: seed the scaffold first (appgraph build does) or add the tests the blueprint's verification names
+    remedy: add the test suite the blueprint's verification names (tests/ for Python; package.json, package-lock.json and spec files for Vue); appgraph build does not invent one
   - code: E_BUILD_REFUSED
     description: the build policy refused to write to this output folder or for this profile
     cause: output_dir is not under your home or the temporary folder, or the profile is not one this recipe tests

@@ -52,6 +52,7 @@ Framework fixes found along the way (all in `src/appgraph/build/`, with tests in
 - **Repairs kept**: after a passing suite, a repaired node's code is stored in the cache (todo's stale cached `TodoList` was repaired again on every build).
 - **Cache keys follow the graph**: a node's key is its spec plus its dependencies' keys, so editing one spec regenerates that node and everything downstream of it, and nothing else (mealie's ingredient fix regenerated exactly `recipe_orm_model`, `recipe_crud`, `api_routes` and the backend README). Old spec-only keys are read once and re-filed; a `KEYS_V2` marker then turns that fallback off.
 - **Coloured test output**: vitest 5 output is stripped of ANSI colour codes before the failing spec is mapped to its node.
+- **No invented test suites**: a component without its blueprint's tests used to get a `create-vue` / FastAPI boilerplate suite (HelloWorld spec, async conftest) bootstrapped into it, which is how todo's first builds passed or failed on tests unrelated to the blueprint. The build now ends in `no_tests` instead; vitest's "No test files found" counts as `no_tests` too. `appgraph tools scaffold-vue` / `scaffold-fastapi` still create a shell on request.
 - **Dependency context for every app**: `node_context()` read dependency files only for apps listed in `tech_profiles.NODE_FILES`; it now reads them wherever the writer put them.
 
 The three loose ends from the first pass (fullstack foreign keys, conduit `auth_deps`' unused

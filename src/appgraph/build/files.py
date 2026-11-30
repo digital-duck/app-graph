@@ -65,15 +65,13 @@ SCAFFOLD_PATHS: dict[str, list[str]] = {
 
 
 def seed_component_scaffold(component_graph: str | Path, tech_profile: str, output_dir: str | Path = "") -> str:
-    """Without output_dir: bootstrap a scaffold at the default location if it has none (vue: `npm create vue`,
-    fastapi: a minimal skeleton). With output_dir: copy the default location's scaffold there, never clobbering."""
-    from appgraph.scaffolding import bootstrap_fastapi_scaffold, bootstrap_vue_scaffold
+    """With output_dir: copy the default location's test suite and scaffold (SCAFFOLD_PATHS) there, never clobbering.
+    Without it: nothing. A component with no test suite is not given one: the build ends in `no_tests`. It used to
+    bootstrap `npm create vue` / a minimal FastAPI skeleton here, whose HelloWorld spec and async conftest test nothing
+    in the blueprint, so a build could pass, or fail, on boilerplate (todo, 2026-11-30). `appgraph tools
+    scaffold-vue` / `scaffold-fastapi` still create one on request."""
     default_dir = Path(blueprint.component_output_dir(component_graph))
     if not str(output_dir).strip():
-        if tech_profile == "vue_typescript" and not (default_dir / "package.json").exists():
-            return bootstrap_vue_scaffold(default_dir)
-        if tech_profile == "python_fastapi" and not (default_dir / "tests").exists():
-            return bootstrap_fastapi_scaffold(default_dir)
         return "no-op: no output_dir redirection"
     target_dir = Path(blueprint.component_output_dir(component_graph, output_dir))
     if target_dir == default_dir:
