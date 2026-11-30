@@ -65,7 +65,7 @@ def looks_like_code(text: str, profile: str) -> bool:
     for pat in _PROSE:
         if re.search(pat, text.strip(), re.IGNORECASE):
             return False
-    if profile == "python_fastapi":
+    if profile in ("python_fastapi", "python_package"):
         try:
             compile(text.strip(), "<generated>", "exec")
             return True

@@ -159,11 +159,12 @@ def _validate_one(graph_yaml: str) -> None:
 def order(graph_yaml: str) -> None:
     """Print the topological node build order for a graph.yaml.
 
-    This is the order the build_component recipe generates nodes in.
+    This is the order the build_component recipe generates nodes in: for a part
+    of a larger component (parts:), its own nodes and the nodes they need.
     """
+    from appgraph.build import blueprint
     try:
-        graph = load_domain(graph_yaml)
-        nodes = graph_lib.build_order(graph)
+        nodes = blueprint.order(Path(graph_yaml).resolve())
     except ToolFailed as e:
         _fail(str(e))
         return

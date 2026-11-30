@@ -61,6 +61,7 @@ SCAFFOLD_PATHS: dict[str, list[str]] = {
     "python_fastapi": ["tests"],
     "vue_typescript": ["tests", "package.json", "package-lock.json", "vite.config.ts", "tsconfig.json", "index.html", ".env"],
     "python_library": ["tests"],
+    "python_package": ["tests", "requirements-test.txt"],
 }
 
 

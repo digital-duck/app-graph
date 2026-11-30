@@ -249,6 +249,9 @@ VERIFY_CMDS: dict[str, dict] = {
     "curriculum": {
         "node": "python -m pytest tests/ -x -q 2>&1 | tail -5",
     },
+    "python_package": {
+        "node": "python -m pytest tests/ -x -q 2>&1 | tail -5",
+    },
 }
 
 # ── Profile style guides ──────────────────────────────────────────────────────
@@ -392,6 +395,29 @@ File structure (one node per file, under app/):
   file, matching the node's `phases.execute` signature from the graph.yaml (the
   `pre`/`post` sub-phases, when present, are folded into the same function as
   leading/trailing logic, not split into separate files)
+""",
+
+"python_package": """\
+TECH PROFILE: Python package (an existing package's layout: every node is one module at its own path)
+
+The blueprint mirrors a real package module by module. Each node names its file (`file:`, e.g.
+fief/models/user.py); write exactly that module, as part of that package.
+
+Language & runtime:
+- Python 3.12; `from __future__ import annotations` only where the package already uses it
+- The stack is the package's own, as its specs name it (for fief: FastAPI, async SQLAlchemy 2.0,
+  Pydantic v2, Jinja2, WTForms, jwcrypto, Dramatiq); use the versions' current APIs
+
+Imports:
+- Absolute imports from the package root (`from fief.models.user import User`), exactly the module
+  paths the dependency nodes' files give; never `app.` and never relative imports
+- Import only names the dependency specs and code define; do not invent helpers in other modules
+
+Code style:
+- Follow the spec's interface exactly: class, function, argument and attribute names, types and
+  defaults; other modules and the tests use them by name
+- Full type annotations; no comments restating the code; docstrings only where the spec has one
+- NEVER use a blueprint node id as a Python identifier unless the spec names it that way
 """,
 
 "curriculum": """\

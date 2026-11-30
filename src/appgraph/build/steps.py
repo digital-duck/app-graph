@@ -87,9 +87,9 @@ def store(component_graph: str, round: dict, code: str, tech_profile: str, outpu
     return {"path": written["path"], "written": written["written"], "manifest": (manifest + "\n" + line).strip()}
 
 
-def project_files(output_dir: str) -> dict:
+def project_files(output_dir: str, component_graph: str = "") -> dict:
     """The component's source files as {relative path: text}: what the test container receives (no caches, databases,
-    logs, node_modules)."""
+    logs, node_modules); and `tests`, the test files to run when the graph narrows them ([]: the whole suite)."""
     root = Path(output_dir)
     out = {}
     for p in sorted(root.rglob("*")):
@@ -100,7 +100,14 @@ def project_files(output_dir: str) -> dict:
             out[rel.as_posix()] = p.read_text(encoding="utf-8")
         except UnicodeDecodeError:
             continue
-    return {"files": out}
+    meta = blueprint.load_yaml(component_graph) if component_graph else {}
+    # test_conftest: the conftest this part's tests run with, in place of tests/conftest.py (fief's imports all three
+    # apps, so its lower layers' tests use a lean one until the apps exist); the original stays on disk
+    if (lean := meta.get("test_conftest")) and (lean_text := out.pop(str(lean), None)) is not None:
+        out["tests/conftest.py"] = lean_text
+    own = bool(meta.get("test_requirements"))
+    return {"files": out, "tests": blueprint.selected_tests(component_graph) if component_graph else [],
+            "image": "own" if own else "shared"}
 
 
 def repair_target(component_graph: str, test_output: str, output_dir: str) -> dict:
@@ -171,6 +178,21 @@ def run_node_tests(output_dir: str) -> dict:
     from . import node_image
     try:
         result = node_image.run_component_tests(output_dir, project_files(output_dir)["files"])
+    except (RuntimeError, OSError) as e:
+        result = {"passed": 0, "failed": 0, "returncode": -1, "collected": 0, "no_tests": False, "output": f"test container failed: {e}"}
+    return {**result, "status": verify.test_status(result), "summary": verify.test_summary(result)}
+
+
+def run_image_tests(output_dir: str, component_graph: str = "", tech_profile: str = "") -> dict:
+    """Writes (an image, once per lockfile or requirements file) and runs generated code (in a container with no network):
+    a Vue component through node_image, a Python component with `test_requirements:` through py_image."""
+    if tech_profile == "vue_typescript" or not component_graph:
+        return run_node_tests(output_dir)
+    from . import py_image
+    project = project_files(output_dir, component_graph)
+    try:
+        result = py_image.run_component_tests(output_dir, str(blueprint.load_yaml(component_graph)["test_requirements"]),
+                                              project["files"], tech_profile, project["tests"])
     except (RuntimeError, OSError) as e:
         result = {"passed": 0, "failed": 0, "returncode": -1, "collected": 0, "no_tests": False, "output": f"test container failed: {e}"}
     return {**result, "status": verify.test_status(result), "summary": verify.test_summary(result)}

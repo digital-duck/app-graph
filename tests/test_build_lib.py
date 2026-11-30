@@ -380,3 +380,27 @@ def test_a_system_without_a_readme_spec_keeps_its_readme(tmp_path):
     (todo / "README.md").write_text("old\n")
     assert files.write_system_readme(todo / "blueprint/main.graph.yaml", "# Todo\n\nnew\n")
     assert "new" in (todo / "README.md").read_text()
+
+
+def test_a_broken_test_environment_is_not_repaired():
+    """fief, 2026-11-30: pytest-asyncio 0.21 on pytest 8.4 failed at collection inside site-packages; three repairs of
+    generated code were spent on it. Such a run is env_error, which ends the repair loop; a project import error is not."""
+    import importlib.util
+    env = ("_________ ERROR collecting tests/test_db_types.py __________\n"
+           "/usr/local/lib/python3.12/site-packages/pluggy/_caller.py:197: in __call__\n    return self._hookexec(\n"
+           "/usr/local/lib/python3.12/site-packages/pytest_asyncio/plugin.py:198: in _preprocess_async_fixtures\n"
+           "E   AttributeError: 'FixtureManager' object has no attribute '_arg2fixturedefs'\n"
+           "=========================== short test summary info ============================\n"
+           "ERROR tests/test_db_types.py - AttributeError\n!!!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!\n")
+    project = ("_________ ERROR collecting tests/test_derivations.py __________\n"
+               "/usr/local/lib/python3.12/importlib/__init__.py:90: in import_module\n"
+               "tests/test_derivations.py:13: in <module>\n    import sympy as sp\nE   ModuleNotFoundError: No module named 'sympy'\n"
+               "!!!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!\n")
+    assert verify.test_status({"output": env, "returncode": 2, "passed": 0, "failed": 0}) == "env_error"
+    assert verify.test_status({"output": project, "returncode": 2, "passed": 0, "failed": 0}) == "failed"
+    spec = importlib.util.spec_from_file_location("run_tests", RUN_TESTS)
+    assert spec and spec.loader
+    run_tests = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(run_tests)
+    assert run_tests.with_status({"output": env, "returncode": 2})["status"] == "env_error"
+    assert run_tests.with_status({"output": project, "returncode": 2})["status"] == "failed"

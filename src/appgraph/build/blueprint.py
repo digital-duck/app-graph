@@ -10,6 +10,7 @@ import re
 from pathlib import Path
 from typing import Any
 
+import networkx as nx
 import yaml
 
 import appgraph
@@ -43,11 +44,33 @@ def app_name(graph_yaml: str | Path) -> str:
 
 
 def _node_files(graph_yaml: str | Path) -> dict[str, str]:
-    """This app's NODE_FILES entry: {} when the app has none, or the blueprint is not under an `apps/<name>/` folder."""
+    """Each node's file in the output folder: a node's own `file:` (fief's nodes keep their original paths), else this
+    app's NODE_FILES entry; {} when neither applies."""
     try:
-        return tech_profiles.NODE_FILES.get(app_name(graph_yaml), {})
+        table = dict(tech_profiles.NODE_FILES.get(app_name(graph_yaml), {}))
     except RuntimeError:
-        return {}
+        table = {}
+    for node, data in load(graph_yaml).nodes.items():
+        if isinstance(data, dict) and data.get("file"):
+            table[node] = str(data["file"])
+    return table
+
+
+def selected_tests(graph_yaml: str | Path) -> list[str]:
+    """With `test_scope: verification`, only the test files verification: names for the nodes this build covers (a part
+    of a larger component, whose other tests cannot import yet); otherwise [] (the whole suite)."""
+    if load_yaml(graph_yaml).get("test_scope") != "verification":
+        return []
+    covered = build_set(graph_yaml)
+    tests: list[str] = []
+    for entry in load(graph_yaml).verification or []:
+        # a test runs once its node and everything it imports (`needs:`, e.g. fief's tests/data.py) are built
+        if covered is not None and (entry.get("node") not in covered or not set(entry.get("needs") or []) <= covered):
+            continue
+        for t in ([entry.get("tests")] if isinstance(entry.get("tests"), str) else entry.get("tests") or []):
+            if t and t not in tests:
+                tests.append(t)
+    return tests
 
 
 def node_deps(graph: appgraph.GraphDomain, node: str) -> list[str]:
@@ -61,7 +84,33 @@ def node_deps(graph: appgraph.GraphDomain, node: str) -> list[str]:
 
 
 def order(graph_yaml: str | Path) -> list[str]:
-    return appgraph.build_order(load(graph_yaml))
+    """Build order. For a part of a larger component (a graph with `parts:` that defines nodes of its own, e.g. fief's
+    models.graph.yaml), only its own nodes and the nodes they need, from any part: divide by folder, conquer by
+    dependency closure. A graph defining no nodes itself (the component's app.graph.yaml) builds everything."""
+    full = appgraph.build_order(load(graph_yaml))
+    keep = build_set(graph_yaml)
+    return [n for n in full if n in keep] if keep is not None else full
+
+
+def own_nodes(graph_yaml: str | Path) -> list[str]:
+    """The nodes this file itself defines (not those merged in from its parts)."""
+    return list(((load_yaml(graph_yaml).get("form") or {}).get("nodes") or {}))
+
+
+def build_set(graph_yaml: str | Path) -> set[str] | None:
+    """The nodes a build of this graph covers when it is a part (its own nodes and their mandatory ancestors), else None."""
+    if not load_yaml(graph_yaml).get("parts"):
+        return None
+    own = own_nodes(graph_yaml)
+    if not own:
+        return None
+    graph = load(graph_yaml)
+    mandatory = appgraph.graph_lib._mandatory_subgraph(graph)
+    keep = set(own)
+    for n in own:
+        if n in mandatory:
+            keep |= nx.ancestors(mandatory, n)
+    return keep - set(graph.primitives)
 
 
 def contract_warnings(graph_yaml: str | Path) -> list[str]:

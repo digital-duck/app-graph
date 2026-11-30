@@ -13,7 +13,7 @@ from typing import Any
 from . import blueprint
 from .text import clean
 
-PY_PROFILES = ("python_fastapi", "python_library", "curriculum")
+PY_PROFILES = ("python_fastapi", "python_library", "curriculum", "python_package")
 
 
 def verify_node(graph_yaml: str | Path, node: str, code: str, tech_profile: str) -> str:
@@ -176,10 +176,24 @@ def run_component_tests(project_dir: str | Path, tech_profile: str, timeout: flo
     return parse_test_output(proc.stdout + proc.stderr, proc.returncode)
 
 
+_FRAME_LINE = re.compile(r"^\s*(\S+\.py):\d+: in ", re.MULTILINE)
+
+
+def environment_error(output: str, returncode: int) -> bool:
+    """The suite could not even be collected and no traceback frame is in the project's own files: a broken test
+    environment (a plugin incompatible with pytest, a missing package), which no repair of generated code can fix."""
+    if returncode not in (2, 3, 4) or not ("ERROR collecting" in output or "INTERNALERROR" in output):
+        return False
+    frames = _FRAME_LINE.findall(output)
+    return bool(frames) and all(f.startswith(("/usr/", "/opt/")) or "site-packages" in f for f in frames)
+
+
 def test_status(result: dict) -> str:
-    """'passed', 'no_tests' or 'failed'."""
+    """'passed', 'no_tests', 'env_error' (nothing to repair: see environment_error) or 'failed'."""
     if result.get("no_tests"):
         return "no_tests"
+    if environment_error(result.get("output", ""), result.get("returncode", 1)):
+        return "env_error"
     if result.get("returncode", 1) == 0 and result.get("failed", 1) == 0 and result.get("passed", 0) > 0:
         return "passed"
     return "failed"
