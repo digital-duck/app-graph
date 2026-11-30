@@ -24,6 +24,9 @@ migration is recorded in `docs/DEV/graflang-refactor.md`.
 pip install app-graph            # or: pip install -e ".[dev]" from a checkout
 
 appgraph validate apps/todo/blueprint/main.graph.yaml      # the system and every import
+
+appgraph build apps/todo/blueprint/main.graph.yaml      # the system 
+
 appgraph build apps/jwt_provider/blueprint/component.graph.yaml --max-llm-calls 12
 appgraph ide --apps-root apps                               # browse every app's graph
 ```
