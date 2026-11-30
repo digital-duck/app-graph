@@ -18,7 +18,7 @@ form:
     dependencies_admin_api_key:
       kind: module
       file: fief/dependencies/admin_api_key.py
-      defines: 'TODO: what fief.dependencies.admin_api_key is for'
+      defines: FastAPI dependencies for admin API keys
       composed_of:
       - python
       depends_on:
@@ -30,9 +30,13 @@ form:
         interface: |
           bearer_scheme = HTTPBearer(auto_error=False)
           async def get_optional_admin_api_key(authorization: HTTPAuthorizationCredentials | None=Depends(bearer_scheme), repository: AdminAPIKeyRepository=Depends(AdminAPIKeyRepository)) -> AdminAPIKey | None
-          async def get_paginated_api_keys(pagination: Pagination=Depends(get_pagination), ordering: Ordering=Depends(OrderingGetter()), repository: AdminAPIKeyRepository=Depends(AdminAPIKeyRepository...) -> PaginatedObjects[AdminAPIKey]
+          async def get_paginated_api_keys(pagination: Pagination=Depends(get_pagination), ordering: Ordering=Depends(OrderingGetter()), repository: AdminAPIKeyRepository=Depends(AdminAPIKeyRepository), get_paginated_objects: GetPaginatedObjects[AdminAPIKey]=Depends(get_paginated_objects_getter)) -> PaginatedObjects[AdminAPIKey]
           async def get_api_key_by_id_or_404(id: UUID4, repository: AdminAPIKeyRepository=Depends(AdminAPIKeyRepository)) -> AdminAPIKey
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - bearer_scheme = HTTPBearer(auto_error=False)
+          - get_optional_admin_api_key: None without credentials; else repository.get_by_token(get_token_hash(credentials))
+          - get_paginated_api_keys: select(AdminAPIKey) through the injected get_paginated_objects
+          - get_api_key_by_id_or_404(id): the key with that id, else HTTPException(404)
       source_lines: 55
     dependencies_admin_authentication:
       kind: module
@@ -49,14 +53,14 @@ form:
       - services_admin
       spec:
         interface: |
-          async def is_authenticated_admin_session(request: Request, session_token: AdminSessionToken=Depends(get_admin_session_token), user_repository: UserRepository=Depends(UserRepository), get_user_permis...)
+          async def is_authenticated_admin_session(request: Request, session_token: AdminSessionToken=Depends(get_admin_session_token), user_repository: UserRepository=Depends(UserRepository), get_user_permissions: UserPermissionsGetter=Depends(get_user_permissions_getter))
           async def is_authenticated_admin_api(admin_api_key: AdminAPIKey | None=Depends(get_optional_admin_api_key))
         contract: 'TODO: the behavior, written from the source before this part is built'
       source_lines: 38
     dependencies_admin_session:
       kind: module
       file: fief/dependencies/admin_session.py
-      defines: 'TODO: what fief.dependencies.admin_session is for'
+      defines: FastAPI dependencies for the dashboard's admin session
       composed_of:
       - python
       depends_on:
@@ -71,7 +75,13 @@ form:
           async def get_optional_admin_session_token(token: str | None=Depends(cookie_scheme), repository: AdminSessionTokenRepository=Depends(get_repository(AdminSessionTokenRepository))) -> AdminSessionToken | None
           async def get_admin_session_token(request: Request, admin_session_token: AdminSessionToken | None=Depends(get_optional_admin_session_token)) -> AdminSessionToken
           async def get_userinfo(session_token: AdminSessionToken=Depends(get_admin_session_token)) -> FiefUserInfo
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - cookie_scheme = APIKeyCookie(name=settings.fief_admin_session_cookie_name, auto_error=False)
+          - get_optional_admin_session_token(token, repository=Depends(get_repository(AdminSessionTokenRepository))): None without
+            a cookie; else get_by_token(get_token_hash(token))
+          - get_admin_session_token(request, admin_session_token): None -> HTTPException(307, headers={"Location":
+            str(request.url_for("dashboard.auth:login"))})
+          - get_userinfo(session_token) -> session_token.userinfo (FiefUserInfo)
       source_lines: 46
     dependencies_auth:
       kind: module
@@ -102,18 +112,18 @@ form:
           async def get_authorize_state(state: str | None=Query(None)) -> str | None
           async def get_authorize_response_type(response_type: str | None=Query(None), redirect_uri: str=Depends(get_authorize_redirect_uri), state: str | None=Depends(get_authorize_state)) -> str
           async def get_authorize_response_mode(response_type: str=Depends(get_authorize_response_type)) -> str
-          async def check_unsupported_request_parameter(request_parameter: str | None=Query(None, alias='request'), redirect_uri: str=Depends(get_authorize_redirect_uri), response_mode: str=Depends(get_authorize_r...) -> None
-          async def get_nonce(nonce: str | None=Query(None), response_type: str=Depends(get_authorize_response_type), redirect_uri: str=Depends(get_authorize_redirect_uri), response_mode:...) -> str | None
-          async def get_authorize_scope(scope: str | None=Query(None), redirect_uri: str=Depends(get_authorize_redirect_uri), response_mode: str=Depends(get_authorize_response_mode), state: str | N...) -> list[str]
-          async def get_authorize_prompt(prompt: str | None=Query(None), session_token: SessionToken | None=Depends(get_session_token), redirect_uri: str=Depends(get_authorize_redirect_uri), respons...) -> str | None
-          async def get_authorize_screen(screen: str=Query('login'), redirect_uri: str=Depends(get_authorize_redirect_uri), response_mode: str=Depends(get_authorize_response_mode), state: str | None...) -> str
-          async def get_authorize_code_challenge(code_challenge: str | None=Query(None), code_challenge_method: str | None=Query('plain'), redirect_uri: str=Depends(get_authorize_redirect_uri), response_mod...) -> tuple[str, str] | None
+          async def check_unsupported_request_parameter(request_parameter: str | None=Query(None, alias='request'), redirect_uri: str=Depends(get_authorize_redirect_uri), response_mode: str=Depends(get_authorize_response_mode), state: str | None=Depends(get_authorize_state)) -> None
+          async def get_nonce(nonce: str | None=Query(None), response_type: str=Depends(get_authorize_response_type), redirect_uri: str=Depends(get_authorize_redirect_uri), response_mode: str=Depends(get_authorize_response_mode), state: str | None=Depends(get_authorize_state)) -> str | None
+          async def get_authorize_scope(scope: str | None=Query(None), redirect_uri: str=Depends(get_authorize_redirect_uri), response_mode: str=Depends(get_authorize_response_mode), state: str | None=Depends(get_authorize_state)) -> list[str]
+          async def get_authorize_prompt(prompt: str | None=Query(None), session_token: SessionToken | None=Depends(get_session_token), redirect_uri: str=Depends(get_authorize_redirect_uri), response_mode: str=Depends(get_authorize_response_mode), state: str | None=Depends(get_authorize_state)) -> str | None
+          async def get_authorize_screen(screen: str=Query('login'), redirect_uri: str=Depends(get_authorize_redirect_uri), response_mode: str=Depends(get_authorize_response_mode), state: str | None=Depends(get_authorize_state)) -> str
+          async def get_authorize_code_challenge(code_challenge: str | None=Query(None), code_challenge_method: str | None=Query('plain'), redirect_uri: str=Depends(get_authorize_redirect_uri), response_mode: str=Depends(get_authorize_response_mode), state: str | None=Depends(get_authorize_state)) -> tuple[str, str] | None
           async def get_authorize_acr(acr_values: str | None=Query(None)) -> ACR
           async def has_valid_session_token(max_age: int | None=Query(None), session_token: SessionToken | None=Depends(get_session_token)) -> bool
-          async def get_optional_login_session(request: Request, token: str | None=Cookie(None, alias=settings.login_session_cookie_name), login_session_repository: LoginSessionRepository=Depends(get_repo...) -> LoginSession | None
+          async def get_optional_login_session(request: Request, token: str | None=Cookie(None, alias=settings.login_session_cookie_name), login_session_repository: LoginSessionRepository=Depends(get_repository(LoginSessionRepository)), tenant: Tenant=Depends(get_current_tenant)) -> LoginSession | None
           async def get_login_session(login_session: LoginSession | None=Depends(get_optional_login_session), tenant: Tenant=Depends(get_current_tenant)) -> LoginSession
-          async def get_needs_consent(login_session: LoginSession=Depends(get_login_session), session_token: SessionToken | None=Depends(get_session_token), grant_repository: GrantRepository=Depe...) -> bool
-          async def get_consent_prompt(login_session: LoginSession=Depends(get_login_session), needs_consent: bool=Depends(get_needs_consent), tenant: Tenant=Depends(get_current_tenant), authentic...) -> str | None
+          async def get_needs_consent(login_session: LoginSession=Depends(get_login_session), session_token: SessionToken | None=Depends(get_session_token), grant_repository: GrantRepository=Depends(GrantRepository)) -> bool
+          async def get_consent_prompt(login_session: LoginSession=Depends(get_login_session), needs_consent: bool=Depends(get_needs_consent), tenant: Tenant=Depends(get_current_tenant), authentication_flow: AuthenticationFlow=Depends(get_authentication_flow)) -> str | None
           class BaseContext(TypedDict)
               request: Request
               tenant: Tenant
@@ -135,7 +145,7 @@ form:
       - services_authentication_flow
       spec:
         interface: |
-          async def get_authentication_flow(authorization_code_repository: AuthorizationCodeRepository=Depends(get_repository(AuthorizationCodeRepository)), login_session_repository: LoginSessionReposi...) -> AuthenticationFlow
+          async def get_authentication_flow(authorization_code_repository: AuthorizationCodeRepository=Depends(get_repository(AuthorizationCodeRepository)), login_session_repository: LoginSessionRepository=Depends(get_repository(LoginSessionRepository)), session_token_repository: SessionTokenRepository=Depends(get_repository(SessionTokenRepository)), grant_repository: GrantRepository=Depends(GrantRepository), get_user_permissions: UserPermissionsGetter=Depends(get_user_permissions_getter)) -> AuthenticationFlow
         contract: 'TODO: the behavior, written from the source before this part is built'
       source_lines: 36
     dependencies_branding:
@@ -163,7 +173,7 @@ form:
       - repositories_init
       spec:
         interface: |
-          async def get_paginated_clients(query: str | None=Query(None), tenant: UUID4 | None=Query(None), pagination: Pagination=Depends(get_pagination), ordering: Ordering=Depends(OrderingGetter())...) -> PaginatedObjects[Client]
+          async def get_paginated_clients(query: str | None=Query(None), tenant: UUID4 | None=Query(None), pagination: Pagination=Depends(get_pagination), ordering: Ordering=Depends(OrderingGetter()), repository: ClientRepository=Depends(ClientRepository), get_paginated_objects: GetPaginatedObjects[Client]=Depends(get_paginated_objects_getter)) -> PaginatedObjects[Client]
           async def get_client_by_id_or_404(id: UUID4, repository: ClientRepository=Depends(ClientRepository)) -> Client
         contract: 'TODO: the behavior, written from the source before this part is built'
       source_lines: 48
@@ -211,7 +221,7 @@ form:
       - repositories_init
       spec:
         interface: |
-          async def get_paginated_email_templates(pagination: Pagination=Depends(get_pagination), ordering: Ordering=Depends(OrderingGetter()), repository: EmailTemplateRepository=Depends(get_repository(Emai...) -> PaginatedObjects[EmailTemplate]
+          async def get_paginated_email_templates(pagination: Pagination=Depends(get_pagination), ordering: Ordering=Depends(OrderingGetter()), repository: EmailTemplateRepository=Depends(get_repository(EmailTemplateRepository)), get_paginated_objects: GetPaginatedObjects[EmailTemplate]=Depends(get_paginated_objects_getter)) -> PaginatedObjects[EmailTemplate]
           async def get_email_template_by_id_or_404(id: UUID4, repository: EmailTemplateRepository=Depends(get_repository(EmailTemplateRepository))) -> EmailTemplate
         contract: 'TODO: the behavior, written from the source before this part is built'
       source_lines: 44
@@ -233,7 +243,7 @@ form:
     dependencies_logger:
       kind: module
       file: fief/dependencies/logger.py
-      defines: 'TODO: what fief.dependencies.logger is for'
+      defines: The audit logger for a request, naming the admin who acts
       composed_of:
       - python
       depends_on:
@@ -244,7 +254,10 @@ form:
       spec:
         interface: |
           async def get_audit_logger(admin_session_token: AdminSessionToken | None=Depends(get_optional_admin_session_token), admin_api_key: AdminAPIKey | None=Depends(get_optional_admin_api_key)) -> AuditLogger
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - get_audit_logger(admin_session_token=Depends(get_optional_admin_session_token), admin_api_key=
+            Depends(get_optional_admin_api_key)) -> AuditLogger(logger, admin_user_id=token.user_id if a token,
+            admin_api_key_id=key.id if a key)
       source_lines: 19
     dependencies_login_hint:
       kind: module
@@ -280,10 +293,10 @@ form:
       spec:
         interface: |
           async def get_tenant_by_query(tenant_id: UUID4=Query(..., alias='tenant'), tenant_repository: TenantRepository=Depends(TenantRepository)) -> Tenant
-          async def get_optional_login_session_with_tenant_query(request: Request, token: str | None=Cookie(None, alias=settings.login_session_cookie_name), login_session_repository: LoginSessionRepository=Depends(get_repo...) -> LoginSession | None
+          async def get_optional_login_session_with_tenant_query(request: Request, token: str | None=Cookie(None, alias=settings.login_session_cookie_name), login_session_repository: LoginSessionRepository=Depends(get_repository(LoginSessionRepository)), tenant: Tenant=Depends(get_tenant_by_query), oauth_providers: list[OAuthProvider] | None=Depends(get_oauth_providers)) -> LoginSession | None
           async def get_oauth_provider(provider: UUID4=Query(...), tenant: Tenant=Depends(get_tenant_by_query), oauth_providers: list[OAuthProvider] | None=Depends(get_oauth_providers)) -> OAuthProvider
-          async def get_oauth_session(code: str | None=Query(None), state: str | None=Query(None), error: str | None=Query(None), oauth_session_repository: OAuthSessionRepository=Depends(get_repo...) -> OAuthSession
-          async def get_optional_login_session(token: str | None=Cookie(None, alias=settings.login_session_cookie_name), login_session_repository: LoginSessionRepository=Depends(get_repository(LoginSessio...) -> LoginSession | None
+          async def get_oauth_session(code: str | None=Query(None), state: str | None=Query(None), error: str | None=Query(None), oauth_session_repository: OAuthSessionRepository=Depends(get_repository(OAuthSessionRepository))) -> OAuthSession
+          async def get_optional_login_session(token: str | None=Cookie(None, alias=settings.login_session_cookie_name), login_session_repository: LoginSessionRepository=Depends(get_repository(LoginSessionRepository)), oauth_session: OAuthSession=Depends(get_oauth_session)) -> LoginSession | None
         contract: 'TODO: the behavior, written from the source before this part is built'
       source_lines: 132
     dependencies_oauth_provider:
@@ -300,7 +313,7 @@ form:
       - repositories_init
       spec:
         interface: |
-          async def get_paginated_oauth_providers(query: str | None=Query(None), pagination: Pagination=Depends(get_pagination), ordering: Ordering=Depends(OrderingGetter()), repository: OAuthProviderReposit...) -> PaginatedObjects[OAuthProvider]
+          async def get_paginated_oauth_providers(query: str | None=Query(None), pagination: Pagination=Depends(get_pagination), ordering: Ordering=Depends(OrderingGetter()), repository: OAuthProviderRepository=Depends(get_repository(OAuthProviderRepository)), get_paginated_objects: GetPaginatedObjects[OAuthProvider]=Depends(get_paginated_objects_getter)) -> PaginatedObjects[OAuthProvider]
           async def get_oauth_provider_by_id_or_404(id: UUID4, repository: OAuthProviderRepository=Depends(get_repository(OAuthProviderRepository))) -> OAuthProvider
           async def get_oauth_providers(tenant: Tenant=Depends(get_current_tenant)) -> list[OAuthProvider]
         contract: 'TODO: the behavior, written from the source before this part is built'
@@ -308,7 +321,7 @@ form:
     dependencies_pagination:
       kind: module
       file: fief/dependencies/pagination.py
-      defines: 'TODO: what fief.dependencies.pagination is for'
+      defines: Pagination and ordering query parameters, and paginating a query
       composed_of:
       - python
       depends_on:
@@ -328,12 +341,22 @@ form:
           class OrderingGetter
               def __init__(self, default: Ordering | None=None) -> None
               async def __call__(self, raw_ordering: RawOrdering=Depends(get_raw_ordering)) -> Ordering
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - the aliases RawOrdering, Ordering, Pagination (limit, skip), PaginatedObjects, GetPaginatedObjects as the interface shows
+          - get_paginated_objects(statement, pagination, ordering, repository): repository.orderize(statement, ordering) then
+            repository.paginate(statement, limit, skip)
+          - get_paginated_objects_noop(...) -> ([], 0)
+          - get_paginated_objects_getter(hx_target: Header "HX-Target", not in schema): the noop when it is "aside-content"
+            (an HTMX request for the side panel needs no list), else get_paginated_objects
+          - get_pagination(limit=Query(10, ge=0), skip=Query(0, ge=0)) -> (min(limit, 100), skip)
+          - get_raw_ordering(ordering=Query(None)) -> ordering.split(",") or []
+          - OrderingGetter(default=None): __call__(raw_ordering=Depends(get_raw_ordering)) -> for each field, (field without a
+            leading "-" split on ".", whether it had the "-"); self.default (or []) when there are none
       source_lines: 75
     dependencies_permission:
       kind: module
       file: fief/dependencies/permission.py
-      defines: 'TODO: what fief.dependencies.permission is for'
+      defines: FastAPI dependencies for permissions
       composed_of:
       - python
       depends_on:
@@ -342,16 +365,21 @@ form:
       - repositories_init
       spec:
         interface: |
-          async def get_paginated_permissions(query: str | None=Query(None), pagination: Pagination=Depends(get_pagination), ordering: Ordering=Depends(OrderingGetter()), repository: PermissionRepository...) -> PaginatedObjects[Permission]
+          async def get_paginated_permissions(query: str | None=Query(None), pagination: Pagination=Depends(get_pagination), ordering: Ordering=Depends(OrderingGetter()), repository: PermissionRepository=Depends(PermissionRepository), get_paginated_objects: GetPaginatedObjects[Permission]=Depends(get_paginated_objects_getter)) -> PaginatedObjects[Permission]
           async def get_permission_by_id_or_404(id: UUID4, repository: PermissionRepository=Depends(PermissionRepository)) -> Permission
           UserPermissionsGetter = Callable[[User], Coroutine[Any, Any, list[str]]]
           async def get_user_permissions_getter(repository: PermissionRepository=Depends(PermissionRepository)) -> UserPermissionsGetter
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - get_paginated_permissions(query=Query(None), ...): select(Permission), filtered when query is given by name or
+            codename ilike f"%{query}%"; through the injected get_paginated_objects
+          - get_permission_by_id_or_404(id): repository.get_by_id, else HTTPException(404)
+          - UserPermissionsGetter = Callable[[User], Coroutine[Any, Any, list[str]]]; get_user_permissions_getter(repository) ->
+            an async function returning the codenames of repository.list(get_user_permissions_statement(user.id))
       source_lines: 65
     dependencies_register:
       kind: module
       file: fief/dependencies/register.py
-      defines: 'TODO: what fief.dependencies.register is for'
+      defines: FastAPI dependencies for the registration flow
       composed_of:
       - python
       depends_on:
@@ -367,14 +395,19 @@ form:
       - settings
       spec:
         interface: |
-          async def get_registration_flow(registration_session_repository: RegistrationSessionRepository=Depends(get_repository(RegistrationSessionRepository)), oauth_account_repository: OAuthAccount...) -> RegistrationFlow
-          async def get_optional_registration_session(token: str | None=Cookie(None, alias=settings.registration_session_cookie_name), registration_session_repository: RegistrationSessionRepository=Depends(get_r...) -> RegistrationSession | None
-        contract: 'TODO: the behavior, written from the source before this part is built'
+          async def get_registration_flow(registration_session_repository: RegistrationSessionRepository=Depends(get_repository(RegistrationSessionRepository)), oauth_account_repository: OAuthAccountRepository=Depends(get_repository(OAuthAccountRepository)), user_manager: UserManager=Depends(get_user_manager), user_create_model: type[UserCreate[UF]]=Depends(get_user_create_model), user_fields: list[UserField]=Depends(get_user_fields)) -> RegistrationFlow
+          async def get_optional_registration_session(token: str | None=Cookie(None, alias=settings.registration_session_cookie_name), registration_session_repository: RegistrationSessionRepository=Depends(get_repository(RegistrationSessionRepository)), tenant: Tenant=Depends(get_current_tenant)) -> RegistrationSession | None
+        contract: |
+          - get_registration_flow(...) -> RegistrationFlow(registration_session_repository, oauth_account_repository,
+            user_manager, user_create_model, user_fields) (injected as the interface shows)
+          - get_optional_registration_session(token=Cookie(None, alias=settings.registration_session_cookie_name), repository,
+            tenant=Depends(get_current_tenant)): None without a token, when get_by_token finds nothing, or when the session
+            belongs to another tenant; else the session
       source_lines: 52
     dependencies_repositories:
       kind: module
       file: fief/dependencies/repositories.py
-      defines: 'TODO: what fief.dependencies.repositories is for'
+      defines: A FastAPI dependency giving a repository bound to the request's session
       composed_of:
       - python
       depends_on:
@@ -387,18 +420,24 @@ form:
           class get_repository(Generic[REPOSITORY])
               def __init__(self, repository_class: type[REPOSITORY])
               async def __call__(self, session: AsyncSession=Depends(get_main_async_session)) -> REPOSITORY
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - class get_repository(Generic[REPOSITORY]) (lower-case: used as get_repository(SomeRepository)): stores
+            repository_class; async __call__(session=Depends(get_main_async_session)) -> fief.repositories.base.get_repository(
+            repository_class, session)
       source_lines: 18
     dependencies_request:
       kind: module
       file: fief/dependencies/request.py
-      defines: 'TODO: what fief.dependencies.request is for'
+      defines: The request's JSON body, failing the way FastAPI does on invalid JSON
       composed_of:
       - python
       spec:
         interface: |
           async def get_request_json(request: Request) -> dict[str, Any]
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - async get_request_json(request) -> await request.json(); json.JSONDecodeError e becomes RequestValidationError([{
+            "type": "json_invalid", "loc": ("body", e.pos), "msg": "JSON decode error", "input": {}, "ctx": {"error": e.msg}}],
+            body=e.doc), raised from it
       source_lines: 25
     dependencies_role:
       kind: module
@@ -412,7 +451,7 @@ form:
       - repositories_init
       spec:
         interface: |
-          async def get_paginated_roles(query: str | None=Query(None), pagination: Pagination=Depends(get_pagination), ordering: Ordering=Depends(OrderingGetter()), repository: RoleRepository=Depen...) -> PaginatedObjects[Role]
+          async def get_paginated_roles(query: str | None=Query(None), pagination: Pagination=Depends(get_pagination), ordering: Ordering=Depends(OrderingGetter()), repository: RoleRepository=Depends(RoleRepository), get_paginated_objects: GetPaginatedObjects[Role]=Depends(get_paginated_objects_getter)) -> PaginatedObjects[Role]
           async def get_role_by_id_or_404(id: UUID4, repository: RoleRepository=Depends(RoleRepository)) -> Role
         contract: 'TODO: the behavior, written from the source before this part is built'
       source_lines: 44
@@ -440,7 +479,7 @@ form:
     dependencies_tasks:
       kind: module
       file: fief/dependencies/tasks.py
-      defines: 'TODO: what fief.dependencies.tasks is for'
+      defines: The FastAPI dependency giving the task sender (overridden in tests)
       composed_of:
       - python
       depends_on:
@@ -448,7 +487,8 @@ form:
       spec:
         interface: |
           async def get_send_task() -> SendTask
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - async get_send_task() -> fief.tasks.send_task
       source_lines: 5
     dependencies_telemetry:
       kind: module
@@ -466,7 +506,7 @@ form:
     dependencies_tenant:
       kind: module
       file: fief/dependencies/tenant.py
-      defines: 'TODO: what fief.dependencies.tenant is for'
+      defines: FastAPI dependencies for tenants
       composed_of:
       - python
       depends_on:
@@ -476,10 +516,15 @@ form:
       spec:
         interface: |
           async def get_current_tenant(request: Request, repository: TenantRepository=Depends(TenantRepository)) -> Tenant
-          async def get_paginated_tenants(query: str | None=Query(None), pagination: Pagination=Depends(get_pagination), ordering: Ordering=Depends(OrderingGetter()), repository: TenantRepository=Dep...) -> PaginatedObjects[Tenant]
+          async def get_paginated_tenants(query: str | None=Query(None), pagination: Pagination=Depends(get_pagination), ordering: Ordering=Depends(OrderingGetter()), repository: TenantRepository=Depends(TenantRepository), get_paginated_objects: GetPaginatedObjects[Tenant]=Depends(get_paginated_objects_getter)) -> PaginatedObjects[Tenant]
           async def get_tenant_by_id_or_404(id: UUID4, repository: TenantRepository=Depends(TenantRepository)) -> Tenant
           async def get_tenants(repository: TenantRepository=Depends(TenantRepository)) -> list[Tenant]
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - get_current_tenant(request, repository): the tenant whose slug is request.path_params["tenant_slug"], or the default
+            tenant when the path has no tenant_slug; none found -> HTTPException(400)
+          - get_paginated_tenants(query=Query(None), ...): select(Tenant), name ilike f"%{query}%" when given
+          - get_tenant_by_id_or_404(id): get_by_id with (selectinload(Tenant.theme), selectinload(Tenant.email_domain)), else 404
+          - get_tenants() -> repository.all()
       source_lines: 69
     dependencies_tenant_email_domain:
       kind: module
@@ -496,7 +541,7 @@ form:
       - settings
       spec:
         interface: |
-          async def get_tenant_email_domain(tenant_repository: TenantRepository=Depends(TenantRepository), email_domain_repository: EmailDomainRepository=Depends(get_repository(EmailDomainRepository)),...) -> TenantEmailDomain
+          async def get_tenant_email_domain(tenant_repository: TenantRepository=Depends(TenantRepository), email_domain_repository: EmailDomainRepository=Depends(get_repository(EmailDomainRepository)), email_provider: EmailProvider=Depends(get_email_provider)) -> TenantEmailDomain
         contract: 'TODO: the behavior, written from the source before this part is built'
       source_lines: 23
     dependencies_theme:
@@ -514,9 +559,9 @@ form:
       - services_theme_preview
       spec:
         interface: |
-          async def get_paginated_themes(query: str | None=Query(None), pagination: Pagination=Depends(get_pagination), ordering: Ordering=Depends(OrderingGetter()), repository: ThemeRepository=Depe...) -> PaginatedObjects[Theme]
+          async def get_paginated_themes(query: str | None=Query(None), pagination: Pagination=Depends(get_pagination), ordering: Ordering=Depends(OrderingGetter()), repository: ThemeRepository=Depends(ThemeRepository), get_paginated_objects: GetPaginatedObjects[Theme]=Depends(get_paginated_objects_getter)) -> PaginatedObjects[Theme]
           async def get_theme_by_id_or_404(id: UUID4, repository: ThemeRepository=Depends(ThemeRepository)) -> Theme
-          async def get_theme_preview(oauth_provider_repository: OAuthProviderRepository=Depends(get_repository(OAuthProviderRepository)), user_field_repository: UserFieldRepository=Depends(get_r...) -> ThemePreview
+          async def get_theme_preview(oauth_provider_repository: OAuthProviderRepository=Depends(get_repository(OAuthProviderRepository)), user_field_repository: UserFieldRepository=Depends(get_repository(UserFieldRepository))) -> ThemePreview
           async def get_current_theme(tenant: Tenant=Depends(get_current_tenant), repository: ThemeRepository=Depends(ThemeRepository)) -> Theme
         contract: 'TODO: the behavior, written from the source before this part is built'
       source_lines: 77
@@ -552,16 +597,16 @@ form:
           async def get_grant_type(grant_type: str | None=Form(None)) -> str
           async def authenticate_client_secret_basic(credentials: HTTPBasicCredentials | None=Depends(ClientSecretBasicScheme), client_repository: ClientRepository=Depends(ClientRepository)) -> Client | None
           async def authenticate_client_secret_post(client_id: str | None=Form(None), client_secret: str | None=Form(None), client_repository: ClientRepository=Depends(ClientRepository)) -> Client | None
-          async def authenticate_none(client_id: str | None=Form(None), client_repository: ClientRepository=Depends(ClientRepository), grant_type: str=Depends(get_grant_type), code_verifier: str ...) -> Client | None
-          async def authenticate_client(client_secret_basic: Client | None=Depends(authenticate_client_secret_basic), client_secret_post: Client | None=Depends(authenticate_client_secret_post), cli...) -> Client
-          async def validate_grant_request(code: str | None=Form(None), code_verifier: str | None=Form(None), redirect_uri: str | None=Form(None), refresh_token_token: str | None=Form(None, alias='ref...) -> AsyncGenerator[GrantRequest, None]
+          async def authenticate_none(client_id: str | None=Form(None), client_repository: ClientRepository=Depends(ClientRepository), grant_type: str=Depends(get_grant_type), code_verifier: str | None=Form(None)) -> Client | None
+          async def authenticate_client(client_secret_basic: Client | None=Depends(authenticate_client_secret_basic), client_secret_post: Client | None=Depends(authenticate_client_secret_post), client_none: Client | None=Depends(authenticate_none)) -> Client
+          async def validate_grant_request(code: str | None=Form(None), code_verifier: str | None=Form(None), redirect_uri: str | None=Form(None), refresh_token_token: str | None=Form(None, alias='refresh_token'), scope: str | None=Form(None), grant_type: str=Depends(get_grant_type), client: Client=Depends(authenticate_client), authorization_code_repository: AuthorizationCodeRepository=Depends(get_repository(AuthorizationCodeRepository)), refresh_token_repository: RefreshTokenRepository=Depends(get_repository(RefreshTokenRepository))) -> AsyncGenerator[GrantRequest, None]
           async def get_user_from_grant_request(grant_request: GrantRequest=Depends(validate_grant_request), user_manager: UserManager=Depends(get_user_manager)) -> User
         contract: 'TODO: the behavior, written from the source before this part is built'
       source_lines: 207
     dependencies_user_field:
       kind: module
       file: fief/dependencies/user_field.py
-      defines: 'TODO: what fief.dependencies.user_field is for'
+      defines: FastAPI dependencies for custom user fields, and the dynamic Pydantic models they shape
       composed_of:
       - python
       depends_on:
@@ -574,25 +619,48 @@ form:
       - schemas_user_field
       spec:
         interface: |
-          async def get_paginated_user_fields(pagination: Pagination=Depends(get_pagination), ordering: Ordering=Depends(OrderingGetter()), repository: UserFieldRepository=Depends(UserFieldRepository), g...) -> PaginatedObjects[UserField]
+          async def get_paginated_user_fields(pagination: Pagination=Depends(get_pagination), ordering: Ordering=Depends(OrderingGetter()), repository: UserFieldRepository=Depends(UserFieldRepository), get_paginated_objects: GetPaginatedObjects[UserField]=Depends(get_paginated_objects_getter)) -> PaginatedObjects[UserField]
           async def get_user_field_by_id_or_404(id: UUID4, repository: UserFieldRepository=Depends(UserFieldRepository)) -> UserField
           async def get_user_fields(repository: UserFieldRepository=Depends(UserFieldRepository)) -> list[UserField]
           async def get_user_field_create_internal_model(user_field_create: UserFieldCreate)
           async def get_validated_user_field_create(user_field_create: UserFieldCreate, user_field_create_internal_model: type[UserFieldCreate]=Depends(get_user_field_create_internal_model)) -> UserFieldCreate
           async def get_user_field_update_internal_model(user_field: UserField=Depends(get_user_field_by_id_or_404))
-          async def get_validated_user_field_update(user_field_update: UserFieldUpdate, user_field: UserField=Depends(get_user_field_by_id_or_404), user_field_update_internal_model: type[UserFieldUpdate]=Depen...) -> UserFieldUpdate
+          async def get_validated_user_field_update(user_field_update: UserFieldUpdate, user_field: UserField=Depends(get_user_field_by_id_or_404), user_field_update_internal_model: type[UserFieldUpdate]=Depends(get_user_field_update_internal_model)) -> UserFieldUpdate
           async def get_registration_user_fields(repository: UserFieldRepository=Depends(UserFieldRepository)) -> list[UserField]
           async def get_update_user_fields(repository: UserFieldRepository=Depends(UserFieldRepository)) -> list[UserField]
           async def get_user_create_model(registration_user_fields: list[UserField]=Depends(get_registration_user_fields)) -> type[UserCreate[UF]]
           async def get_user_create_admin_model(user_fields: list[UserField]=Depends(get_user_fields)) -> type[UserCreateAdmin[UF]]
           async def get_user_update_model(update_user_fields: list[UserField]=Depends(get_update_user_fields)) -> type[UserUpdate[UF]]
           async def get_admin_user_update_model(user_fields: list[UserField]=Depends(get_user_fields)) -> type[UserUpdateAdmin[UF]]
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - get_paginated_user_fields (select(UserField)); get_user_field_by_id_or_404 (404); get_user_fields -> all();
+            get_registration_user_fields -> get_registration_fields(); get_update_user_fields -> get_update_fields()
+          - configuration type for a field type: UserFieldConfigurationChoice for CHOICE, else
+            UserFieldConfigurationDefault[USER_FIELD_TYPE_MAP[type]] when USER_FIELD_CAN_HAVE_DEFAULT[type], else
+            UserFieldConfigurationBase
+          - get_user_field_create_internal_model(user_field_create: UserFieldCreate) -> create_model("UserFieldCreateInternal",
+            type=(Literal[that type], ...), configuration=(configuration type, ...), __base__=UserFieldCreate)
+          - get_validated_user_field_create(user_field_create, internal model): validate user_field_create.model_dump() as
+            `body` of create_model("UserFieldCreateInternalBody", body=(model, ...)); ValidationError ->
+            RequestValidationError(e.errors()); return .body
+          - get_user_field_update_internal_model(user_field=Depends(get_user_field_by_id_or_404)): as the create one, named
+            "UserFieldUpdateInternal", type from the stored field, configuration=(configuration type | None, None),
+            __base__=UserFieldUpdate
+          - get_validated_user_field_update(user_field_update, user_field, internal model): validates {"type": user_field.type,
+            **user_field_update.model_dump(exclude_unset=True)} as body of "UserFieldUpdateInternalBody", same errors
+          - _get_pydantic_specification(user_fields) -> (fields, validators={}): for each field, its type from
+            get_user_field_pydantic_type and required = field.get_required(). BOOLEAN fields (HTML checkboxes send nothing when
+            unchecked) are never required, default False, validate_default True, and a required boolean becomes TrueOnlyBoolean
+            (it must be checked, e.g. consent). FieldInfo(default=the default if not None, else ... when required else None,
+            validate_default=...); fields[slug] = (type if required else type | None, field_info)
+          - get_user_create_model(registration_user_fields) -> UserCreate[create_model("UserFields", **fields,
+            __validators__=validators, __base__=UserFields)]; get_user_create_admin_model(all user fields) -> UserCreateAdmin[...];
+            get_user_update_model(update fields) -> UserUpdate[...]; get_admin_user_update_model(all fields) -> UserUpdateAdmin[...]
       source_lines: 254
     dependencies_user_roles:
       kind: module
       file: fief/dependencies/user_roles.py
-      defines: 'TODO: what fief.dependencies.user_roles is for'
+      defines: The FastAPI dependency giving the user-roles service
       composed_of:
       - python
       depends_on:
@@ -606,13 +674,17 @@ form:
       - tasks_init
       spec:
         interface: |
-          async def get_user_roles_service(user_role_repository: UserRoleRepository=Depends(get_repository(UserRoleRepository)), user_permission_repository: UserPermissionRepository=Depends(get_reposi...) -> UserRolesService
-        contract: 'TODO: the behavior, written from the source before this part is built'
+          async def get_user_roles_service(user_role_repository: UserRoleRepository=Depends(get_repository(UserRoleRepository)), user_permission_repository: UserPermissionRepository=Depends(get_repository(UserPermissionRepository)), role_repository: RoleRepository=Depends(get_repository(RoleRepository)), audit_logger: AuditLogger=Depends(get_audit_logger), send_task: SendTask=Depends(get_send_task), trigger_webhooks: TriggerWebhooks=Depends(get_trigger_webhooks)) -> UserRolesService
+        contract: |
+          - get_user_roles_service(user_role_repository, user_permission_repository, role_repository (each
+            Depends(get_repository(...))), audit_logger=Depends(get_audit_logger), send_task=Depends(get_send_task),
+            trigger_webhooks=Depends(get_trigger_webhooks)) -> UserRolesService(user_role_repository, user_permission_repository,
+            role_repository, audit_logger, trigger_webhooks, send_task) (that order)
       source_lines: 36
     dependencies_users:
       kind: module
       file: fief/dependencies/users.py
-      defines: 'TODO: what fief.dependencies.users is for'
+      defines: FastAPI dependencies for users - the user manager, the current user from an access token, listing and lookup
       composed_of:
       - python
       depends_on:
@@ -638,23 +710,46 @@ form:
       - tasks_init
       spec:
         interface: |
-          async def get_user_manager(user_repository: UserRepository=Depends(UserRepository), email_verification_repository: EmailVerificationRepository=Depends(get_repository(EmailVerificationR...)
+          async def get_user_manager(user_repository: UserRepository=Depends(UserRepository), email_verification_repository: EmailVerificationRepository=Depends(get_repository(EmailVerificationRepository)), user_fields: list[UserField]=Depends(get_user_fields), send_task: SendTask=Depends(get_send_task), audit_logger: AuditLogger=Depends(get_audit_logger), trigger_webhooks: TriggerWebhooks=Depends(get_trigger_webhooks), user_roles: UserRolesService=Depends(get_user_roles_service))
           scheme = OAuth2AuthorizationCodeBearer('/authorize', '/api/token', '/api/token', scopes={'openid': 'openid'}, auto_error=False)
           def current_user(*, optional: bool=False, active: bool=True, acr: ACR=ACR.LEVEL_ZERO)
           current_active_user = current_user(active=True)
           current_active_user_acr_level_1 = current_user(active=True, acr=ACR.LEVEL_ONE)
-          async def get_paginated_users(query: str | None=Query(None), email: str | None=Query(None), tenant: UUID4 | None=Query(None), pagination: Pagination=Depends(get_pagination), ordering: Ord...) -> PaginatedObjects[User]
+          async def get_paginated_users(query: str | None=Query(None), email: str | None=Query(None), tenant: UUID4 | None=Query(None), pagination: Pagination=Depends(get_pagination), ordering: Ordering=Depends(OrderingGetter()), repository: UserRepository=Depends(UserRepository), get_paginated_objects: GetPaginatedObjects[User]=Depends(get_paginated_objects_getter)) -> PaginatedObjects[User]
           async def get_user_by_id_or_404(id: UUID4, repository: UserRepository=Depends(UserRepository)) -> User
-          async def get_paginated_user_permissions(pagination: Pagination=Depends(get_pagination), ordering: Ordering=Depends(OrderingGetter()), user: User=Depends(get_user_by_id_or_404), user_permission_repo...) -> PaginatedObjects[UserPermission]
+          async def get_paginated_user_permissions(pagination: Pagination=Depends(get_pagination), ordering: Ordering=Depends(OrderingGetter()), user: User=Depends(get_user_by_id_or_404), user_permission_repository: UserPermissionRepository=Depends(get_repository(UserPermissionRepository)), get_paginated_objects: GetPaginatedObjects[UserPermission]=Depends(get_paginated_objects_getter)) -> PaginatedObjects[UserPermission]
           async def get_user_permissions(user: User=Depends(get_user_by_id_or_404), user_permission_repository: UserPermissionRepository=Depends(get_repository(UserPermissionRepository))) -> list[UserPermission]
-          async def get_paginated_user_roles(pagination: Pagination=Depends(get_pagination), ordering: Ordering=Depends(OrderingGetter()), user: User=Depends(get_user_by_id_or_404), user_role_repository...) -> PaginatedObjects[UserRole]
+          async def get_paginated_user_roles(pagination: Pagination=Depends(get_pagination), ordering: Ordering=Depends(OrderingGetter()), user: User=Depends(get_user_by_id_or_404), user_role_repository: UserRoleRepository=Depends(get_repository(UserRoleRepository)), get_paginated_objects: GetPaginatedObjects[UserRole]=Depends(get_paginated_objects_getter)) -> PaginatedObjects[UserRole]
           async def get_user_roles(user: User=Depends(get_user_by_id_or_404), user_role_repository: UserRoleRepository=Depends(get_repository(UserRoleRepository))) -> list[UserRole]
-          async def get_paginated_user_oauth_accounts(pagination: Pagination=Depends(get_pagination), ordering: Ordering=Depends(OrderingGetter()), user: User=Depends(get_user_by_id_or_404), oauth_account_reposi...) -> PaginatedObjects[OAuthAccount]
+          async def get_paginated_user_oauth_accounts(pagination: Pagination=Depends(get_pagination), ordering: Ordering=Depends(OrderingGetter()), user: User=Depends(get_user_by_id_or_404), oauth_account_repository: OAuthAccountRepository=Depends(get_repository(OAuthAccountRepository)), get_paginated_objects: GetPaginatedObjects[OAuthAccount]=Depends(get_paginated_objects_getter)) -> PaginatedObjects[OAuthAccount]
           async def get_user_oauth_accounts(user: User=Depends(get_user_by_id_or_404), oauth_account_repository: OAuthAccountRepository=Depends(get_repository(OAuthAccountRepository))) -> list[OAuthAccount]
           async def get_user_create_admin(json: dict[str, Any]=Depends(get_request_json), user_create_admin_model: type[UserCreateAdmin[UF]]=Depends(get_user_create_admin_model)) -> UserCreateAdmin[UF]
           async def get_user_update(json: dict[str, Any]=Depends(get_request_json), user_update_model: type[UserUpdate[UF]]=Depends(get_user_update_model)) -> UserUpdate[UF]
           async def get_admin_user_update(json: dict[str, Any]=Depends(get_request_json), user_update_model: type[UserUpdateAdmin[UF]]=Depends(get_admin_user_update_model)) -> UserUpdateAdmin[UF]
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - get_user_manager(...the injected repositories and services in the interface) -> UserManager(password_helper=
+            fief.crypto.password.password_helper, and each of them by name)
+          - scheme = OAuth2AuthorizationCodeBearer("/authorize", "/api/token", "/api/token", scopes={"openid": "openid"},
+            auto_error=False)
+          - current_user(*, optional=False, active=True, acr=ACR.LEVEL_ZERO) -> an async dependency (token=Depends(scheme),
+            tenant=Depends(get_current_tenant), user_manager=Depends(get_user_manager)): no token -> None if optional else 401;
+            read_access_token(tenant.get_sign_jwk(), token), user id = UUID(claims["sub"]), acr claim = ACR(claims["acr"]),
+            user_manager.get(id, tenant.id); InvalidAccessToken, KeyError or ValueError -> None if optional else 401 (raised from
+            it); an inactive user when active is required -> None if optional else 401; an acr claim below acr -> None if
+            optional else HTTPException(403, detail=APIErrorCode.ACR_TOO_LOW); else the user
+          - current_active_user = current_user(active=True); current_active_user_acr_level_1 = current_user(active=True,
+            acr=ACR.LEVEL_ONE)
+          - get_paginated_users(query, email, tenant (Query params), ...): select(User).options(joinedload(User.tenant)); query ->
+            email_lower ilike f"%{query}%"; email -> email_lower == email.lower(); tenant -> tenant_id == tenant
+          - get_user_by_id_or_404(id): get_by_id(id, (joinedload(User.tenant),)), else 404
+          - get_paginated_user_permissions / get_user_permissions, get_paginated_user_roles / get_user_roles,
+            get_paginated_user_oauth_accounts / get_user_oauth_accounts: the user (by id or 404) and its repository's
+            get_by_user_statement(user.id), paginated or listed
+          - get_user_create_admin(json=Depends(get_request_json), user_create_admin_model=...), get_user_update(json,
+            user_update_model=Depends(get_user_update_model)), get_admin_user_update(json, Depends(get_admin_user_update_model)):
+            validate the JSON as `body` of create_model("<Name>Body", body=(model, ...)) (names UserCreateAdminBody,
+            UserUpdateBody, UserUpdateAdminBody) so error locations start with "body"; ValidationError ->
+            RequestValidationError(e.errors()) raised from it; return .body
       source_lines: 299
     dependencies_webhook:
       kind: module
@@ -668,16 +763,16 @@ form:
       - repositories_init
       spec:
         interface: |
-          async def get_paginated_webhooks(pagination: Pagination=Depends(get_pagination), ordering: Ordering=Depends(OrderingGetter()), repository: WebhookRepository=Depends(WebhookRepository), get_p...) -> PaginatedObjects[Webhook]
+          async def get_paginated_webhooks(pagination: Pagination=Depends(get_pagination), ordering: Ordering=Depends(OrderingGetter()), repository: WebhookRepository=Depends(WebhookRepository), get_paginated_objects: GetPaginatedObjects[Webhook]=Depends(get_paginated_objects_getter)) -> PaginatedObjects[Webhook]
           async def get_webhook_by_id_or_404(id: UUID4, repository: WebhookRepository=Depends(WebhookRepository)) -> Webhook
-          async def get_paginated_webhook_logs(webhook: Webhook=Depends(get_webhook_by_id_or_404), pagination: Pagination=Depends(get_pagination), ordering: Ordering=Depends(OrderingGetter([(['created_at'...) -> PaginatedObjects[WebhookLog]
+          async def get_paginated_webhook_logs(webhook: Webhook=Depends(get_webhook_by_id_or_404), pagination: Pagination=Depends(get_pagination), ordering: Ordering=Depends(OrderingGetter([(['created_at'], True)])), repository: WebhookLogRepository=Depends(WebhookLogRepository), get_paginated_objects: GetPaginatedObjects[WebhookLog]=Depends(get_paginated_objects_getter)) -> PaginatedObjects[WebhookLog]
           async def get_webhook_log_by_id_and_webhook_or_404(log_id: UUID4, webhook: Webhook=Depends(get_webhook_by_id_or_404), repository: WebhookLogRepository=Depends(WebhookLogRepository)) -> WebhookLog
         contract: 'TODO: the behavior, written from the source before this part is built'
       source_lines: 67
     dependencies_webhooks:
       kind: module
       file: fief/dependencies/webhooks.py
-      defines: 'TODO: what fief.dependencies.webhooks is for'
+      defines: The FastAPI dependency giving the webhook trigger
       composed_of:
       - python
       depends_on:
@@ -687,7 +782,8 @@ form:
       spec:
         interface: |
           async def get_trigger_webhooks(send_task: SendTask=Depends(get_send_task)) -> TriggerWebhooks
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - get_trigger_webhooks(send_task=Depends(get_send_task)) -> functools.partial(trigger_webhooks, send_task=send_task)
       source_lines: 13
 verification:
 - node: dependencies_login_hint
