@@ -1,4 +1,3 @@
-# fief/forms.py
 import functools
 import secrets
 from collections.abc import Mapping
@@ -23,6 +22,7 @@ from wtforms import (
     SelectMultipleField,
     StringField,
     TelField,
+    ValidationError,
     validators,
     widgets,
 )
@@ -37,6 +37,8 @@ from fief.services.password import PasswordValidation
 from fief.settings import settings
 from fief.templates import templates
 
+SUBMIT_METHODS = {"POST", "PUT", "PATCH"}
+
 
 class CSRFCookieMissingRequest(TypeError):
     def __init__(self) -> None:
@@ -50,20 +52,22 @@ class CSRFCookie(CSRF):
 
     def generate_csrf_token(self, csrf_token_field: Field):
         token = self.get_challenge_csrf_token()
-        if token is not None:
-            return token
-        token = secrets.token_urlsafe()
-        self.request.scope[CSRF_ATTRIBUTE_NAME] = token
+        if token is None:
+            token = secrets.token_urlsafe()
+            self.request.scope[CSRF_ATTRIBUTE_NAME] = token
         return token
 
     def validate_csrf_token(self, form: Form, field: Field):
-        token = self.get_challenge_csrf_token()
+        token = field.data
+        cookie_token = self.get_challenge_csrf_token()
         if (
-            not field.data
-            or not token
-            or not secrets.compare_digest(field.data, token)
+            not token
+            or not cookie_token
+            or not secrets.compare_digest(
+                token.encode("utf-8"), cookie_token.encode("utf-8")
+            )
         ):
-            raise validators.ValidationError(field.gettext("CSRF failed."))
+            raise ValidationError(field.gettext("CSRF failed."))
 
     def get_challenge_csrf_token(self) -> str | None:
         return self.request.cookies.get(self.form_meta.csrf_cookie_name)
@@ -78,20 +82,18 @@ class CSRFCookie(CSRF):
 
 class BaseForm(Form):
     class Meta:
-        def get_translations(self, form):
+        def get_translations(self, languages):
             return get_translations(domain="wtforms")
 
 
 class CSRFBaseForm(BaseForm):
-    class Meta:
+    class Meta(BaseForm.Meta):
         csrf = settings.csrf_check_enabled
         csrf_class = CSRFCookie
         csrf_cookie_name = settings.csrf_cookie_name
 
 
 F = TypeVar("F", bound=BaseForm)
-
-_SUBMIT_METHODS = {"POST", "PUT", "PATCH"}
 
 
 class FormHelper(Generic[F]):
@@ -104,44 +106,42 @@ class FormHelper(Generic[F]):
         object: Any | None = None,
         data: Any | None = None,
         context: dict | None = None,
-    ) -> None:
+    ):
         self.form_class = form_class
         self.template = template
         self.request = request
         self.object = object
         self.data = data
-        self.context: dict = context if context is not None else {}
-        self.form: F | None = None
-        self.is_valid: bool | None = None
+        self.context = context if context is not None else {}
+        self._form: F | None = None
+        self._valid: bool | None = None
 
     async def get_form(self) -> F:
-        if self.form is None:
+        if self._form is None:
             formdata = None
-            if self.request.method in _SUBMIT_METHODS:
+            if self.request.method in SUBMIT_METHODS:
                 formdata = await self.request.form()
-            self.form = self.form_class(
+            self._form = self.form_class(
                 formdata=formdata,
                 obj=self.object,
                 data=self.data,
                 meta={"request": self.request},
             )
-            self.context["form"] = self.form
-        return self.form
+            self.context["form"] = self._form
+        return self._form
 
     async def is_submitted_and_valid(self) -> bool:
-        form = await self.get_form()
-        if self.request.method in _SUBMIT_METHODS:
-            self.is_valid = form.validate()
-            return self.is_valid
+        if self.request.method in SUBMIT_METHODS:
+            form = await self.get_form()
+            self._valid = form.validate()
+            return self._valid
         return False
 
     async def get_response(self) -> _TemplateResponse:
         await self.get_form()
-        status_code = (
-            status.HTTP_400_BAD_REQUEST
-            if self.is_valid is False
-            else status.HTTP_200_OK
-        )
+        status_code = status.HTTP_200_OK
+        if self._valid is False:
+            status_code = status.HTTP_400_BAD_REQUEST
         return templates.TemplateResponse(
             self.request, self.template, self.context, status_code=status_code
         )
@@ -182,7 +182,7 @@ class ComboboxSelectField(HiddenField):
         self.value_attr = value_attr
         self.label_attr = label_attr
 
-    def _value(self) -> Any:
+    def _value(self):
         return getattr(self.data, self.value_attr, None) or ""
 
 
@@ -203,17 +203,15 @@ class ComboboxSelectMultipleField(SelectMultipleField):
         self.label_attr = label_attr
 
     def iter_choices(self):
-        if not self.choices:
-            return
-        selected_values = {
-            str(getattr(item, self.value_attr)) for item in (self.data or [])
-        }
-        for choice in self.choices:
-            if isinstance(choice, tuple | list):
+        selected_values = [
+            getattr(item, self.value_attr, item) for item in self.data or []
+        ]
+        for choice in self.choices or []:
+            if isinstance(choice, (list, tuple)):
                 value, label = choice[0], choice[1]
             else:
                 value = label = choice
-            yield (value, label, str(value) in selected_values, {})
+            yield (value, label, value in selected_values, {})
 
     def process_data(self, value):
         try:
@@ -239,30 +237,27 @@ def empty_string_to_none(value: str | None) -> str | None:
     return value
 
 
-def _parse_phone_number(value: str) -> str:
-    try:
-        number = phonenumbers.parse(value)
-    except phonenumbers.NumberParseException as e:
-        raise ValueError(_("The country code is missing.")) from e
-    if not phonenumbers.is_valid_number(number):
-        raise ValueError(_("This phone number is invalid."))
-    return phonenumbers.format_number(number, phonenumbers.PhoneNumberFormat.E164)
-
-
 class PhoneNumberField(TelField):
     def process_data(self, value):
         if value is None or value is unset_value:
             self.data = None
-            return
-        self.data = _parse_phone_number(value)
+        else:
+            self.data = self._parse(value)
 
     def process_formdata(self, valuelist):
-        if not valuelist:
-            return
-        if not valuelist[0]:
-            self.data = None
-            return
-        self.data = _parse_phone_number(valuelist[0])
+        if valuelist:
+            self.data = self._parse(valuelist[0])
+
+    def _parse(self, value: str) -> str:
+        try:
+            phone_number = phonenumbers.parse(value)
+        except phonenumbers.NumberParseException as e:
+            raise ValueError(_("The country code is missing.")) from e
+        if not phonenumbers.is_valid_number(phone_number):
+            raise ValueError(_("This phone number is invalid."))
+        return phonenumbers.format_number(
+            phone_number, phonenumbers.PhoneNumberFormat.E164
+        )
 
 
 class CountryField(SelectField):
@@ -320,34 +315,37 @@ class AddressForm(BaseForm):
     @property
     def data(self):
         data = super().data
-        if all(not value for value in data.values()):
+        if all(value is None or value == "" for value in data.values()):
             return None
         return data
 
 
 class AddressFormField(FormField):
     def __init__(self, *args, required: bool = True, **kwargs):
-        form_class = functools.partial(AddressForm, required=required)
-        super().__init__(form_class, *args, separator=".", **kwargs)
+        super().__init__(
+            functools.partial(AddressForm, required=required),
+            *args,
+            separator=".",
+            **kwargs,
+        )
 
 
 class PasswordValidator:
-    field_flags = {"password_validator": True}
-
     def __init__(self) -> None:
+        self.field_flags = {"password_validator": True}
         self.min_length = settings.password_min_length
         self.min_score = settings.password_min_score
 
     def __call__(self, form: Form, field: Field) -> Any:
         if field.data:
-            validation = PasswordValidation.validate(
+            result = PasswordValidation.validate(
                 field.data, min_length=self.min_length, min_score=self.min_score
             )
-            field.flags.password_strength_score = validation.score
-            if not validation.valid:
-                for message in validation.messages:
+            field.flags.password_strength_score = result.score
+            if not result.valid:
+                for message in result.messages:
                     field.errors.append(message)
-                raise validators.ValidationError()
+                raise ValidationError()
 
 
 class PasswordCreateFieldForm(BaseForm):
@@ -373,23 +371,28 @@ USER_FIELD_FORM_FIELD_MAP: Mapping[UserFieldType, type[Field]] = {
 
 
 def get_form_field(user_field: UserField) -> Field:
-    field_validators: list[Any] = [
-        validators.InputRequired() if user_field.required else validators.Optional()
-    ]
-    kwargs: dict[str, Any] = {
+    field_class = USER_FIELD_FORM_FIELD_MAP[user_field.type]
+    required = user_field.configuration.get("required", False)
+
+    field_kwargs: dict[str, Any] = {
         "label": user_field.name,
-        "validators": field_validators,
+        "validators": [
+            validators.InputRequired() if required else validators.Optional()
+        ],
         "default": user_field.configuration.get("default"),
     }
 
     if user_field.type == UserFieldType.STRING:
-        kwargs["filters"] = [empty_string_to_none]
+        field_kwargs["filters"] = [empty_string_to_none]
     elif user_field.type == UserFieldType.CHOICE:
-        kwargs["choices"] = user_field.configuration["choices"]
+        field_kwargs["choices"] = user_field.configuration.get("choices")
     elif user_field.type == UserFieldType.PHONE_NUMBER:
-        kwargs["render_kw"] = {"placeholder": "+42102030405", "autocomplete": "tel"}
+        field_kwargs["render_kw"] = {
+            "placeholder": "+42102030405",
+            "autocomplete": "tel",
+        }
     elif user_field.type == UserFieldType.ADDRESS:
-        kwargs["required"] = user_field.required
-        del kwargs["validators"]
+        field_kwargs["required"] = required
+        del field_kwargs["validators"]
 
-    return USER_FIELD_FORM_FIELD_MAP[user_field.type](**kwargs)
+    return field_class(**field_kwargs)

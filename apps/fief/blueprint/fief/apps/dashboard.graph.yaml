@@ -840,7 +840,7 @@ verification:
   backend: pytest
   tests: tests/test_apps_dashboard_api_keys.py
   needs:
-  - apps_init
+  - apps_dashboard_app
   - crypto_code_challenge
   - crypto_id_token
   - crypto_password
@@ -871,7 +871,7 @@ verification:
   backend: pytest
   tests: tests/test_apps_dashboard_auth.py
   needs:
-  - apps_init
+  - apps_dashboard_app
   - crypto_code_challenge
   - crypto_id_token
   - crypto_password
@@ -902,7 +902,7 @@ verification:
   backend: pytest
   tests: tests/test_apps_dashboard_clients.py
   needs:
-  - apps_init
+  - apps_dashboard_app
   - crypto_code_challenge
   - crypto_id_token
   - crypto_password
@@ -933,7 +933,7 @@ verification:
   backend: pytest
   tests: tests/test_apps_dashboard_email_templates.py
   needs:
-  - apps_init
+  - apps_dashboard_app
   - crypto_code_challenge
   - crypto_id_token
   - crypto_password
@@ -964,7 +964,7 @@ verification:
   backend: pytest
   tests: tests/test_apps_dashboard_oauth_providers.py
   needs:
-  - apps_init
+  - apps_dashboard_app
   - crypto_code_challenge
   - crypto_id_token
   - crypto_password
@@ -995,7 +995,7 @@ verification:
   backend: pytest
   tests: tests/test_apps_dashboard_permissions.py
   needs:
-  - apps_init
+  - apps_dashboard_app
   - crypto_code_challenge
   - crypto_id_token
   - crypto_password
@@ -1026,7 +1026,7 @@ verification:
   backend: pytest
   tests: tests/test_apps_dashboard_roles.py
   needs:
-  - apps_init
+  - apps_dashboard_app
   - crypto_code_challenge
   - crypto_id_token
   - crypto_password
@@ -1057,7 +1057,7 @@ verification:
   backend: pytest
   tests: tests/test_apps_dashboard_tenants.py
   needs:
-  - apps_init
+  - apps_dashboard_app
   - crypto_code_challenge
   - crypto_id_token
   - crypto_password
@@ -1088,7 +1088,7 @@ verification:
   backend: pytest
   tests: tests/test_apps_dashboard_themes.py
   needs:
-  - apps_init
+  - apps_dashboard_app
   - crypto_code_challenge
   - crypto_id_token
   - crypto_password
@@ -1119,7 +1119,7 @@ verification:
   backend: pytest
   tests: tests/test_apps_dashboard_user_fields.py
   needs:
-  - apps_init
+  - apps_dashboard_app
   - crypto_code_challenge
   - crypto_id_token
   - crypto_password
@@ -1150,7 +1150,7 @@ verification:
   backend: pytest
   tests: tests/test_apps_dashboard_users.py
   needs:
-  - apps_init
+  - apps_dashboard_app
   - crypto_code_challenge
   - crypto_id_token
   - crypto_password
@@ -1181,7 +1181,7 @@ verification:
   backend: pytest
   tests: tests/test_apps_dashboard_webhooks.py
   needs:
-  - apps_init
+  - apps_dashboard_app
   - crypto_code_challenge
   - crypto_id_token
   - crypto_password
@@ -1208,3 +1208,5 @@ verification:
   - services_webhooks_models
   - settings
   - tasks_init
+test_conftest: tests/conftest_apps.py
+build_test_needs: true

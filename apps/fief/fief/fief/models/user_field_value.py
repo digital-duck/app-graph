@@ -2,15 +2,7 @@ from datetime import date, datetime
 from typing import Any
 
 from pydantic import UUID4
-from sqlalchemy import (
-    JSON,
-    Boolean,
-    Date,
-    ForeignKey,
-    Integer,
-    Text,
-    UniqueConstraint,
-)
+from sqlalchemy import JSON, Boolean, Date, ForeignKey, Integer, Text, UniqueConstraint
 from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -45,7 +37,28 @@ class UserFieldValue(UUIDModel, CreatedUpdatedAt, Base):
         "UserField", back_populates="user_field_values", lazy="selectin"
     )
 
-    def _get_column_name(self) -> str:
+    @hybrid_property
+    def value(self) -> Any:
+        return getattr(self, self._get_value_column_name())
+
+    @value.setter
+    def value(self, value: Any):
+        setattr(self, self._get_value_column_name(), value)
+
+    @value.inplace.expression
+    @classmethod
+    def _value_expression(cls):
+        return cls.value_string
+
+    def get_slug_and_value(
+        self, *, json_serializable: bool = False
+    ) -> tuple[str, Any]:
+        value = self.value
+        if json_serializable and isinstance(value, date | datetime):
+            value = value.isoformat()
+        return (self.user_field.slug, value)
+
+    def _get_value_column_name(self) -> str:
         match self.user_field.type:
             case UserFieldType.INTEGER:
                 return "value_integer"
@@ -59,17 +72,3 @@ class UserFieldValue(UUIDModel, CreatedUpdatedAt, Base):
                 return "value_json"
             case _:
                 return "value_string"
-
-    @hybrid_property
-    def value(self) -> Any:
-        return getattr(self, self._get_column_name())
-
-    @value.setter
-    def value(self, value: Any) -> None:
-        setattr(self, self._get_column_name(), value)
-
-    def get_slug_and_value(self, *, json_serializable: bool = False) -> tuple[str, Any]:
-        value = self.value
-        if json_serializable and isinstance(value, date | datetime):
-            value = value.isoformat()
-        return self.user_field.slug, value

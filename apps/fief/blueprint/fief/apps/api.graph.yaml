@@ -18,7 +18,7 @@ form:
     apps_api_app:
       kind: module
       file: fief/apps/api/app.py
-      defines: 'TODO: what fief.apps.api.app is for'
+      defines: The admin REST API application, mounted at /admin/api
       composed_of:
       - python
       depends_on:
@@ -39,12 +39,23 @@ form:
         interface: |
           app = FastAPI(title='Fief Administration API', version=__version__, contact={'name': 'Fief', 'url': 'https://docs.fief.dev', 'email': 'contact@fief.dev'}, license_info={'name': 'Elastic License 2.0 (ELv2)', 'url': 'https://github.com/fief-dev/fief/blob/main/LICENSE.md'}, servers=[{'url': '{scheme}://{host}/admin/api', 'variables': {'scheme': {'enum': ['http', 'https'], 'default': 'http' if is_localhost(settings.fief_domain) else 'https'}, 'host': {'default': settings.fief_domain, 'description': 'Your Fief server hostname'}}}])
           __all__ = ['app']
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - app = FastAPI(title="Fief Administration API", version=fief.__version__, contact {"name": "Fief", "url":
+            "https://docs.fief.dev", "email": "contact@fief.dev"}, license_info {"name": "Elastic License 2.0 (ELv2)", "url":
+            "https://github.com/fief-dev/fief/blob/main/LICENSE.md"}, servers=[{"url": "{scheme}://{host}/admin/api", "variables":
+            {"scheme": {"enum": ["http", "https"], "default": "http" if is_localhost(settings.fief_domain) else "https"}, "host":
+            {"default": settings.fief_domain, "description": "Your Fief server hostname"}}}])
+          - middlewares: CORSMiddleware(allow_origin_regex=settings.allow_origin_regex, allow_credentials=True, allow_methods
+            ["*"], allow_headers ["*"]), then SecurityHeadersMiddleware
+          - routers (prefix, tag): clients /clients "Clients"; email_templates /email-templates "Email templates"; oauth_providers
+            /oauth-providers "OAuth Providers"; permissions /permissions "Permissions"; roles /roles "Roles"; tenants /tenants
+            "Tenants"; users /users "Users"; user_fields /user-fields "User fields"; webhooks /webhooks "Webhooks", in that order
+          - __all__ = ["app"]
       source_lines: 72
     apps_api_routers_clients:
       kind: module
       file: fief/apps/api/routers/clients.py
-      defines: 'TODO: what fief.apps.api.routers.clients is for'
+      defines: Admin API for OAuth2 clients
       composed_of:
       - python
       depends_on:
@@ -71,12 +82,30 @@ form:
           @router.patch('/{id:uuid}', name='clients:update', response_model=schemas.client.Client) async def update_client(client_update: schemas.client.ClientUpdate, client: Client=Depends(get_client_by_id_or_404), repository: ClientRepository=Depends(ClientRepository), audit_logger: AuditLogger=Depends(get_audit_logger), trigger_webhooks: TriggerWebhooks=Depends(get_trigger_webhooks)) -> schemas.client.Client
           @router.post('/{id:uuid}/encryption-key', name='clients:encryption_key', status_code=status.HTTP_201_CREATED) async def create_encryption_key(client: Client=Depends(get_client_by_id_or_404), repository: ClientRepository=Depends(ClientRepository), audit_logger: AuditLogger=Depends(get_audit_logger), trigger_webhooks: TriggerWebhooks=Depends(get_trigger_webhooks))
           @router.delete('/{id:uuid}', name='clients:delete', status_code=status.HTTP_204_NO_CONTENT, response_class=Response) async def delete_client(client: Client=Depends(get_client_by_id_or_404), repository: ClientRepository=Depends(ClientRepository), audit_logger: AuditLogger=Depends(get_audit_logger), trigger_webhooks: TriggerWebhooks=Depends(get_trigger_webhooks))
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - the CRUD pattern below (schemas.client.Client, ClientCreated/Updated/Deleted; router dependency is_authenticated_admin_api)
+          - create: an unknown tenant_id -> 400 CLIENT_CREATE_UNKNOWN_TENANT; Client(**model_dump(exclude={"redirect_uris"}),
+            redirect_uris=[str(u) for u in redirect_uris])
+          - update: redirect_uris values are converted with str() before setattr
+          - create_encryption_key (POST /{id}/encryption-key, 201): key = generate_jwk(secrets.token_urlsafe(), "enc");
+            client.encrypt_jwk = key.export_public(); update; log OBJECT_UPDATED; trigger ClientUpdated; return
+            key.export(as_dict=True) (the private key, shown once)
+          The CRUD pattern:
+          - router = APIRouter(dependencies=[Depends(is_authenticated_admin_api)]); every route's path, name, response_model,
+            status_code and parameters exactly as the interface's decorators and signatures show
+          - list: (objects, count) from the paginated dependency -> PaginatedResults(count, results=[Schema.model_validate(o)])
+          - get: the object from the *_by_id_or_404 dependency (returned as is, or Schema.model_validate'd as the interface's
+            return type says)
+          - create: Model(**create.model_dump()), repository.create, audit_logger.log_object_write(AuditLogMessage.OBJECT_CREATED,
+            obj), trigger_webhooks(<Object>Created, obj, Schema), return Schema.model_validate(obj)
+          - update: setattr each field of update.model_dump(exclude_unset=True), repository.update, log OBJECT_UPDATED, trigger
+            <Object>Updated, return Schema.model_validate(obj)
+          - delete (204, response_class=Response): repository.delete, log OBJECT_DELETED, trigger <Object>Deleted
       source_lines: 126
     apps_api_routers_email_templates:
       kind: module
       file: fief/apps/api/routers/email_templates.py
-      defines: 'TODO: what fief.apps.api.routers.email_templates is for'
+      defines: Admin API for email templates
       composed_of:
       - python
       depends_on:
@@ -105,12 +134,30 @@ form:
           @router.get('/', name='email_templates:list', response_model=PaginatedResults[schemas.email_template.EmailTemplate]) async def list_email_templates(paginated_email_templates: PaginatedObjects[EmailTemplate]=Depends(get_paginated_email_templates)) -> PaginatedResults[schemas.email_template.EmailTemplate]
           @router.get('/{id:uuid}', name='email_templates:get', response_model=schemas.email_template.EmailTemplate) async def get_email_template(email_template: EmailTemplate=Depends(get_email_template_by_id_or_404)) -> schemas.email_template.EmailTemplate
           @router.patch('/{id:uuid}', name='email_templates:update', response_model=schemas.email_template.EmailTemplate) async def update_email_template(email_template_update: schemas.email_template.EmailTemplateUpdate, email_template: EmailTemplate=Depends(get_email_template_by_id_or_404), repository: EmailTemplateRepository=Depends(get_repository(EmailTemplateRepository)), session: AsyncSession=Depends(get_main_async_session), audit_logger: AuditLogger=Depends(get_audit_logger), trigger_webhooks: TriggerWebhooks=Depends(get_trigger_webhooks)) -> schemas.email_template.EmailTemplate
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - list and get as in the CRUD pattern below (schemas.email_template.EmailTemplate); no create or delete
+          - update: before saving, render the would-be template: preview = EmailTemplate(type=the template's type, subject and
+            content from the update or else the current ones); sample = await EMAIL_TEMPLATE_CONTEXT_CLASS_MAP[type].
+            create_sample_context(session); render EmailSubjectRenderer and EmailTemplateRenderer (both with
+            templates_overrides={type: preview}) for EmailTemplateType[preview.type]; any jinja2.exceptions.TemplateError ->
+            HTTPException(400, EMAIL_TEMPLATE_INVALID_TEMPLATE); then setattr, update, log OBJECT_UPDATED, trigger
+            EmailTemplateUpdated, return the schema
+          The CRUD pattern:
+          - router = APIRouter(dependencies=[Depends(is_authenticated_admin_api)]); every route's path, name, response_model,
+            status_code and parameters exactly as the interface's decorators and signatures show
+          - list: (objects, count) from the paginated dependency -> PaginatedResults(count, results=[Schema.model_validate(o)])
+          - get: the object from the *_by_id_or_404 dependency (returned as is, or Schema.model_validate'd as the interface's
+            return type says)
+          - create: Model(**create.model_dump()), repository.create, audit_logger.log_object_write(AuditLogMessage.OBJECT_CREATED,
+            obj), trigger_webhooks(<Object>Created, obj, Schema), return Schema.model_validate(obj)
+          - update: setattr each field of update.model_dump(exclude_unset=True), repository.update, log OBJECT_UPDATED, trigger
+            <Object>Updated, return Schema.model_validate(obj)
+          - delete (204, response_class=Response): repository.delete, log OBJECT_DELETED, trigger <Object>Deleted
       source_lines: 118
     apps_api_routers_oauth_providers:
       kind: module
       file: fief/apps/api/routers/oauth_providers.py
-      defines: 'TODO: what fief.apps.api.routers.oauth_providers is for'
+      defines: Admin API for OAuth providers, and reading a user's provider access token
       composed_of:
       - python
       depends_on:
@@ -139,12 +186,35 @@ form:
           @router.patch('/{id:uuid}', name='oauth_providers:update', response_model=schemas.oauth_provider.OAuthProvider) async def update_oauth_provider(oauth_provider_update: schemas.oauth_provider.OAuthProviderUpdate, oauth_provider: OAuthProvider=Depends(get_oauth_provider_by_id_or_404), repository: OAuthProviderRepository=Depends(get_repository(OAuthProviderRepository)), audit_logger: AuditLogger=Depends(get_audit_logger), trigger_webhooks: TriggerWebhooks=Depends(get_trigger_webhooks)) -> schemas.oauth_provider.OAuthProvider
           @router.delete('/{id:uuid}', name='oauth_providers:delete', status_code=status.HTTP_204_NO_CONTENT, response_class=Response) async def delete_oauth_provider(oauth_provider: OAuthProvider=Depends(get_oauth_provider_by_id_or_404), repository: OAuthProviderRepository=Depends(get_repository(OAuthProviderRepository)), audit_logger: AuditLogger=Depends(get_audit_logger), trigger_webhooks: TriggerWebhooks=Depends(get_trigger_webhooks))
           @router.get('/{id:uuid}/access-token/{user_id:uuid}', name='oauth_providers:get_user_access_token', response_model=schemas.oauth_account.OAuthAccountAccessToken) async def get_user_access_token(user_id: UUID4, oauth_provider: OAuthProvider=Depends(get_oauth_provider_by_id_or_404), oauth_account_repository: OAuthAccountRepository=Depends(get_repository(OAuthAccountRepository)), user_repository: UserRepository=Depends(UserRepository), audit_logger: AuditLogger=Depends(get_audit_logger)) -> OAuthAccount
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - the CRUD pattern below (schemas.oauth_provider.OAuthProvider, OAuthProviderCreated/Updated/Deleted)
+          - update: validate the merged result first: OAuthProviderUpdateProvider(**OAuthProviderUpdateProvider.model_validate(
+            provider).model_copy(update=the update dict).model_dump()) (so an OPENID provider cannot lose its configuration
+            endpoint); pydantic ValidationError -> RequestValidationError(e.errors()) from it; then the pattern
+          - get_user_access_token (GET /{id}/access-token/{user_id}): user missing -> 404; the user's OAuth account for this
+            provider (get_by_provider_and_user) missing -> 404; when oauth_account.is_expired(): refresh with
+            get_oauth_provider_service(provider).refresh_token(refresh_token) (RefreshTokenNotSupportedError -> 400
+            OAUTH_PROVIDER_REFRESH_TOKEN_NOT_SUPPORTED; RefreshTokenError -> logger.warning("Error while refreshing OAuth
+            Provider access token", message=e.message, error_body=e.response.text or None) and 400
+            OAUTH_PROVIDER_REFRESH_TOKEN_ERROR), store access_token and expires_at (datetime.fromtimestamp(expires_at, tz=UTC), or
+            None when the response has none), update; audit_logger(AuditLogMessage.OAUTH_PROVIDER_USER_ACCESS_TOKEN_GET,
+            subject_user_id=user.id, oauth_provider_id=str(provider.id)); return the account
+          The CRUD pattern:
+          - router = APIRouter(dependencies=[Depends(is_authenticated_admin_api)]); every route's path, name, response_model,
+            status_code and parameters exactly as the interface's decorators and signatures show
+          - list: (objects, count) from the paginated dependency -> PaginatedResults(count, results=[Schema.model_validate(o)])
+          - get: the object from the *_by_id_or_404 dependency (returned as is, or Schema.model_validate'd as the interface's
+            return type says)
+          - create: Model(**create.model_dump()), repository.create, audit_logger.log_object_write(AuditLogMessage.OBJECT_CREATED,
+            obj), trigger_webhooks(<Object>Created, obj, Schema), return Schema.model_validate(obj)
+          - update: setattr each field of update.model_dump(exclude_unset=True), repository.update, log OBJECT_UPDATED, trigger
+            <Object>Updated, return Schema.model_validate(obj)
+          - delete (204, response_class=Response): repository.delete, log OBJECT_DELETED, trigger <Object>Deleted
       source_lines: 223
     apps_api_routers_permissions:
       kind: module
       file: fief/apps/api/routers/permissions.py
-      defines: 'TODO: what fief.apps.api.routers.permissions is for'
+      defines: Admin API for permissions
       composed_of:
       - python
       depends_on:
@@ -169,12 +239,30 @@ form:
           @router.post('/', name='permissions:create', response_model=schemas.permission.Permission, status_code=status.HTTP_201_CREATED) async def create_permission(permission_create: schemas.permission.PermissionCreate, repository: PermissionRepository=Depends(PermissionRepository), audit_logger: AuditLogger=Depends(get_audit_logger), trigger_webhooks: TriggerWebhooks=Depends(get_trigger_webhooks)) -> schemas.permission.Permission
           @router.patch('/{id:uuid}', name='permissions:update', response_model=schemas.permission.Permission) async def update_permission(permission_update: schemas.permission.PermissionUpdate, permission: Permission=Depends(get_permission_by_id_or_404), repository: PermissionRepository=Depends(PermissionRepository), audit_logger: AuditLogger=Depends(get_audit_logger), trigger_webhooks: TriggerWebhooks=Depends(get_trigger_webhooks)) -> schemas.permission.Permission
           @router.delete('/{id:uuid}', name='permissions:delete', status_code=status.HTTP_204_NO_CONTENT, response_class=Response) async def delete_permission(permission: Permission=Depends(get_permission_by_id_or_404), repository: PermissionRepository=Depends(PermissionRepository), audit_logger: AuditLogger=Depends(get_audit_logger), trigger_webhooks: TriggerWebhooks=Depends(get_trigger_webhooks))
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - the CRUD pattern below (list, get, create, update, delete on
+            /permissions with schemas.permission.Permission; router dependency is_authenticated_admin_api; webhooks
+            PermissionCreated/Updated/Deleted)
+          - create: an existing codename (get_by_codename) -> HTTPException(400, detail=APIErrorCode.
+            PERMISSION_CREATE_CODENAME_ALREADY_EXISTS)
+          - update: a new codename different from the current one that already exists -> 400
+            PERMISSION_UPDATE_CODENAME_ALREADY_EXISTS
+          The CRUD pattern:
+          - router = APIRouter(dependencies=[Depends(is_authenticated_admin_api)]); every route's path, name, response_model,
+            status_code and parameters exactly as the interface's decorators and signatures show
+          - list: (objects, count) from the paginated dependency -> PaginatedResults(count, results=[Schema.model_validate(o)])
+          - get: the object from the *_by_id_or_404 dependency (returned as is, or Schema.model_validate'd as the interface's
+            return type says)
+          - create: Model(**create.model_dump()), repository.create, audit_logger.log_object_write(AuditLogMessage.OBJECT_CREATED,
+            obj), trigger_webhooks(<Object>Created, obj, Schema), return Schema.model_validate(obj)
+          - update: setattr each field of update.model_dump(exclude_unset=True), repository.update, log OBJECT_UPDATED, trigger
+            <Object>Updated, return Schema.model_validate(obj)
+          - delete (204, response_class=Response): repository.delete, log OBJECT_DELETED, trigger <Object>Deleted
       source_lines: 128
     apps_api_routers_roles:
       kind: module
       file: fief/apps/api/routers/roles.py
-      defines: 'TODO: what fief.apps.api.routers.roles is for'
+      defines: Admin API for roles
       composed_of:
       - python
       depends_on:
@@ -202,12 +290,31 @@ form:
           @router.post('/', name='roles:create', response_model=schemas.role.Role, status_code=status.HTTP_201_CREATED) async def create_role(role_create: schemas.role.RoleCreate, repository: RoleRepository=Depends(RoleRepository), permission_repository: PermissionRepository=Depends(get_repository(PermissionRepository)), audit_logger: AuditLogger=Depends(get_audit_logger), trigger_webhooks: TriggerWebhooks=Depends(get_trigger_webhooks)) -> schemas.role.Role
           @router.patch('/{id:uuid}', name='roles:update', response_model=schemas.role.Role) async def update_role(role_update: schemas.role.RoleUpdate, role: Role=Depends(get_role_by_id_or_404), repository: RoleRepository=Depends(RoleRepository), permission_repository: PermissionRepository=Depends(get_repository(PermissionRepository)), send_task: SendTask=Depends(get_send_task), audit_logger: AuditLogger=Depends(get_audit_logger), trigger_webhooks: TriggerWebhooks=Depends(get_trigger_webhooks)) -> schemas.role.Role
           @router.delete('/{id:uuid}', name='roles:delete', status_code=status.HTTP_204_NO_CONTENT, response_class=Response) async def delete_role(role: Role=Depends(get_role_by_id_or_404), repository: RoleRepository=Depends(RoleRepository), audit_logger: AuditLogger=Depends(get_audit_logger), trigger_webhooks: TriggerWebhooks=Depends(get_trigger_webhooks))
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - the CRUD pattern below (list/get/create/update/delete, schemas.role.Role, RoleCreated/Updated/Deleted; router dependency
+            is_authenticated_admin_api; logs with audit_logger.log_object_write)
+          - create: Role(**role_create.model_dump(exclude={"permissions"})) with role.permissions the Permission for each id
+            (permission_repository.get_by_id); a missing one -> HTTPException(400, ROLE_CREATE_NOT_EXISTING_PERMISSION)
+          - update: setattr the fields of model_dump(exclude_unset=True, exclude={"permissions"}); old = the role's permission ids;
+            when role_update.permissions is not None, role.permissions is rebuilt from the ids (missing -> 400
+            ROLE_UPDATE_NOT_EXISTING_PERMISSION); update, log, trigger RoleUpdated; then send_task(tasks.on_role_updated,
+            str(role.id), list(set(str(id) for id in new - old)), list(set(str(id) for id in old - new))); return the schema
+          The CRUD pattern:
+          - router = APIRouter(dependencies=[Depends(is_authenticated_admin_api)]); every route's path, name, response_model,
+            status_code and parameters exactly as the interface's decorators and signatures show
+          - list: (objects, count) from the paginated dependency -> PaginatedResults(count, results=[Schema.model_validate(o)])
+          - get: the object from the *_by_id_or_404 dependency (returned as is, or Schema.model_validate'd as the interface's
+            return type says)
+          - create: Model(**create.model_dump()), repository.create, audit_logger.log_object_write(AuditLogMessage.OBJECT_CREATED,
+            obj), trigger_webhooks(<Object>Created, obj, Schema), return Schema.model_validate(obj)
+          - update: setattr each field of update.model_dump(exclude_unset=True), repository.update, log OBJECT_UPDATED, trigger
+            <Object>Updated, return Schema.model_validate(obj)
+          - delete (204, response_class=Response): repository.delete, log OBJECT_DELETED, trigger <Object>Deleted
       source_lines: 142
     apps_api_routers_tenants:
       kind: module
       file: fief/apps/api/routers/tenants.py
-      defines: 'TODO: what fief.apps.api.routers.tenants is for'
+      defines: Admin API for tenants
       composed_of:
       - python
       depends_on:
@@ -233,12 +340,34 @@ form:
           @router.post('/', name='tenants:create', status_code=status.HTTP_201_CREATED, response_model=schemas.tenant.Tenant) async def create_tenant(tenant_create: schemas.tenant.TenantCreate, repository: TenantRepository=Depends(TenantRepository), client_repository: ClientRepository=Depends(ClientRepository), theme_repository: ThemeRepository=Depends(ThemeRepository), oauth_provider_repository: OAuthProviderRepository=Depends(get_repository(OAuthProviderRepository)), audit_logger: AuditLogger=Depends(get_audit_logger), trigger_webhooks: TriggerWebhooks=Depends(get_trigger_webhooks)) -> schemas.tenant.Tenant
           @router.patch('/{id:uuid}', name='tenants:update', response_model=schemas.tenant.Tenant) async def update_tenant(tenant_update: schemas.tenant.TenantUpdate, tenant: Tenant=Depends(get_tenant_by_id_or_404), repository: TenantRepository=Depends(TenantRepository), theme_repository: ThemeRepository=Depends(ThemeRepository), oauth_provider_repository: OAuthProviderRepository=Depends(get_repository(OAuthProviderRepository)), audit_logger: AuditLogger=Depends(get_audit_logger), trigger_webhooks: TriggerWebhooks=Depends(get_trigger_webhooks)) -> schemas.tenant.Tenant
           @router.delete('/{id:uuid}', name='tenants:delete', status_code=status.HTTP_204_NO_CONTENT, response_class=Response) async def delete_tenant(tenant: Tenant=Depends(get_tenant_by_id_or_404), repository: TenantRepository=Depends(TenantRepository), audit_logger: AuditLogger=Depends(get_audit_logger), trigger_webhooks: TriggerWebhooks=Depends(get_trigger_webhooks))
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - the CRUD pattern below (schemas.tenant.Tenant, TenantCreated/Updated/Deleted; router dependency
+            is_authenticated_admin_api)
+          - create: a theme_id that does not exist -> 400 TENANT_CREATE_NOT_EXISTING_THEME; each oauth_providers id must exist
+            (else 400 TENANT_CREATE_NOT_EXISTING_OAUTH_PROVIDER) and is collected; slug = repository.get_available_slug(name);
+            Tenant(**model_dump(exclude={"oauth_providers"}), slug=slug, oauth_providers=those); create, log, trigger
+            TenantCreated; then also create its first-party Client(name=f"{tenant.name}'s client", first_party=True,
+            tenant=tenant, redirect_uris=["http://localhost:8000/docs/oauth2-redirect"]), log it OBJECT_CREATED and trigger
+            ClientCreated with schemas.client.Client; return the tenant schema
+          - update: same theme check (TENANT_UPDATE_NOT_EXISTING_THEME); when oauth_providers is given, tenant.oauth_providers is
+            reset to [] and refilled from the ids (missing -> 400 TENANT_UPDATE_NOT_EXISTING_OAUTH_PROVIDER); then setattr the
+            fields of model_dump(exclude={"oauth_providers"}, exclude_unset=True); update, log, trigger, return
+          The CRUD pattern:
+          - router = APIRouter(dependencies=[Depends(is_authenticated_admin_api)]); every route's path, name, response_model,
+            status_code and parameters exactly as the interface's decorators and signatures show
+          - list: (objects, count) from the paginated dependency -> PaginatedResults(count, results=[Schema.model_validate(o)])
+          - get: the object from the *_by_id_or_404 dependency (returned as is, or Schema.model_validate'd as the interface's
+            return type says)
+          - create: Model(**create.model_dump()), repository.create, audit_logger.log_object_write(AuditLogMessage.OBJECT_CREATED,
+            obj), trigger_webhooks(<Object>Created, obj, Schema), return Schema.model_validate(obj)
+          - update: setattr each field of update.model_dump(exclude_unset=True), repository.update, log OBJECT_UPDATED, trigger
+            <Object>Updated, return Schema.model_validate(obj)
+          - delete (204, response_class=Response): repository.delete, log OBJECT_DELETED, trigger <Object>Deleted
       source_lines: 170
     apps_api_routers_user_fields:
       kind: module
       file: fief/apps/api/routers/user_fields.py
-      defines: 'TODO: what fief.apps.api.routers.user_fields is for'
+      defines: Admin API for custom user fields
       composed_of:
       - python
       depends_on:
@@ -263,12 +392,26 @@ form:
           @router.post('/', name='user_fields:create', response_model=schemas.user_field.UserField, status_code=status.HTTP_201_CREATED) async def create_user_field(user_field_create: schemas.user_field.UserFieldCreate=Depends(get_validated_user_field_create), repository: UserFieldRepository=Depends(UserFieldRepository), audit_logger: AuditLogger=Depends(get_audit_logger), trigger_webhooks: TriggerWebhooks=Depends(get_trigger_webhooks)) -> schemas.user_field.UserField
           @router.patch('/{id:uuid}', name='user_fields:update', response_model=schemas.user_field.UserField) async def update_user_field(user_field_update: schemas.user_field.UserFieldUpdate=Depends(get_validated_user_field_update), user_field: UserField=Depends(get_user_field_by_id_or_404), repository: UserFieldRepository=Depends(UserFieldRepository), audit_logger: AuditLogger=Depends(get_audit_logger), trigger_webhooks: TriggerWebhooks=Depends(get_trigger_webhooks)) -> schemas.user_field.UserField
           @router.delete('/{id:uuid}', name='user_fields:delete', status_code=status.HTTP_204_NO_CONTENT, response_class=Response) async def delete_user_field(user_field: UserField=Depends(get_user_field_by_id_or_404), repository: UserFieldRepository=Depends(UserFieldRepository), audit_logger: AuditLogger=Depends(get_audit_logger), trigger_webhooks: TriggerWebhooks=Depends(get_trigger_webhooks))
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - the CRUD pattern below (schemas.user_field.UserField, UserFieldCreated/Updated/Deleted); create and update take the
+            validated bodies (get_validated_user_field_create / _update)
+          - create: an existing slug -> 400 USER_FIELD_SLUG_ALREADY_EXISTS; update: a changed slug that exists -> the same 400
+          The CRUD pattern:
+          - router = APIRouter(dependencies=[Depends(is_authenticated_admin_api)]); every route's path, name, response_model,
+            status_code and parameters exactly as the interface's decorators and signatures show
+          - list: (objects, count) from the paginated dependency -> PaginatedResults(count, results=[Schema.model_validate(o)])
+          - get: the object from the *_by_id_or_404 dependency (returned as is, or Schema.model_validate'd as the interface's
+            return type says)
+          - create: Model(**create.model_dump()), repository.create, audit_logger.log_object_write(AuditLogMessage.OBJECT_CREATED,
+            obj), trigger_webhooks(<Object>Created, obj, Schema), return Schema.model_validate(obj)
+          - update: setattr each field of update.model_dump(exclude_unset=True), repository.update, log OBJECT_UPDATED, trigger
+            <Object>Updated, return Schema.model_validate(obj)
+          - delete (204, response_class=Response): repository.delete, log OBJECT_DELETED, trigger <Object>Deleted
       source_lines: 132
     apps_api_routers_users:
       kind: module
       file: fief/apps/api/routers/users.py
-      defines: 'TODO: what fief.apps.api.routers.users is for'
+      defines: Admin API for users - CRUD, permissions, roles, OAuth accounts and access tokens
       composed_of:
       - python
       depends_on:
@@ -308,12 +451,50 @@ form:
           @router.post('/{id:uuid}/roles', name='users:create_role', status_code=status.HTTP_201_CREATED) async def create_user_role(user_role_create: schemas.user_role.UserRoleCreate, user: User=Depends(get_user_by_id_or_404), role_repository: RoleRepository=Depends(get_repository(RoleRepository)), user_roles: UserRolesService=Depends(get_user_roles_service)) -> None
           @router.delete('/{id:uuid}/roles/{role_id:uuid}', name='users:delete_role', status_code=status.HTTP_204_NO_CONTENT, response_class=Response) async def delete_user_role(role_id: UUID4, user: User=Depends(get_user_by_id_or_404), role_repository: RoleRepository=Depends(get_repository(RoleRepository)), user_roles: UserRolesService=Depends(get_user_roles_service)) -> None
           @router.get('/{id:uuid}/oauth-accounts', name='users:list_oauth_accounts', response_model=PaginatedResults[schemas.oauth_account.OAuthAccount]) async def list_user_oauth_accounts(paginated_user_oauth_accounts: PaginatedObjects[OAuthAccount]=Depends(get_paginated_user_oauth_accounts)) -> PaginatedResults[schemas.oauth_account.OAuthAccount]
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - router dependency is_authenticated_admin_api; list/get as the CRUD pattern below with schemas.user.UserRead
+          - create (body from get_user_create_admin): unknown tenant_id -> 400 USER_CREATE_UNKNOWN_TENANT;
+            user_manager.create(user_create, tenant_id, request=request) then log OBJECT_CREATED; UserAlreadyExistsError -> 400
+            USER_CREATE_ALREADY_EXISTS; InvalidPasswordError -> JSONResponse(400, {"detail": USER_CREATE_INVALID_PASSWORD,
+            "reason": [str(m) for m in e.messages]}); return UserRead of the user reloaded with joinedload(User.tenant)
+          - update (body from get_admin_user_update): user_manager.update(user_update, user, request=request), log
+            OBJECT_UPDATED; UserAlreadyExistsError -> 400 USER_UPDATE_EMAIL_ALREADY_EXISTS; InvalidPasswordError -> JSONResponse
+            as above with USER_UPDATE_INVALID_PASSWORD; return UserRead
+          - delete: repository.delete, log OBJECT_DELETED, trigger UserDeleted with UserRead
+          - list_user_permissions / list_user_roles / list_user_oauth_accounts: PaginatedResults of
+            schemas.user_permission.UserPermission / schemas.user_role.UserRole / schemas.oauth_account.OAuthAccount
+          - create_user_access_token (POST /{id}/access-token): the client (by create_access_token.client_id) must exist and
+            belong to the user's tenant, else 400 USER_CREATE_ACCESS_TOKEN_UNKNOWN_CLIENT; generate_access_token(
+            user.tenant.get_sign_jwk(), tenant.get_host(), client, now(UTC), ACR.LEVEL_ZERO, user, scopes, the user's
+            permissions, client.access_id_token_lifetime_seconds); audit_logger(USER_TOKEN_GENERATED_BY_ADMIN,
+            subject_user_id=user.id, scope=scopes); return AccessTokenResponse(access_token, expires_in=that lifetime)
+          - create_user_permission (POST /{id}/permissions, 201): unknown permission -> 400
+            USER_PERMISSION_CREATE_NOT_EXISTING_PERMISSION; a direct one already granted (get_by_permission_and_user(...,
+            direct_only=True)) -> 400 USER_PERMISSION_CREATE_ALREADY_ADDED_PERMISSION; create UserPermission(user_id,
+            permission=permission); log_object_write(OBJECT_CREATED, it, subject_user_id=user.id, permission_id=str(id));
+            trigger UserPermissionCreated with schemas.user_permission.UserPermission
+          - delete_user_permission (DELETE /{id}/permissions/{permission_id}): the direct permission missing -> 404; delete,
+            log OBJECT_DELETED the same way, trigger UserPermissionDeleted
+          - create_user_role (POST /{id}/roles, 201): unknown role -> 400 USER_ROLE_CREATE_NOT_EXISTING_ROLE;
+            user_roles.add_role(user, role); UserRoleAlreadyExists -> 400 USER_ROLE_CREATE_ALREADY_ADDED_ROLE
+          - delete_user_role (DELETE /{id}/roles/{role_id}): unknown role -> 404; user_roles.delete_role(user, role);
+            UserRoleDoesNotExist -> 404
+          The CRUD pattern:
+          - router = APIRouter(dependencies=[Depends(is_authenticated_admin_api)]); every route's path, name, response_model,
+            status_code and parameters exactly as the interface's decorators and signatures show
+          - list: (objects, count) from the paginated dependency -> PaginatedResults(count, results=[Schema.model_validate(o)])
+          - get: the object from the *_by_id_or_404 dependency (returned as is, or Schema.model_validate'd as the interface's
+            return type says)
+          - create: Model(**create.model_dump()), repository.create, audit_logger.log_object_write(AuditLogMessage.OBJECT_CREATED,
+            obj), trigger_webhooks(<Object>Created, obj, Schema), return Schema.model_validate(obj)
+          - update: setattr each field of update.model_dump(exclude_unset=True), repository.update, log OBJECT_UPDATED, trigger
+            <Object>Updated, return Schema.model_validate(obj)
+          - delete (204, response_class=Response): repository.delete, log OBJECT_DELETED, trigger <Object>Deleted
       source_lines: 422
     apps_api_routers_webhooks:
       kind: module
       file: fief/apps/api/routers/webhooks.py
-      defines: 'TODO: what fief.apps.api.routers.webhooks is for'
+      defines: Admin API for webhooks and their delivery logs
       composed_of:
       - python
       depends_on:
@@ -337,14 +518,32 @@ form:
           @router.post('/{id:uuid}/secret', name='webhooks:secret', response_model=schemas.webhook.WebhookSecret) async def regenerate_webhook_secret(webhook: Webhook=Depends(get_webhook_by_id_or_404), repository: WebhookRepository=Depends(WebhookRepository), audit_logger: AuditLogger=Depends(get_audit_logger))
           @router.delete('/{id:uuid}', name='webhooks:delete', status_code=status.HTTP_204_NO_CONTENT, response_class=Response) async def delete_role(webhook: Webhook=Depends(get_webhook_by_id_or_404), repository: WebhookRepository=Depends(WebhookRepository), audit_logger: AuditLogger=Depends(get_audit_logger))
           @router.get('/{id:uuid}/logs', name='webhooks:logs', response_model=PaginatedResults[schemas.webhook_log.WebhookLog]) async def list_webhook_logs(paginated_webhook_logs: PaginatedObjects[WebhookLog]=Depends(get_paginated_webhook_logs))
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - list, get, update, delete as in the CRUD pattern below with schemas.webhook.Webhook but no trigger_webhooks (webhooks do
+            not announce themselves)
+          - create returns schemas.webhook.WebhookSecret.model_validate(webhook) (the secret is shown once)
+          - regenerate_webhook_secret (POST /{id}/secret): webhook.regenerate_secret(), update, log OBJECT_UPDATED, return the
+            webhook (as WebhookSecret)
+          - list_webhook_logs (GET /{id}/logs): PaginatedResults of schemas.webhook_log.WebhookLog
+          - keep fief's function name delete_role for the delete handler (route name webhooks:delete)
+          The CRUD pattern:
+          - router = APIRouter(dependencies=[Depends(is_authenticated_admin_api)]); every route's path, name, response_model,
+            status_code and parameters exactly as the interface's decorators and signatures show
+          - list: (objects, count) from the paginated dependency -> PaginatedResults(count, results=[Schema.model_validate(o)])
+          - get: the object from the *_by_id_or_404 dependency (returned as is, or Schema.model_validate'd as the interface's
+            return type says)
+          - create: Model(**create.model_dump()), repository.create, audit_logger.log_object_write(AuditLogMessage.OBJECT_CREATED,
+            obj), trigger_webhooks(<Object>Created, obj, Schema), return Schema.model_validate(obj)
+          - update: setattr each field of update.model_dump(exclude_unset=True), repository.update, log OBJECT_UPDATED, trigger
+            <Object>Updated, return Schema.model_validate(obj)
+          - delete (204, response_class=Response): repository.delete, log OBJECT_DELETED, trigger <Object>Deleted
       source_lines: 126
 verification:
 - node: apps_api_routers_clients
   backend: pytest
   tests: tests/test_apps_api_clients.py
   needs:
-  - apps_init
+  - apps_api_app
   - crypto_code_challenge
   - crypto_id_token
   - crypto_password
@@ -376,7 +575,7 @@ verification:
   backend: pytest
   tests: tests/test_apps_api_email_templates.py
   needs:
-  - apps_init
+  - apps_api_app
   - crypto_code_challenge
   - crypto_id_token
   - crypto_password
@@ -408,7 +607,7 @@ verification:
   backend: pytest
   tests: tests/test_apps_api_oauth_providers.py
   needs:
-  - apps_init
+  - apps_api_app
   - crypto_code_challenge
   - crypto_id_token
   - crypto_password
@@ -440,7 +639,7 @@ verification:
   backend: pytest
   tests: tests/test_apps_api_permissions.py
   needs:
-  - apps_init
+  - apps_api_app
   - crypto_code_challenge
   - crypto_id_token
   - crypto_password
@@ -472,7 +671,7 @@ verification:
   backend: pytest
   tests: tests/test_apps_api_roles.py
   needs:
-  - apps_init
+  - apps_api_app
   - crypto_code_challenge
   - crypto_id_token
   - crypto_password
@@ -504,7 +703,7 @@ verification:
   backend: pytest
   tests: tests/test_apps_api_tenants.py
   needs:
-  - apps_init
+  - apps_api_app
   - crypto_code_challenge
   - crypto_id_token
   - crypto_password
@@ -536,7 +735,7 @@ verification:
   backend: pytest
   tests: tests/test_apps_api_user_fields.py
   needs:
-  - apps_init
+  - apps_api_app
   - crypto_code_challenge
   - crypto_id_token
   - crypto_password
@@ -568,7 +767,7 @@ verification:
   backend: pytest
   tests: tests/test_apps_api_users.py
   needs:
-  - apps_init
+  - apps_api_app
   - crypto_code_challenge
   - crypto_id_token
   - crypto_password
@@ -600,7 +799,7 @@ verification:
   backend: pytest
   tests: tests/test_apps_api_webhooks.py
   needs:
-  - apps_init
+  - apps_api_app
   - crypto_code_challenge
   - crypto_id_token
   - crypto_password
@@ -627,3 +826,5 @@ verification:
   - services_webhooks_models
   - settings
   - tasks_init
+test_conftest: tests/conftest_apps.py
+build_test_needs: true

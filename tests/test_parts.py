@@ -188,3 +188,15 @@ def test_a_test_waits_for_everything_it_imports(parts):
                                     "tests: tests/test_models_user.py, needs: [user_manager]}"))
     assert blueprint.selected_tests(graph) == ["tests/test_settings.py"]                  # user_manager not built yet
     assert "tests/test_models_user.py" in blueprint.selected_tests(parts / "services.graph.yaml")
+
+
+def test_a_part_can_opt_in_to_build_what_its_tests_need(parts):
+    """fief's app parts: their conftest imports modules outside the app's own closure; build those too, and run the tests."""
+    graph = parts / "models.graph.yaml"
+    text = MODELS.replace("tests: tests/test_models_user.py}", "tests: tests/test_models_user.py, needs: [user_manager]}")
+    graph.write_text(text)
+    assert "user_manager" not in blueprint.build_set(graph)                             # default: the test waits
+    graph.write_text("build_test_needs: true\n" + text)
+    blueprint._GRAPH_CACHE.clear()
+    assert {"user", "user_manager", "settings", "acr"} <= blueprint.build_set(graph)
+    assert "tests/test_models_user.py" in blueprint.selected_tests(graph)
