@@ -5,6 +5,7 @@ Component and system metadata (`tech_profile`, `port`, `imports`, `ports`, `appl
 """
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Any
 
@@ -38,6 +39,14 @@ def app_name(graph_yaml: str | Path) -> str:
         if idx + 1 < len(parts):
             return parts[idx + 1]
     raise RuntimeError(f"Could not derive app_name from path: {str(graph_yaml)!r} (expected .../apps/<app_name>/...)")
+
+
+def _node_files(graph_yaml: str | Path) -> dict[str, str]:
+    """This app's NODE_FILES entry: {} when the app has none, or the blueprint is not under an `apps/<name>/` folder."""
+    try:
+        return tech_profiles.NODE_FILES.get(app_name(graph_yaml), {})
+    except RuntimeError:
+        return {}
 
 
 def node_deps(graph: appgraph.GraphDomain, node: str) -> list[str]:
@@ -83,16 +92,14 @@ def node_composed_of(graph_yaml: str | Path, node: str) -> str:
 
 
 def node_context(graph_yaml: str | Path, node: str, output_dir: str | Path) -> str:
-    """The already-written files of this node's (non-primitive) dependencies, each under a `# <path>` line."""
+    """The already-written files of this node's (non-primitive) dependencies, each under a `# <path>` line. A dependency's
+    file is wherever node_rel_path() wrote it, so apps without a NODE_FILES entry get their context too."""
     graph = load(graph_yaml)
-    mapping = tech_profiles.NODE_FILES.get(app_name(graph_yaml), {})
     parts: list[str] = []
     for dep in node_deps(graph, node):
         if dep in graph.primitives:
             continue
-        rel_path = mapping.get(dep)
-        if not rel_path:
-            continue
+        rel_path = node_rel_path(graph_yaml, dep)
         fpath = Path(output_dir) / rel_path
         if fpath.exists():
             parts.append(f"# {rel_path}\n{fpath.read_text()}")
@@ -101,7 +108,7 @@ def node_context(graph_yaml: str | Path, node: str, output_dir: str | Path) -> s
 
 def node_rel_path(graph_yaml: str | Path, node: str) -> str:
     """Where a node's file goes inside the component's output dir (NODE_FILES, else README.md / app/<node>.py)."""
-    rel = tech_profiles.get_node_file(app_name(graph_yaml), node)
+    rel = _node_files(graph_yaml).get(node)
     return rel or ("README.md" if is_doc(graph_yaml, node) else f"app/{node}.py")
 
 
@@ -134,18 +141,46 @@ TEST_FILE_TO_NODE: dict[str, str] = {
 }
 
 
+_ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+_VITEST_FAIL = re.compile(r"FAIL\s+(?:\S*/)?([\w-]+)\.(?:spec|test)\.[jt]s\b")
+_CANNOT_IMPORT = re.compile(r"cannot import name '(\w+)' from '[\w.]+' \(([^)]+)\)")
+_FRAME = re.compile(r'File "[^"]+", line \d+|^\s*\S+\.\w+:\d+: in ')
+
+
 def identify_broken_node(graph_yaml: str | Path, test_output: str) -> str:
     """Which node a failing test run points at: a known test file name, else the LAST source file of the app named in the
     traceback (an ImportError at collection names no test file, and the broken module is the last frame: todo's
     orm_model, 2026-08-14), else the capstone."""
     graph = load(graph_yaml)
     all_nodes = set(graph.nodes) | set(graph.primitives)
+    # vitest 5 colours its output: "\x1b[41m\x1b[1m FAIL \x1b[22m\x1b[49m tests/TodoItem.spec.ts" did not match the FAIL
+    # pattern below, so the repair went to TodoList.vue, the last path in the text (2026-11-30)
+    test_output = _ANSI.sub("", test_output)
     for test_file, node_id in TEST_FILE_TO_NODE.items():
         if test_file in test_output and node_id in all_nodes:
             return node_id
-    rel_to_node = {rel: nid for nid, rel in tech_profiles.NODE_FILES.get(app_name(graph_yaml), {}).items() if nid in all_nodes}
+    rel_to_node = {node_rel_path(graph_yaml, nid): nid for nid in all_nodes}
+    # vitest: "FAIL  tests/TodoItem.spec.ts > ..." names the component under test, the node whose file is TodoItem.vue
+    # or TodoItem.ts. The table above has only pytest names, and without this a TodoItem failure was "repaired" by
+    # rewriting TodoList.vue, the last path in the output (2026-11-30).
+    for stem in _VITEST_FAIL.findall(test_output):
+        for rel_path, node_id in rel_to_node.items():
+            if Path(rel_path).stem == stem and Path(rel_path).suffix in (".vue", ".ts", ".js"):
+                return node_id
+    # "cannot import name X from 'app.crud' (.../app/crud.py)": the module imported from is broken when its own spec
+    # promises X (todo's crud missing toggle_todo); otherwise the importer asked for a name nothing promises (fastapi's
+    # main.py importing kanban's create_card, 2026-11-30), and the last traceback frame below names it.
+    for name, path in _CANNOT_IMPORT.findall(test_output):
+        for nid in all_nodes:
+            if path.endswith("/" + node_rel_path(graph_yaml, nid)) or path == node_rel_path(graph_yaml, nid):
+                ndata = graph.nodes.get(nid) or {}
+                if re.search(rf"\b{re.escape(name)}\b", f"{ndata.get('defines') or ''} {node_spec(graph_yaml, nid)}"):
+                    return nid
+    # Traceback frames only: the ImportError line itself names the module imported from, which is not the broken node.
+    lines = test_output.splitlines()
+    frames = [ln for ln in lines if _FRAME.search(ln)] or lines
     last_match = None
-    for line in test_output.splitlines():
+    for line in frames:
         for rel_path, node_id in rel_to_node.items():
             if rel_path in line:
                 last_match = node_id

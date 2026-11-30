@@ -81,7 +81,7 @@ form:
           - Architecture: frontend (:5178) calls backend (:8007) over REST, CORS enabled,
             JWT bearer auth — one sentence, link to each component's own README.md for its
             own setup/run/test instructions rather than repeating them
-          - Running the full system: build it (`spl3 run spl/build_app.spl ...`), then
+          - Running the full system: build it from the app-graph repo root (`appgraph build apps/conduit/blueprint/main.graph.yaml`), then
             start backend and frontend together
           - Applications: one line per application from this graph's `applications:` block
           CRITICAL: this app's domain is users/profiles/articles/comments/tags/follows —
@@ -264,6 +264,11 @@ applications:
         - Test setup fixture (POST /articles body): exactly {title, description, body,
           tagList} — the article-creation request body does NOT accept a "favorited" or
           "favoritesCount" field; those are server-computed response-only fields.
+        - Every step here needs authentication: register two fresh users with unique
+          usernames/emails (POST /users, flat body {"username":...,"email":...,"password":...}),
+          take each one's token from the flat response {"token": ...}, and send
+          `Authorization: Bearer <token>` (NOT `Authorization: Token <token>`) on POST /articles
+          (user A) and on POST/DELETE /articles/{slug}/favorite (user B). Omitting it returns 401.
     verification: |
       - e2e: user A creates article
       - user B favorites it -> GET /articles/{slug} with user B token -> favorited=true, favoritesCount=1

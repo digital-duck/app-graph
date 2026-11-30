@@ -10,7 +10,7 @@ from pathlib import Path
 from appgraph.settings import load_settings as _load_app_settings
 
 from . import blueprint
-from .text import clean, looks_like_code
+from .text import clean, is_tool_call, looks_like_code
 
 _log = logging.getLogger(__name__)
 
@@ -27,6 +27,9 @@ def write_node_file(graph_yaml: str | Path, node: str, code: str, output_dir: st
     from the domain wrote jwt_provider's files to the wrong paths (2026-08-13)."""
     doc = blueprint.is_doc(graph_yaml, node)
     text = clean(code, is_doc=doc)
+    if doc and is_tool_call(text):
+        _log.warning("SKIP WRITE: output for %s is a tool call, not a document; first 120 chars: %r", node, text[:120])
+        return {"written": False, "path": "", "reason": f"skip: LLM output for {node} is a tool call, not a document — file not overwritten"}
     if not doc and not looks_like_code(text, tech_profile):
         _log.warning("SKIP WRITE: output for %s does not look like code; first 120 chars: %r", node, text[:120])
         return {"written": False, "path": "", "reason": f"skip: LLM output for {node} does not look like code — file not overwritten"}
@@ -90,7 +93,12 @@ def seed_component_scaffold(component_graph: str | Path, tech_profile: str, outp
 
 
 def write_system_readme(system_yaml: str | Path, content: str, output_dir: str | Path = "") -> str:
-    return _write(blueprint.system_readme_path(system_yaml, output_dir), clean(content))
+    """The README's path, or "" when the model replied with a tool call instead of a document (the file is kept)."""
+    text = clean(content)
+    if is_tool_call(text):
+        _log.warning("SKIP WRITE: system README output is a tool call; first 120 chars: %r", text[:120])
+        return ""
+    return _write(blueprint.system_readme_path(system_yaml, output_dir), text)
 
 
 def inside(root: str | Path, rel: str | Path) -> Path | None:

@@ -1,6 +1,0 @@
-{
-  "node": "orm_model",
-  "tech_profile": "python_fastapi",
-  "cached_at": "2026-11-30T01:34:44.050290+00:00",
-  "code": "```python\nfrom __future__ import annotations\nfrom sqlalchemy.orm import Mapped, mapped_column\nfrom app.database import Base\n\n\nclass TodoModel(Base):\n    __tablename__ = \"todos\"\n\n    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)\n    title: Mapped[str]\n    completed: Mapped[bool] = mapped_column(default=False)\n```"
-}

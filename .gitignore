@@ -8,7 +8,9 @@ __pycache__/
 
 # Distribution / packaging
 .Python
-/build/               # the top-level build output only: src/appgraph/build/ is source code and must be committed
+# the top-level build output only: src/appgraph/build/ is source code and apps/build/ holds example blueprints
+# (a comment at the end of a pattern line is part of the pattern, so it sits on its own line)
+/build/
 develop-eggs/
 dist/
 downloads/
@@ -221,3 +223,31 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# ── app-graph build output (apps/<app>/<component>/) ────────────────────────────────────────────────────────────
+# Frontend dependencies and build/tool output
+node_modules/
+.vite/
+coverage/
+*.tsbuildinfo
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+.npm/
+.eslintcache
+# Vite local env files (.env itself is ignored above)
+.env.local
+.env.*.local
+.DS_Store
+
+# Per-node LLM output cache, and graph-code's older name for it
+.agr_cache/
+.spl_cache/
+# ...except the recorded cache the recipe tests replay
+!tests/fixtures/*/.agr_cache/
+
+# SQLite files and logs written by generated backends and their test runs
+*.db
+*.sqlite3
+server.log

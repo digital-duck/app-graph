@@ -1,22 +1,56 @@
 # app-graph
 
-Graph-driven code generation. You describe an app (or a curriculum) as a
-`graph.yaml` **blueprint**, a graph of typed nodes and edges in the
-*Unified Duality Graph Schema v2.1+*. app-graph checks the blueprint and
-builds real, tested code from it with an LLM. The graph comes first and is
-the source of the implementation; it is not a diagram drawn from code that
-already exists.
+A spec-driven development methodology, with the spec written as a graph. You describe an app (or a curriculum) as a `.graph.yaml` **blueprint**: a graph of typed nodes and edges in the *Unified Duality Graph Schema v2.1+*. The blueprint is the spec. app-graph checks it and builds real, tested code from it with an LLM. The graph comes first and is the source of the implementation; it is not a diagram drawn from code that already exists.
 
-app-graph continues [graph-code](https://github.com/digital-duck/graph-code)
-(`grafcode` 0.1.1, which stays as it was). The difference is the engine:
+### Spec-driven, but the spec is a graph
+
+Most spec-driven workflows keep the spec in Markdown: prose requirements, a design note and a task list that a person or an agent reads and follows. In app-graph every spec is a `.graph.yaml` blueprint instead, and "blueprint" is the name for that kind of spec.
+
+| | Markdown spec (`.md`) | app-graph blueprint (`.graph.yaml`) |
+|---|---|---|
+| Form | Free prose, headings, checklists | Typed nodes and edges (`form` + `function`) |
+| Checked by | People reading it | `appgraph validate`: acyclic, call contracts, events, transitions, imports |
+| Build order | Implied by the text, or chosen by the agent | Computed from the dependency edges (`appgraph order`) |
+| Tests | Described in words | `verification:` names the suite each node must pass, run in Docker |
+| Scope of a change | Reread the document | One node, its dependencies and its dependents |
+| Spec vs. code | Drifts without notice | Measured: `appgraph drift` scores intent, behavior, structure, interface and implementation |
+| Composition | Links between documents | `imports:` and contracts between components |
+
+Prose still has a place: each node's `defines`, `spec` and `docs` fields, and the rationale in `comment`, carry the intent in words. The graph holds that prose together so a tool can check it, order it and build from it.
+
+### Goal: intent fidelity
+
+In Markdown-based spec-driven development (SDD), the coding agent gets the whole document and decides for itself what matters, what to build first and when it is done. app-graph gives the agent stricter, more precise context. The graph is validated before any model call. Each node is then generated from its own spec and the code of the nodes it depends on, in an order computed from the graph.
+
+Our goal is **intent fidelity**: the code does what the blueprint says, for the reason it gives. app-graph enforces this where it can be checked: structure, call contracts, and each node's tests. Where it can't be checked, it measures instead: `appgraph drift` scores how far the code has moved from the blueprint's intent.
+
+### Background
+
+app-graph builds on the idea behind SPL (Structured Prompt Language): deterministic and probabilistic computation belong in one declarative specification, not split between an LLM orchestration framework and separate symbolic tools. The paper introduces SPL's probabilistic steps (`GENERATE`, `EVALUATE`) and deterministic steps (`SOLVE`, `ASSERT`). It also shows that pairing a model with a machine verifier gives results that can be checked, where an LLM-only run gives answers that nobody has verified:
+
+> Wen G. Gong. *SPL: Orchestrating Workflows with Declarative Deterministic-Probabilistic Composition.* arXiv:2607.07727, 2026. <https://arxiv.org/abs/2607.07727>
+
+app-graph applies that split to software. Writing a node's code is the probabilistic step. Validating the graph, computing the build order, checking contracts and running the tests are the deterministic steps that verify it. graph-code ran these workflows as `.spl` scripts. app-graph runs the same composition as GraphLang recipes, whose `generate`, `solve` and `evaluate` steps keep the two kinds apart.
+
+```bibtex
+@misc{gong2026spl,
+  title         = {{SPL}: Orchestrating Workflows with Declarative Deterministic-Probabilistic Composition},
+  author        = {Gong, Wen G.},
+  year          = {2026},
+  eprint        = {2607.07727},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.PL},
+  doi           = {10.48550/arXiv.2607.07727},
+  url           = {https://arxiv.org/abs/2607.07727}
+}
+```
+
+app-graph continues [graph-code](https://github.com/digital-duck/graph-code) (`grafcode` 0.1.1, which stays as it was). The difference is the engine:
 
 - In graph-code, the LLM workflows were `.spl` scripts run by `spl3`.
-- In app-graph they are **[GraphLang](https://github.com/digital-duck/graflang)
-  recipes**. A recipe is a graph you can validate, draw, cap, checkpoint
-  and log. Model calls go through `dd-llm`. Tests run in Docker.
+- In app-graph they are **[GraphLang](https://github.com/digital-duck/graflang) recipes**. A recipe is a graph you can validate, draw, cap, checkpoint and log. Model calls go through `dd-llm`. Tests run in Docker.
 
-The blueprint schema, the graph library and the CLI are unchanged. The
-migration is recorded in `docs/DEV/graflang-refactor.md`.
+The blueprint schema, the graph library and the CLI are unchanged. The migration is recorded in `docs/DEV/graflang-refactor.md`.
 
 ## Quick start
 
@@ -33,9 +67,7 @@ appgraph ide --apps-root apps                               # browse every app's
 
 `agr` is a short alias for `appgraph`.
 
-`build`, `extract --llm` and `drift --llm` call a model through a dd-llm
-adapter (`--llm ADAPTER[:MODEL]`, default `claude_cli`). Building also needs
-**Docker**:
+`build`, `extract --llm` and `drift --llm` call a model through a dd-llm adapter (`--llm ADAPTER[:MODEL]`, default `claude_cli`). Building also needs **Docker**:
 
 - Python components are tested in the `appgraph-verify:py3.12` image. Build it once:
 
@@ -47,13 +79,9 @@ adapter (`--llm ADAPTER[:MODEL]`, default `claude_cli`). Building also needs
 
 The test containers have no network access.
 
-Commands that write files default to folders under `~/app-graph/`:
-`input`, `output`, `report`, `ide` and `logs`. Pass
-`--output-dir`, `--input-dir`, `--out` or `--apps-root` to write somewhere
-else.
+Commands that write files default to folders under `~/app-graph/`: `input`, `output`, `report`, `ide` and `logs`. Pass `--output-dir`, `--input-dir`, `--out` or `--apps-root` to write somewhere else.
 
-The full command reference is in **`docs/GUIDE/User-Guide.md`**. The
-condensed version for AI coding agents is in `CLAUDE.md`.
+The full command reference is in **`docs/GUIDE/User-Guide.md`**. The condensed version for AI coding agents is in `CLAUDE.md`.
 
 ## What's in a `graph.yaml`
 
@@ -80,9 +108,7 @@ There are five `domain_type` profiles:
 | `integrated` | a graph of graphs: `main.graph.yaml` imports the component graphs |
 | `workflow` | action-routed `function.transitions`, cycles allowed |
 
-A `blueprint:` block (schema v2.2) records the graph's provenance
-(`authored | build | reverse | roundtrip`) and a `lineage:` log of each LLM
-pass. The schema is in `docs/DEV/BUILD/blueprint-schema-v2.2.md`.
+A `blueprint:` block (schema v2.2) records the graph's provenance (`authored | build | reverse | roundtrip`) and a `lineage:` log of each LLM pass. The schema is in `docs/DEV/BUILD/blueprint-schema-v2.2.md`.
 
 ## How a build runs
 
@@ -101,15 +127,9 @@ All three follow the same rules:
 - Every run has a cap on model calls.
 - Each run writes a log under `~/app-graph/logs/`.
 
-Generated code is cached per node in `<output>/.agr_cache/` (graph-code's
-`.spl_cache/` has the same keys and layout: rename the folder to reuse it).
-`extract --llm` keeps a checkpoint,
-so a pass that died partway resumes where it stopped.
+Generated code is cached per node in `<output>/.agr_cache/` (graph-code's `.spl_cache/` has the same keys and layout: rename the folder to reuse it). `extract --llm` keeps a checkpoint, so a pass that died partway resumes where it stopped.
 
-The deterministic work happens outside the recipes, in `appgraph.build`:
-reading the blueprint, caching, writing, verifying and running tests. These
-are plain Python functions. A recipe calls them as
-`python -m appgraph.build.tool STEP`.
+The deterministic work happens outside the recipes, in `appgraph.build`: reading the blueprint, caching, writing, verifying and running tests. These are plain Python functions. A recipe calls them as `python -m appgraph.build.tool STEP`.
 
 ## Repository layout
 
@@ -159,18 +179,13 @@ pytest                      # the full suite (about 2 minutes with Docker)
 pytest -k "contract" -v     # by keyword
 ```
 
-The recipe tests use a scripted model, so they make no real LLM calls.
-They check the recipes against graph-code's own output. For example, the
-todo backend comes out byte for byte the same, in 7 model calls, and in 0
-calls when the cache has it.
+The recipe tests use a scripted model, so they make no real LLM calls. They check the recipes against graph-code's own output. For example, the todo backend comes out byte for byte the same, in 7 model calls, and in 0 calls when the cache has it.
 
 ## Status
 
-The **forward pass** (blueprint → tested code) works for components and
-for integrated apps. See `docs/DEV/BUILD/README.md` for the results per app.
+The **forward pass** (blueprint → tested code) works for components and for integrated apps. See `docs/DEV/BUILD/README.md` for the results per app.
 
-The **reverse pass** (repo → blueprint) is `appgraph extract --llm`, and its
-output is tagged `provenance: reverse`. `fief` is a real example.
+The **reverse pass** (repo → blueprint) is `appgraph extract --llm`, and its output is tagged `provenance: reverse`. `fief` is a real example.
 
 **Drift** (`appgraph drift`) reports five components:
 

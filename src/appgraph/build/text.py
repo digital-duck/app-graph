@@ -46,6 +46,12 @@ def strip_chat_artifacts(text: str) -> str:
     return text.strip()
 
 
+def is_tool_call(text: str) -> bool:
+    """A reply that is a tool call with no content to unwrap (`<invoke name="Bash">`, `"Glob"`): the claude_cli model
+    tried to look around instead of answering. Written as a doc, it became mealie's system README (2026-11-30)."""
+    return bool(re.match(r"\s*<(function_calls|invoke|parameter)\b", text))
+
+
 def clean(text: str, is_doc: bool = True) -> str:
     """Chat artifacts first, then fences: the order write_node_file has always used."""
     return strip_fences(strip_chat_artifacts(text), is_doc=is_doc)

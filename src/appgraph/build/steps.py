@@ -12,8 +12,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import blueprint, cache, files, tech_profiles, verify
+from .text import clean
 
-SKIP_DIRS = {".spl_cache", "__pycache__", "node_modules", ".pytest_cache", "dist", ".git", ".venv"}
+SKIP_DIRS = {".agr_cache", ".spl_cache", "__pycache__", "node_modules", ".pytest_cache", "dist", ".git", ".venv"}
 SKIP_SUFFIXES = (".db", ".log", ".pyc")
 
 
@@ -50,11 +51,13 @@ def settings_config(component_graph: str, output_dir: str, tech_profile: str) ->
 
 def node_round(component_graph: str, node_index: int, output_dir: str, tech_profile: str, use_cache=True) -> dict:
     """Everything one round of the node loop needs: the node, its declared spec (or the placeholder), the files of its
-    dependencies written so far, and the cache lookup. `spec_key` is the text the cache is keyed on."""
+    dependencies written so far, and the cache lookup. `spec_key` is the text the cache is keyed on: the spec plus
+    the dependencies' keys (cache.chained_spec)."""
     node = blueprint.order(component_graph)[int(node_index)]
     spec = blueprint.node_spec(component_graph, node)
-    cached = cache.get(component_graph, node, spec, tech_profile, output_dir, use_cache=_bool(use_cache))
-    return {"node": node, "spec": spec, "spec_key": spec, "has_spec": blueprint.has_spec(component_graph, node),
+    spec_key = cache.chained_spec(component_graph, node, tech_profile)
+    cached = cache.get(component_graph, node, spec_key, tech_profile, output_dir, use_cache=_bool(use_cache), legacy_spec=spec)
+    return {"node": node, "spec": spec, "spec_key": spec_key, "has_spec": blueprint.has_spec(component_graph, node),
             "deps": blueprint.node_composed_of(component_graph, node),
             "context": blueprint.node_context(component_graph, node, output_dir),
             "hit": cached is not None, "cached": cached or ""}
@@ -73,13 +76,13 @@ def check_edges(component_graph: str, node: str, code: str) -> dict:
 
 
 def store(component_graph: str, round: dict, code: str, tech_profile: str, output_dir: str, manifest: str = "") -> dict:
-    """Writes. Cache the code (unless it came from the cache) under the key it was looked up with (`round` is
+    """Writes. Cache the code (unless it came from the cache, or was not written) under the key it was looked up with (`round` is
     node_round's result), and write the node's file. graph-code stored a node whose spec it had to generate under the
     generated text, so it could never hit; it is stored under the lookup key here."""
     node, hit = round["node"], _bool(round.get("hit"))
-    if not hit:
-        cache.put(node, code, round["spec_key"], tech_profile, output_dir)
     written = files.write_node_file(component_graph, node, code, output_dir, tech_profile)
+    if not hit and written["written"]:   # output refused as not-code (a stray tool call, 2026-11-30) is not cached
+        cache.put(node, code, round["spec_key"], tech_profile, output_dir)
     line = f"{node}: {written['path'] or written['reason']}" + (" (cached)" if hit else "")
     return {"path": written["path"], "written": written["written"], "manifest": (manifest + "\n" + line).strip()}
 
@@ -125,11 +128,41 @@ def build_summary(component_graph: str, tech_profile: str, output_dir: str, mani
              f"- tests: **{status}**, {verify.test_summary(result)}", "", "## Files", "", *[f"- {l}" for l in manifest.splitlines() if l]]
     if contract_warnings.strip():
         lines += ["", "## Call-contract warnings", "", contract_warnings.strip()]
-    if status != "passed":
+    if status == "passed":
+        kept = cache_passing_code(component_graph, output_dir, tech_profile)
+        if kept:
+            lines += ["", "## Cache", "", f"- repaired code kept for the next build: {', '.join(kept)}"]
+    else:
         lines += ["", "## Last test output", "", "```", (result.get("output") or "")[-3000:], "```"]
+    cache.mark_current(output_dir)   # every node was looked up under its chained key this build
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("\n".join(lines) + "\n")
     return {"path": str(path), "status": status, "summary": verify.test_summary(result)}
+
+
+def cache_passing_code(component_graph: str, output_dir: str, tech_profile: str) -> list[str]:
+    """Writes. After a passing suite, store each node's file under its cache key where it differs from the cached code.
+    Every build first rewrites the files from the cache, so a difference here is a repair the tests just accepted. Not
+    caching repairs (graph-code's way) meant todo's cached TodoList, which takes props the spec forbids, was written,
+    failed and was repaired again on every build (2026-11-30). Nodes with `use_cache: false` are left alone."""
+    graph = blueprint.load(component_graph)
+    kept = []
+    for node in blueprint.order(component_graph):
+        if node in graph.primitives or not (graph.nodes.get(node) or {}).get("use_cache", True):
+            continue
+        fpath = Path(output_dir) / blueprint.node_rel_path(component_graph, node)
+        if not fpath.is_file():
+            continue
+        on_disk = fpath.read_text()
+        spec = cache.chained_spec(component_graph, node, tech_profile)
+        cached = cache.get(component_graph, node, spec, tech_profile, output_dir,
+                           legacy_spec=blueprint.node_spec(component_graph, node))
+        is_doc = blueprint.is_doc(component_graph, node)
+        if cached is not None and clean(cached, is_doc=is_doc).strip() == on_disk.strip():
+            continue
+        cache.put(node, on_disk, spec, tech_profile, output_dir)
+        kept.append(node)
+    return kept
 
 
 def run_node_tests(output_dir: str) -> dict:
