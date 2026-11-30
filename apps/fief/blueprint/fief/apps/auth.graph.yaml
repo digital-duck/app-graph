@@ -438,7 +438,6 @@ verification:
   backend: pytest
   tests: tests/test_apps_auth.py
   needs:
-  - apps_init
   - crypto_code_challenge
   - crypto_id_token
   - crypto_password
@@ -454,8 +453,6 @@ verification:
   - dependencies_tenant_email_domain
   - dependencies_theme
   - models_init
-  - repositories_init
-  - services_acr
   - services_admin
   - services_email_init
   - services_email_template_types
@@ -464,12 +461,11 @@ verification:
   - services_theme_preview
   - services_webhooks_models
   - settings
-  - tasks_init
 - node: apps_auth_routers_auth
   backend: pytest
   tests: tests/test_apps_auth_auth.py
   needs:
-  - apps_init
+  - apps_auth_app
   - crypto_code_challenge
   - crypto_id_token
   - crypto_password
@@ -501,7 +497,6 @@ verification:
   backend: pytest
   tests: tests/test_apps_auth_dashboard.py
   needs:
-  - apps_init
   - crypto_code_challenge
   - crypto_id_token
   - crypto_password
@@ -532,7 +527,6 @@ verification:
   backend: pytest
   tests: tests/test_apps_auth_forms_register.py
   needs:
-  - apps_init
   - crypto_code_challenge
   - crypto_id_token
   - crypto_password
@@ -548,8 +542,6 @@ verification:
   - dependencies_tenant_email_domain
   - dependencies_theme
   - models_init
-  - repositories_init
-  - services_acr
   - services_admin
   - services_email_init
   - services_email_template_types
@@ -558,12 +550,10 @@ verification:
   - services_theme_preview
   - services_webhooks_models
   - settings
-  - tasks_init
 - node: apps_auth_app
   backend: pytest
   tests: tests/test_apps_auth_locale.py
   needs:
-  - apps_init
   - crypto_code_challenge
   - crypto_id_token
   - crypto_password
@@ -579,8 +569,6 @@ verification:
   - dependencies_tenant_email_domain
   - dependencies_theme
   - models_init
-  - repositories_init
-  - services_acr
   - services_admin
   - services_email_init
   - services_email_template_types
@@ -589,12 +577,11 @@ verification:
   - services_theme_preview
   - services_webhooks_models
   - settings
-  - tasks_init
 - node: apps_auth_routers_oauth
   backend: pytest
   tests: tests/test_apps_auth_oauth.py
   needs:
-  - apps_init
+  - apps_auth_app
   - crypto_code_challenge
   - crypto_id_token
   - crypto_password
@@ -611,7 +598,6 @@ verification:
   - dependencies_theme
   - models_init
   - repositories_init
-  - services_acr
   - services_admin
   - services_email_init
   - services_email_template_types
@@ -620,12 +606,11 @@ verification:
   - services_theme_preview
   - services_webhooks_models
   - settings
-  - tasks_init
 - node: apps_auth_routers_register
   backend: pytest
   tests: tests/test_apps_auth_register.py
   needs:
-  - apps_init
+  - apps_auth_app
   - crypto_code_challenge
   - crypto_id_token
   - crypto_password
@@ -642,7 +627,6 @@ verification:
   - dependencies_theme
   - models_init
   - repositories_init
-  - services_acr
   - services_admin
   - services_email_init
   - services_email_template_types
@@ -656,7 +640,7 @@ verification:
   backend: pytest
   tests: tests/test_apps_auth_reset.py
   needs:
-  - apps_init
+  - apps_auth_app
   - crypto_code_challenge
   - crypto_id_token
   - crypto_password
@@ -688,7 +672,7 @@ verification:
   backend: pytest
   tests: tests/test_apps_auth_token.py
   needs:
-  - apps_init
+  - apps_auth_app
   - crypto_code_challenge
   - crypto_id_token
   - crypto_password
@@ -719,7 +703,7 @@ verification:
   backend: pytest
   tests: tests/test_apps_auth_user.py
   needs:
-  - apps_init
+  - apps_auth_app
   - crypto_access_token
   - crypto_code_challenge
   - crypto_id_token
@@ -752,7 +736,7 @@ verification:
   backend: pytest
   tests: tests/test_apps_auth_well_known.py
   needs:
-  - apps_init
+  - apps_auth_app
   - crypto_code_challenge
   - crypto_id_token
   - crypto_password
@@ -768,8 +752,6 @@ verification:
   - dependencies_tenant_email_domain
   - dependencies_theme
   - models_init
-  - repositories_init
-  - services_acr
   - services_admin
   - services_email_init
   - services_email_template_types
@@ -779,4 +761,5 @@ verification:
   - services_theme_preview
   - services_webhooks_models
   - settings
-  - tasks_init
+test_conftest: tests/conftest_apps.py
+build_test_needs: true

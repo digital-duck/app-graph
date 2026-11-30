@@ -98,7 +98,8 @@ def own_nodes(graph_yaml: str | Path) -> list[str]:
 
 
 def build_set(graph_yaml: str | Path) -> set[str] | None:
-    """The nodes a build of this graph covers when it is a part (its own nodes and their mandatory ancestors), else None."""
+    """The nodes a build of this graph covers when it is a part (its own nodes and their mandatory ancestors; with
+    `build_test_needs: true`, also the `needs:` of its own verification entries), else None."""
     if not load_yaml(graph_yaml).get("parts"):
         return None
     own = own_nodes(graph_yaml)
@@ -107,7 +108,13 @@ def build_set(graph_yaml: str | Path) -> set[str] | None:
     graph = load(graph_yaml)
     mandatory = appgraph.graph_lib._mandatory_subgraph(graph)
     keep = set(own)
-    for n in own:
+    if load_yaml(graph_yaml).get("build_test_needs"):
+        # opt-in (fief's apps): also build what this part's own tests import, e.g. the modules their conftest needs, so
+        # they run here; by default such tests wait for a later part instead (divide and conquer stays the default)
+        for entry in graph.verification or []:
+            if entry.get("node") in own:
+                keep |= {x for x in entry.get("needs") or [] if x in graph.nodes}
+    for n in list(keep):
         if n in mandatory:
             keep |= nx.ancestors(mandatory, n)
     return keep - set(graph.primitives)
