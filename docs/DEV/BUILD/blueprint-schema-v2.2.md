@@ -129,6 +129,22 @@ apps/todo/
 
 **`blueprint/` subfolder convention (2026-08-13, per Wen)**: every `.graph.yaml` file for a given app — the `main.graph.yaml` entry point and every `<role>.graph.yaml` component under it — lives under a `blueprint/` subfolder inside the app's own directory (`apps/<app>/blueprint/*.graph.yaml`), never loose at `apps/<app>/`. Keeps the FORM (the blueprint graphs) visibly separated from the FUNCTION (the generated code the graphs produce, written to `apps/<app>/<component>/` by default, or wherever `-p output_dir=...` redirects it) — the two were siblings in the same directory before this convention, which got harder to scan for as each app accumulated real generated code alongside its `.graph.yaml` sources. `apps/todo/` was migrated to this layout on 2026-08-13 (`main.graph.yaml`/`backend.graph.yaml`/`frontend.graph.yaml` moved from `apps/todo/` to `apps/todo/blueprint/`, all relative `imports:` paths between them unaffected since they moved together). **Mandatory for every new app or ConceptBook going forward** — not just a `todo`-specific detail.
 
+**Folder-per-component layout (2026-11-30, optional)**: a component graph may sit in its own folder under `blueprint/`, so each component's graph can keep its own docs, prompts or sub-graphs beside it:
+
+```
+apps/todo/blueprint/
+  main.graph.yaml          imports: [{id: backend, graph: ./backend/app.graph.yaml},
+  settings.yaml                      {id: frontend, graph: ./frontend/app.graph.yaml}]
+  backend/app.graph.yaml
+  frontend/app.graph.yaml  imports the backend's exports as ../backend/app.graph.yaml
+```
+
+- **Name**: the folder directly under `blueprint/` names the component, and its output folder: `apps/todo/backend/`, beside `blueprint/` as always. The import's `id` should match it, and `appgraph validate` warns when it does not. In the flat layout the file name names the component, as before, and an import `id` may still be a free alias (physics_app imports `physics_simulator.graph.yaml` as `simulator`).
+- **Settings**: every `settings.yaml` from `blueprint/` down to the graph's own folder applies, merged, the closest one winning per key. App-wide values stay in `blueprint/settings.yaml`; `blueprint/backend/settings.yaml` can override or add keys for that component alone.
+- **Paths**: `imports[].graph` is relative to the file that declares it, in both layouts.
+
+Both layouts build the same way (`appgraph build apps/todo/blueprint/main.graph.yaml`); the flat one stays the default for `appgraph new-app`.
+
 **Applies across both domains this schema serves, by the same logic**, even though only the software side (`domain_type: integrated`, "contract-application" — components with `function.calls` contracts between them, verified by `check_call_contracts()`) has adopted it in practice so far:
 - **contract-application** (software/`integrated`): `main.graph.yaml` imports component graphs (`backend.graph.yaml`, `frontend.graph.yaml`, ...), each with real `function.exports`/`function.calls` — `apps/todo/` is the live example.
 - **concept-book** (`curriculum`): the equivalent root would be a micro-textbook's top-level `main.graph.yaml` importing chapter/module-level component graphs, once curriculum work adopts an `imports:`-based composition pattern the way `apps/todo/` does today — not yet built, noted here so the convention is established before the first curriculum example needs it, rather than retrofitted after several inconsistent names accumulate.
@@ -208,6 +224,8 @@ fast and makes no LLM calls. `use_cache` is the escape hatch: it forces one
 specific node — or, as of this section, everything downstream of one
 specific dependency — to always miss and regenerate, without discarding the
 whole build's cache.
+
+**Keys chain through the graph (2026-11-30)**: the key text is now the node's spec followed by its dependencies' keys (`appgraph.build.cache.chained_spec`), so editing one node's spec misses that node and everything downstream of it in `composed_of`/`depends_on`, and nothing else. That covers the common case edge-level `use_cache: false` (§8.2) was introduced for; both flags still work. The chain follows specs, not generated code: a repair that changes a dependency's code without changing its spec does not invalidate its dependents. Caches written before this change are read once under the old spec-only key and re-filed; a `KEYS_V2` marker in `.agr_cache/` then turns that fallback off.
 
 ### 8.1 Node-level `use_cache: false` (default `true`)
 

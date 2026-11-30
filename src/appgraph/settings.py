@@ -30,29 +30,47 @@ _SETTINGS_TOKEN = re.compile(r"\$\{\{\s*settings\.([A-Za-z0-9_]+)\s*\}\}")
 _settings_cache: dict[str, dict[str, Any]] = {}
 
 
-def load_settings(graph_yaml_path: str | Path) -> dict[str, Any]:
-    """Load the app-scoped settings.yaml sibling of the given graph.yaml.
+def settings_dirs(graph_yaml_path: str | Path) -> list[Path]:
+    """The folders whose settings.yaml apply to a graph, outermost first: the graph's own folder and, when the graph
+    sits in a component folder under blueprint/ (blueprint/backend/app.graph.yaml), every folder up to and including
+    blueprint/. Without a blueprint/ ancestor, only the graph's own folder (the flat layout, as before)."""
+    here = Path(graph_yaml_path).resolve().parent
+    chain = [here]
+    for parent in here.parents:
+        if here.name == "blueprint":
+            break
+        chain.append(parent)
+        if parent.name == "blueprint":
+            return list(reversed(chain))
+    return [here]
 
-    Returns {} (not an error) if no settings.yaml exists next to it —
-    settings are opt-in per app.
-    """
-    directory = Path(graph_yaml_path).resolve().parent
+
+def _read_settings(directory: Path) -> dict[str, Any]:
     cache_key = str(directory)
-    if cache_key in _settings_cache:
-        return _settings_cache[cache_key]
+    if cache_key not in _settings_cache:
+        resolved: dict[str, Any] = {}
+        settings_path = directory / "settings.yaml"
+        if settings_path.exists():
+            with settings_path.open(encoding="utf-8") as fh:
+                raw = yaml.safe_load(fh) or {}
+            for entry in raw.get("settings") or []:
+                key = entry.get("key")
+                if key:
+                    resolved[key] = entry.get("value")
+        _settings_cache[cache_key] = resolved
+    return _settings_cache[cache_key]
 
-    settings_path = directory / "settings.yaml"
-    resolved: dict[str, Any] = {}
-    if settings_path.exists():
-        with settings_path.open(encoding="utf-8") as fh:
-            raw = yaml.safe_load(fh) or {}
-        for entry in raw.get("settings") or []:
-            key = entry.get("key")
-            if key:
-                resolved[key] = entry.get("value")
 
-    _settings_cache[cache_key] = resolved
-    return resolved
+def load_settings(graph_yaml_path: str | Path) -> dict[str, Any]:
+    """The app-scoped settings for a graph: every settings.yaml from blueprint/ down to the graph's own folder, merged,
+    the one closest to the graph winning per key. In the flat layout that is the sibling settings.yaml alone.
+
+    Returns {} (not an error) if there is none — settings are opt-in per app.
+    """
+    merged: dict[str, Any] = {}
+    for directory in settings_dirs(graph_yaml_path):
+        merged.update(_read_settings(directory))
+    return merged
 
 
 def interpolate(obj: Any, settings: dict[str, Any]) -> Any:
