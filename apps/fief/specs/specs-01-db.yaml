@@ -1,0 +1,188 @@
+db_init:
+  defines: The fief.db package's re-exports of SQLAlchemy's async connection, engine and session types
+  contract: |
+    - imports AsyncConnection, AsyncEngine and AsyncSession from sqlalchemy.ext.asyncio and lists exactly those three in __all__
+    - nothing else: other modules write `from fief.db import AsyncSession`
+
+db_types:
+  defines: Database kinds, their SSL modes and drivers, and building a SQLAlchemy URL plus connect args from settings
+  contract: |
+    - DatabaseType(StrEnum): POSTGRESQL, MYSQL, SQLITE (values equal to the names). get_display_name(): "PostgreSQL",
+      "MySQL", "SQLite". choices() -> [(value, display name)] for every member except SQLITE. coerce(item): item if it is
+      already a DatabaseType, else DatabaseType(str(item))
+    - PostreSQLSSLMode(StrEnum) (the class name is spelled PostreSQL, keep it): DISABLE="disable", ALLOW="allow",
+      PREFER="prefer", REQUIRE="require", VERIFY_CA="verify-ca", VERIFY_FULL="verify-full"; display names "Disabled",
+      "Allow", "Prefer", "Require", "Verify CA", "Verify Full"; choices() lists every member; coerce as above
+    - MySQLSSLMode(StrEnum): DISABLED, PREFERRED, REQUIRED, VERIFY_CA, VERIFY_IDENTITY (values equal to the names);
+      display names "Disabled", "Preferred", "Required", "Verify CA", "Verify Identity"; choices() and coerce as above
+    - SSLMode = PostreSQLSSLMode | MySQLSSLMode; SSL_MODES maps POSTGRESQL and MYSQL to their mode enum;
+      UNSAFE_SSL_MODES = {PG DISABLE, ALLOW, PREFER, MySQL DISABLED, PREFERRED}
+    - SYNC_DRIVERS: postgresql, mysql+pymysql, sqlite. ASYNC_DRIVERS: postgresql+asyncpg, mysql+aiomysql, sqlite+aiosqlite.
+      get_driver(type, *, asyncio) picks from one or the other
+    - get_ssl_mode_parameters(drivername, ssl_mode, query, connect_args) -> (query, connect_args):
+      - ssl_mode PG "disable" or MySQL "DISABLED": return both unchanged
+      - otherwise build ssl.create_default_context() with check_hostname=False and verify_mode=CERT_NONE; for
+        "verify-ca"/"VERIFY_CA" set verify_mode=CERT_REQUIRED; for "verify-full"/"VERIFY_IDENTITY" also check_hostname=True
+      - drivername "postgresql" (sync, libpq): query["sslmode"]=ssl_mode and query["sslrootcert"]=
+        ssl.get_default_verify_paths().openssl_cafile, connect_args untouched
+      - drivername postgresql+asyncpg, mysql+aiomysql or mysql+pymysql: connect_args["ssl"]=the context, query untouched
+    - DatabaseConnectionParameters = tuple[sqlalchemy.engine.URL, dict]
+    - create_database_connection_parameters(type, *, asyncio, username, password, host, port, database, path, schema,
+      ssl_mode) -> (url, connect_args): driver from get_driver; SSL parameters applied only when ssl_mode is truthy;
+      URL.create(drivername, username, password, host, port, database, query); for the sqlite dialect the database becomes
+      str(path / (schema if schema is not None else database)) (both asserted not None)
+
+paths:
+  defines: Filesystem locations inside the installed fief package
+  contract: |
+    - ROOT_DIR = the folder of this file (Path(__file__).parent)
+    - ALEMBIC_CONFIG_FILE = str(ROOT_DIR / "alembic.ini"); STATIC_DIRECTORY = ROOT_DIR / "static";
+      LOCALE_DIRECTORY = ROOT_DIR / "locale"; TEMPLATES_DIRECTORY = ROOT_DIR / "templates";
+      ADMIN_TEMPLATES_DIRECTORY = ROOT_DIR / "templates" / "admin"; EMAIL_TEMPLATES_DIRECTORY = ROOT_DIR / "emails"
+
+crypto_encryption:
+  defines: Fernet encryption for database columns, and generating and checking encryption keys
+  contract: |
+    - StringEncryptedType: subclass of sqlalchemy_utils' StringEncryptedType with impl = sqlalchemy.Text
+    - generate_key() -> bytes: cryptography's Fernet.generate_key()
+    - is_valid_key(key: bytes) -> bool: True when Fernet(key) constructs; False when it raises binascii.Error
+    - FernetEngine: subclass of sqlalchemy_utils' FernetEngine that uses the key as given instead of hashing it
+      (backward compatibility); override _update_key(key) to return self._initialize_engine(key), and
+      _initialize_engine(parent_class_key) to set self.secret_key = the key and self.fernet = Fernet(the key)
+
+services_email_base:
+  defines: The email-provider protocol, its domain records and its errors
+  contract: |
+    - EmailDomainDNSRecord dataclass: id, type, host, value (str), verified (bool)
+    - EmailDomain dataclass: domain_id (str), domain (str), records (list[EmailDomainDNSRecord])
+    - EmailProvider(typing.Protocol): class attribute DOMAIN_AUTHENTICATION: bool; send_email(*, sender: tuple[str, str|None],
+      recipient: tuple[str, str|None], subject: str, html: str|None = None, text: str|None = None);
+      create_domain(domain: str) -> EmailDomain; verify_domain(email_domain: EmailDomain) -> EmailDomain
+    - EmailError(Exception) stores .message from its one argument; SendEmailError, CreateDomainError and
+      VerifyDomainError subclass it
+    - format_address(email, name=None): the bare email when name is None, else "name <email>"
+
+services_email_null:
+  defines: The email provider that sends nothing (the default)
+  contract: |
+    - Null(EmailProvider): DOMAIN_AUTHENTICATION = False; send_email (same keyword-only signature) returns None and does
+      nothing; create_domain and verify_domain raise NotImplementedError
+
+services_email_smtp:
+  defines: An email provider sending through an SMTP server
+  contract: |
+    - SMTP(EmailProvider): DOMAIN_AUTHENTICATION = False; __init__(host, username=None, password=None, port=587, ssl=True)
+      stores all five as attributes of those names
+    - send_email: builds an email.message.EmailMessage with Subject, From = format_address(sender), To =
+      format_address(recipient); adds the html as an alternative (subtype "html") when given, then the text (subtype
+      "plain") when given; opens smtplib.SMTP(host, port) as a context manager; when ssl is truthy calls
+      server.starttls(context=ssl.create_default_context()); logs in only when both username and password are set;
+      server.send_message(message). Any smtplib.SMTPException becomes SendEmailError(str(e)), raised from it
+    - create_domain and verify_domain raise NotImplementedError
+
+services_email_postmark:
+  defines: An email provider sending through Postmark
+  contract: |
+    - Postmark(EmailProvider): DOMAIN_AUTHENTICATION = False; __init__(server_token) creates
+      postmarker.core.PostmarkClient(server_token=server_token) as self._client
+    - send_email calls self._client.emails.send(From=format_address(sender), To=format_address(recipient),
+      Subject=subject, HtmlBody=html, TextBody=text); postmarker.exceptions.ClientError becomes SendEmailError(str(e))
+    - create_domain and verify_domain raise NotImplementedError
+
+services_email_sendgrid:
+  defines: An email provider sending through SendGrid, which can also authenticate sending domains
+  contract: |
+    - DomainDoesNotExistError(CreateDomainError) with message 'The domain "<domain>" does not exist on this provider.'
+    - Sendgrid(EmailProvider): DOMAIN_AUTHENTICATION = True; __init__(api_key) creates SendGridAPIClient(api_key=api_key)
+      as self._client
+    - send_email builds sendgrid.helpers.mail.Mail(from_email=format_address(sender), to_emails=format_address(recipient),
+      subject, html_content=html, plain_text_content=text) and self._client.send(it); SendGridException or
+      python_http_client HTTPError becomes SendEmailError(str(e))
+    - create_domain(domain): POST self._client.client.whitelabel.domains with request_body {"domain": domain,
+      "subdomain": "fief", "custom_spf": False, "default": False, "automatic_security": True}. On HTTPError: if it is a
+      400 whose JSON body's errors have a message containing "domain already exists", return the existing domain (GET
+      whitelabel.domains with query_params {"domain": domain}; empty list -> DomainDoesNotExistError(domain); else the first
+      entry); otherwise CreateDomainError(e.body decoded as utf-8). Any other exception -> CreateDomainError(str(e)).
+      On success parse the JSON response body
+    - verify_domain(email_domain): POST whitelabel.domains._(int(domain_id)).validate; any exception ->
+      VerifyDomainError(str(e)); set each record's verified = data["validation_results"][record.id]["valid"]; return the
+      same EmailDomain with those records
+    - a domain's JSON becomes EmailDomain(domain_id=str(data["id"]), domain=data["domain"], records=[one
+      EmailDomainDNSRecord(id=key, type=dns["type"], host=dns["host"], value=dns["data"], verified=dns["valid"]) per
+      key, dns in data["dns"].items()])
+
+services_email_init:
+  defines: The fief.services.email package - the available providers and their registry
+  contract: |
+    - re-exports from .base: CreateDomainError, EmailDomain, EmailDomainDNSRecord, EmailError, EmailProvider,
+      SendEmailError, VerifyDomainError; imports Null, Postmark, Sendgrid, SMTP from their modules
+    - AvailableEmailProvider(StrEnum): NULL, POSTMARK, SMTP, SENDGRID (values equal to the names)
+    - EMAIL_PROVIDERS: dict[AvailableEmailProvider, type[EmailProvider]] mapping each member to its class
+    - __all__ = AvailableEmailProvider, EMAIL_PROVIDERS, EmailError, EmailProvider, EmailDomain, EmailDomainDNSRecord,
+      SendEmailError, CreateDomainError, VerifyDomainError
+
+settings_class:
+  defines: fief's configuration, read from the environment and a .env file with pydantic-settings
+  contract: |
+    - Environment(StrEnum): DEVELOPMENT="development", STAGING="staging", PRODUCTION="production"
+    - InvalidEncryptionKeyError(ValueError)
+    - InitialSettings(BaseSettings): secrets_dir: str | None = None; model_config env_file=".env", extra="ignore".
+      Module-level initial_settings = InitialSettings(), read first so Settings can take its secrets_dir
+    - Settings(BaseSettings) with model_config env_file=".env", extra="ignore", secrets_dir=initial_settings.secrets_dir,
+      and exactly the fields, types and defaults in the interface (every name is read elsewhere in fief: keep them all).
+      Required (no default): secret (SecretStr), encryption_key (bytes), fief_client_id, fief_client_secret.
+      database_location: DirectoryPath = Path.cwd(); email_provider_params: Field(default_factory=dict);
+      password_min_score: Field(ge=0, le=4, default=3)
+    - parse_database_url: model_validator(mode="before") classmethod; when values has a non-None "database_url", parse it
+      with urllib.parse.urlparse and set database_host, database_port, database_username, database_password from it and
+      database_name = the path without its leading "/"; return values
+    - validate_encryption_key: field_validator("encryption_key", mode="before") classmethod; None stays None; otherwise
+      encode the str as utf-8 and raise InvalidEncryptionKeyError() unless fief.crypto.encryption.is_valid_key(key);
+      return the bytes
+    - validate_empty_port: field_validator("database_port", mode="before"): None or "" becomes None, else unchanged
+    - get_database_connection_parameters(asyncio=True, schema=None) -> create_database_connection_parameters(
+      database_type, asyncio=, username=database_username, password=database_password, host=database_host,
+      port=database_port, database=database_name, path=database_location, schema=, ssl_mode=database_ssl_mode)
+    - get_email_provider(): EMAIL_PROVIDERS[email_provider](**email_provider_params)
+    - get_templates_directory() -> [Path(override_templates_directory), TEMPLATES_DIRECTORY] when an override is set,
+      else [TEMPLATES_DIRECTORY]
+
+settings:
+  defines: The fief.settings singleton, loading the Settings class at import time
+  contract: |
+    - only a TYPE_CHECKING import of Settings from fief.settings_class; the class is loaded at run time with importlib
+    - _get_settings() -> "Settings": try importlib.import_module("fief_stronghold.settings_class") and getattr(it,
+      "Settings"); on ImportError or AttributeError fall back to importlib.import_module("fief.settings_class").Settings;
+      return an instance
+    - module level: settings = _get_settings() (everything else does `from fief.settings import settings`)
+
+db_migration:
+  defines: Running fief's Alembic migrations on an async engine
+  contract: |
+    - _get_alembic_config(connection) -> alembic.config.Config(ALEMBIC_CONFIG_FILE) with
+      config.attributes["connection"] = connection (alembic/env.py reads it from there)
+    - async migrate_schema(engine): async with engine.begin() as connection, run a sync function through
+      connection.run_sync that builds the config for the sync connection it receives and calls
+      alembic.command.upgrade(config, "head")
+
+db_engine:
+  defines: Creating fief's async SQLAlchemy engine and session maker
+  contract: |
+    - create_engine(database_connection_parameters) -> AsyncEngine: unpack (url, connect_args); engine parameters
+      connect_args, echo=False, use_insertmanyvalues=False, pool_recycle=settings.database_pool_recycle_seconds,
+      pool_pre_ping=settings.database_pool_pre_ping; for any dialect but sqlite also pool_size=settings.database_pool_size
+      and max_overflow=settings.database_pool_max_overflow; sqlalchemy.ext.asyncio.create_async_engine(url, **those)
+    - for sqlite, register on engine.sync_engine: a "connect" listener that sets the DBAPI connection's
+      isolation_level = None and executes "pragma foreign_keys=ON", and a "begin" listener that runs
+      conn.exec_driver_sql("BEGIN") (SQLAlchemy's recipe for transactional SQLite)
+    - create_async_session_maker(engine) -> async_sessionmaker(engine, expire_on_commit=False)
+    - __all__ = ["create_engine", "create_async_session_maker"]
+
+db_main:
+  defines: The main database's engine and sessions, from settings
+  contract: |
+    - create_main_engine() -> create_engine(settings.get_database_connection_parameters())
+    - create_main_async_session_maker(engine) -> create_async_session_maker(engine)
+    - get_single_main_async_session(): an @contextlib.asynccontextmanager that creates the main engine and a session
+      maker, yields one session (async with), then disposes of the engine
+    - __all__ = ["create_main_engine", "create_main_async_session_maker", "get_single_main_async_session"]

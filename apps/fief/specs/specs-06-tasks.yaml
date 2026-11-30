@@ -1,0 +1,168 @@
+services_email_template_renderers:
+  defines: Rendering email bodies and subjects from the templates stored in the database
+  contract: |
+    - _templates_list_to_map(templates) -> {template.type: template}
+    - EmailTemplateLoader(templates, *, templates_overrides=None): templates_map from the list, then each override
+      (type -> template) replacing its entry; __call__(name) -> templates_map[name].content
+    - EmailSubjectLoader: the same, __call__ returning .subject
+    - EmailTemplateRenderer(repository, *, templates_overrides=None) and EmailSubjectRenderer(same): async render(type,
+      context) -> the template named type.value from a lazily built, cached environment, rendered with
+      context.model_dump(). The environment (built once, on first render): templates = await repository.all();
+      jinja2.FunctionLoader(the matching Loader(templates, templates_overrides=...)); ImmutableSandboxedEnvironment(
+      loader=..., autoescape=True). Keep the typing overloads of render (WELCOME/WelcomeContext, VERIFY_EMAIL/
+      VerifyEmailContext, FORGOT_PASSWORD/ForgotPasswordContext)
+    - EmailTemplate, EmailTemplateRepository and the contexts are imported only under TYPE_CHECKING
+
+services_email_template_contexts:
+  defines: The variables each email template is rendered with, and sample values for previews
+  contract: |
+    - EmailContext(pydantic BaseModel, from_attributes): tenant: fief.schemas.tenant.Tenant, user:
+      fief.schemas.user.UserEmailContext
+    - create_sample_context(session) classmethod (async) -> cls(**await cls._get_sample_context_kwargs(session))
+    - _get_sample_context_kwargs(session) classmethod (async): tenant = TenantRepository(session).get_default() (asserted
+      not None); user = UserRepository(session).get_one_by_tenant(tenant.id), or UserEmailContext.create_sample(tenant)
+      when the tenant has none; returns {"tenant", "user"}
+    - WelcomeContext(EmailContext): nothing more; VerifyEmailContext adds code: str (sample "ABC123");
+      ForgotPasswordContext adds reset_url: str (sample "https://example.fief.dev/reset"); each sample extends super()'s
+    - EMAIL_TEMPLATE_CONTEXT_CLASS_MAP: BASE -> EmailContext, WELCOME -> WelcomeContext, VERIFY_EMAIL ->
+      VerifyEmailContext, FORGOT_PASSWORD -> ForgotPasswordContext
+
+services_user_role_permissions:
+  defines: Granting and revoking the permissions a user gets through a role
+  contract: |
+    - UserRolePermissionsService(user_permission_repository)
+    - add_role_permissions(user, role): one UserPermission(user_id=user.id, permission_id=permission.id,
+      from_role_id=role.id) per permission of role.permissions, saved with create_many
+    - delete_role_permissions(user, role): delete_by_user_and_role(user.id, role.id)
+
+services_webhooks_delivery:
+  defines: Sending one webhook event to one webhook, signed, and logging the attempt
+  contract: |
+    - WebhookDeliveryError(Exception)(message)
+    - WebhookDelivery(webhook_log_repository); async deliver(webhook, event, attempt=1): payload = event.model_dump_json();
+      signature, ts = _get_signature(payload, webhook.secret); a WebhookLog(webhook_id, event=event.type, attempt,
+      payload, success=False); POST webhook.url with httpx.AsyncClient, content=payload, follow_redirects=False, headers
+      User-Agent f"fief-server-webhooks/{fief.__version__}", Content-Type application/json, X-Fief-Webhook-Signature
+      signature, X-Fief-Webhook-Timestamp str(ts); log.response = response.text; raise_for_status(); success = True.
+      An httpx.HTTPError sets log.error_type = type(e).__name__ and error_message = str(e), then raises
+      WebhookDeliveryError(str(e)) from it. The log is saved (repository.create) in every case (finally)
+    - _get_signature(payload, secret) -> (HMAC-SHA256 hexdigest of f"{ts}.{payload}" keyed by secret, ts), ts =
+      int(time.time())
+
+tasks_base:
+  defines: The Dramatiq broker and the base class of fief's background tasks
+  contract: |
+    - at import: redis_parameters = urlparse(settings.redis_url); redis_broker = RedisBroker(host, port, username,
+      password from it, ssl=scheme == "rediss", ssl_cert_reqs=None); add the CurrentMessage() middleware;
+      dramatiq.set_broker(redis_broker). (Creating the broker does not connect.)
+    - SendTask = Callable[..., None]; send_task(task, *args, **kwargs): logger.debug("Send task",
+      task=task.actor_name), then task.send(*args, **kwargs)
+    - email_provider = settings.get_email_provider() (module level)
+    - TaskError(Exception); ObjectDoesNotExistTaskError(TaskError)(object_type, id): message
+      f"{object_type.__name__} with id {id} does not exist."
+    - TaskBase(get_main_session=get_single_main_async_session, email_provider=email_provider, send_task=send_task):
+      stores the three; jinja_env = jinja2.Environment(loader=FileSystemLoader(EMAIL_TEMPLATES_DIRECTORY),
+      autoescape=True) with the "jinja2.ext.i18n" extension. `__name__: ClassVar[str]` names each task
+    - __call__(*args, **kwargs) (what Dramatiq runs): in an asyncio.Runner, BabelMiddleware(app=None,
+      **get_babel_middleware_kwargs()) (sets up translations), logger.info("Start task", task=self.__name__), run
+      self.run(*args, **kwargs) to completion, logger.info("Done task", ...), return the result
+    - _get_user(user_id) / _get_tenant(tenant_id): in a session from get_main_session(), get_by_id (the tenant with
+      options (selectinload(Tenant.email_domain),)); None raises TaskError()
+    - _get_email_template_renderer() / _get_email_subject_renderer(): async context managers yielding
+      EmailTemplateRenderer / EmailSubjectRenderer over an EmailTemplateRepository in a session from get_main_session()
+
+tasks_audit_log:
+  defines: Writing an audit-log record to the database
+  contract: |
+    - WriteAuditLog(TaskBase), __name__ "write_audit_log"; async run(record: str): parse the JSON (as AuditLogSink
+      sends it); from its "extra" pop "audit", and pop (default None) subject_user_id, object_id, object_class,
+      admin_user_id, admin_api_key_id; create AuditLog(timestamp=datetime.fromisoformat(record["time"]), level, message,
+      those five, extra=the rest of extra) through AuditLogRepository in a session from get_main_session()
+    - write_audit_log = dramatiq.actor(WriteAuditLog())
+
+tasks_cleanup:
+  defines: Deleting expired tokens and sessions
+  contract: |
+    - repository_classes: AuthorizationCode, EmailVerification, LoginSession, OAuthSession, RefreshToken,
+      RegistrationSession and SessionToken repositories (typed list[type[ExpiresAtRepositoryProtocol]])
+    - CleanupTask(TaskBase), __name__ "cleanup": run() calls delete_expired() on each, all in one session from
+      get_main_session()
+    - cleanup = dramatiq.actor(CleanupTask())
+
+tasks_heartbeat:
+  defines: Sending the anonymous telemetry heartbeat
+  contract: |
+    - HeartbeatTask(TaskBase), __name__ "heartbeat": run() returns after logger.debug("Telemetry is disabled") when
+      settings.telemetry_enabled is false; else, in a session, posthog.group_identify("server", get_server_id(),
+      properties=await get_server_properties(session)) and logger.debug("Heartbeat sent to Posthog", server_id=...,
+      server_properties=...)
+    - heartbeat = dramatiq.actor(HeartbeatTask())
+
+tasks_roles:
+  defines: Propagating a role's permission changes to the users who have the role
+  contract: |
+    - OnRoleUpdated(TaskBase), __name__ "on_role_updated": run(role_id, added_permissions: list[str],
+      deleted_permissions: list[str]) (ids as strings): the role by uuid.UUID(role_id), missing ->
+      ObjectDoesNotExistTaskError(Role, role_id); for every UserRole of the role (get_by_role) and every added permission
+      a UserPermission(user_id=user_role.user_id, permission_id=UUID(added), from_role_id=role.id), saved with one
+      create_many; then delete_by_permission_and_role(UUID(deleted), role.id) for each deleted permission
+    - on_role_updated = dramatiq.actor(OnRoleUpdated())
+
+tasks_user_roles:
+  defines: Granting or revoking a role's permissions when a role is given to or taken from a user
+  contract: |
+    - OnUserRoleCreated(TaskBase), __name__ "on_user_role_created", run(user_id, role_id): load the role then the user
+      by id (missing -> ObjectDoesNotExistTaskError(Role, role_id) / (User, user_id)), then
+      UserRolePermissionsService(UserPermissionRepository(session)).add_role_permissions(user, role)
+    - OnUserRoleDeleted: the same, __name__ "on_user_role_deleted", calling delete_role_permissions
+    - on_user_role_created / on_user_role_deleted = dramatiq.actor of each
+
+tasks_email_verification:
+  defines: Emailing a user the code that verifies their email address
+  contract: |
+    - OnEmailVerificationRequestedTask(TaskBase), __name__ "on_email_verification_requested": run(email_verification_id,
+      code): load the EmailVerification by id (missing -> ObjectDoesNotExistTaskError(EmailVerification, id)); user =
+      its user; tenant = await self._get_tenant(user.tenant_id); context = VerifyEmailContext(
+      tenant=schemas.tenant.Tenant.model_validate(tenant), user=schemas.user.UserEmailContext.model_validate(user),
+      code=code); render the VERIFY_EMAIL subject and body with the two renderers; email_provider.send_email(
+      sender=tenant.get_email_sender(), recipient=(email_verification.email, None), subject, html); when the provider
+      is the Null one (fief.services.email.Null), also logger.warning("Email verification requested with NULL email
+      provider", email_verification_id=..., code=...)
+    - on_email_verification_requested = dramatiq.actor(OnEmailVerificationRequestedTask())
+
+tasks_forgot_password:
+  defines: Emailing a user the link that resets their password
+  contract: |
+    - OnAfterForgotPasswordTask(TaskBase), __name__ "on_after_forgot_password": run(user_id, reset_url): user via
+      _get_user(UUID), tenant via _get_tenant(user.tenant_id); ForgotPasswordContext(tenant, user validated as in
+      tasks_email_verification, reset_url); render the FORGOT_PASSWORD subject and body; send to (user.email, None) from
+      tenant.get_email_sender()
+    - on_after_forgot_password = dramatiq.actor(OnAfterForgotPasswordTask())
+
+tasks_register:
+  defines: Emailing a new user the welcome message
+  contract: |
+    - OnAfterRegisterTask(TaskBase), __name__ "on_after_register": run(user_id): as tasks_forgot_password with
+      WelcomeContext(tenant, user) and EmailTemplateType.WELCOME
+    - on_after_register = dramatiq.actor(OnAfterRegisterTask())
+
+tasks_webhooks:
+  defines: Fanning an event out to the webhooks that subscribe to it, and delivering each with retries
+  contract: |
+    - DeliverWebhookTask(TaskBase), __name__ "deliver_webhook": run(webhook_id, event: str): the webhook by id (missing ->
+      ObjectDoesNotExistTaskError(Webhook, webhook_id)); retries = CurrentMessage.get_current_message().options.get(
+      "retries", 0) when there is a current message, else 0; WebhookDelivery(WebhookLogRepository(session)).deliver(
+      webhook, WebhookEvent.model_validate_json(event), attempt=retries + 1)
+    - should_retry_deliver_webhook(retries_so_far, exception) -> retries_so_far < settings.webhooks_max_attempts and the
+      exception is a WebhookDeliveryError
+    - deliver_webhook = dramatiq.actor(DeliverWebhookTask(), retry_when=should_retry_deliver_webhook)
+    - TriggerWebhooksTask(TaskBase), __name__ "trigger_webhooks": run(event: str): for every webhook (repository.all())
+      whose events contain the parsed event's type, self.send_task(deliver_webhook, webhook_id=str(webhook.id),
+      event=event) (the raw string)
+    - trigger_webhooks = dramatiq.actor(TriggerWebhooksTask())
+
+tasks_init:
+  defines: The fief.tasks package, exposing every actor
+  contract: |
+    - imports and re-exports exactly the names in the interface's __all__ (send_task, SendTask and each actor) from
+      their modules

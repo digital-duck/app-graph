@@ -1,0 +1,11 @@
+services_webhooks_models:
+  contract: |
+    - WebhookEventType ("Base webhook event type."): a namespace never instantiated (__new__ raises
+      TypeError("WebhookEventType can't be instantiated.")); class attributes object and event; key() classmethod ->
+      f"{object}.{event}"; description() classmethod -> the class docstring
+    - one subclass per event with the object/event pairs in the interface, each with a docstring "Occurs whenever a/an
+      <Object> is <created|updated|deleted>." (Client, Email Template, OAuth Provider, Permission, Role, Tenant, User, User
+      Field, User Permission, User Role); UserForgotPasswordRequested: "Occurs whenever a User requested to reset their
+      password."; UserPasswordReset: "Occurs whenever a User successfully reset their password."
+    - WEBHOOK_EVENTS: list[type[WebhookEventType]] of every event class, in declaration order
+    - WebhookEvent(pydantic BaseModel): type: str, data: dict[str, Any]

@@ -1,0 +1,4 @@
+models_admin_api_key: {defines: An API key for fief's admin API}
+models_audit_log: {defines: "An audit-log entry: who did what to which object, when"}
+models_grant: {defines: The scopes a user granted to a client (one row per user and client)}
+models_refresh_token: {defines: An OAuth2 refresh token}

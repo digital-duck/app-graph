@@ -1,0 +1,329 @@
+crypto_code_challenge:
+  defines: PKCE code verifiers and challenges
+  contract: |
+    - get_code_verifier_hash(verifier) -> the urlsafe base64 of the SHA-256 of verifier (utf-8), without its trailing "="
+      (the last character removed)
+    - verify_code_verifier(verifier, challenge, method): "plain" -> secrets.compare_digest(verifier, challenge);
+      "S256" -> compare_digest(get_code_verifier_hash(verifier), challenge); any other method -> False
+
+crypto_password:
+  defines: Hashing and checking user passwords
+  contract: |
+    - PasswordHelper: password_hash = pwdlib PasswordHash((BcryptHasher(), Argon2Hasher())) (bcrypt first: new hashes are
+      bcrypt, argon2 hashes still verify); verify_and_update(plain, hashed) -> (valid, updated hash or None) from
+      password_hash.verify_and_update; hash(password) -> password_hash.hash(password); generate() -> secrets.token_urlsafe()
+    - module-level password_helper = PasswordHelper()
+
+crypto_token:
+  defines: Opaque tokens stored only as their HMAC hash
+  contract: |
+    - get_token_hash(token, *, secret=settings.secret.get_secret_value()) -> HMAC-SHA256(secret utf-8, token utf-8) hexdigest
+    - generate_token(*, secret=same default) -> (token, its hash), token = secrets.token_urlsafe(); only the hash is stored
+    - the secret defaults are evaluated at import, from settings
+
+crypto_verify_code:
+  defines: Short email-verification codes stored only as their HMAC hash
+  contract: |
+    - get_verify_code_hash(code, *, secret=settings.secret.get_secret_value()) -> HMAC-SHA256 hexdigest, as get_token_hash
+    - generate_verify_code(*, length=settings.email_verification_code_length, secret=same) -> (code, its hash), the code
+      `length` characters drawn with secrets.choice from string.ascii_uppercase + string.digits
+
+crypto_access_token:
+  defines: Signing and reading OAuth2 access tokens (JWT, RS256)
+  contract: |
+    - InvalidAccessToken(Exception)
+    - generate_access_token(key, host, client, authenticated_at, acr, user, scope: list[str], permissions: list[str],
+      lifetime_seconds) -> str: iat = int(now(UTC).timestamp()), exp = iat + lifetime_seconds; claims {"iss": host, "sub":
+      str(user.id), "aud": [client.client_id], "exp", "iat", "auth_time": int(authenticated_at.timestamp()), "acr":
+      str(acr), "azp": client.client_id, "scope": " ".join(scope), "permissions": permissions}; jwcrypto
+      jwt.JWT(header={"alg": "RS256", "kid": key["kid"]}, claims=claims), make_signed_token(key), serialize()
+    - read_access_token(key, token) -> json.loads(jwt.JWT(jwt=token, key=key).claims); any jwcrypto JWException becomes
+      InvalidAccessToken, raised from it
+
+crypto_id_token:
+  defines: Signing (and optionally encrypting) OpenID Connect ID tokens
+  contract: |
+    - generate_id_token(signing_key, host, client, authenticated_at, acr, user, lifetime_seconds, *, nonce=None, c_hash=None,
+      access_token=None, encryption_key=None) -> str: claims = {**user.get_claims(), "iss": host, "aud":
+      [client.client_id], "exp", "iat", "auth_time", "acr": str(acr), "azp": client.client_id} (iat/exp as for access
+      tokens); add "nonce" and "c_hash" when given, and "at_hash": get_validation_hash(access_token) when an access token is
+      given. Sign as RS256 with header kid = signing_key["kid"]. With an encryption_key, wrap the signed token's
+      serialization in a JWT with header {"alg": "RSA-OAEP-256", "enc": "A256CBC-HS512", "kid": encryption_key["kid"]},
+      make_encrypted_token(encryption_key) and return that (a nested JWT); otherwise return the signed token
+    - get_validation_hash(value) -> the urlsafe base64 of the first half of SHA-256(value utf-8), without the trailing "=="
+      (the last two characters removed), as a str (OpenID's at_hash/c_hash)
+
+errors:
+  defines: The machine-readable error codes of fief's admin API
+  contract: |
+    - APIErrorCode(StrEnum) with exactly the members in the interface, each value equal to its name
+
+services_localhost:
+  defines: Telling whether a host is local
+  contract: |
+    - LOCALHOST_HOST_PATTERN = re.compile(r"([^\.]+\.)?localhost(\d+)?", flags=re.IGNORECASE)
+    - is_localhost(host): ipaddress.IPv4Address(host).is_private when host parses as an IPv4 address; otherwise whether the
+      pattern matches (re.match, from the start); __all__ = ["is_localhost"]
+
+services_webhooks_models:
+  defines: The webhook event types fief emits, and the registry of them
+  contract: |
+    - WebhookEventType: a namespace never instantiated (__new__ raises TypeError("WebhookEventType can't be
+      instantiated.")); class attributes object and event; key() classmethod -> f"{object}.{event}"; description()
+      classmethod -> the class docstring
+    - one subclass per event exactly as in the interface (object/event pairs; keep each docstring, e.g. "A new client
+      has been created."), and the registry and type unions after them exactly as the interface shows (every event type,
+      keyed by key())
+    - WebhookEvent(pydantic BaseModel): type: str, data: dict[str, Any], as in the interface
+
+schemas_generics:
+  defines: Shared Pydantic types for fief's API schemas
+  contract: |
+    - BaseModel: pydantic BaseModel with model_config = ConfigDict(from_attributes=True), the base of every fief schema
+    - UUIDSchema (id), CreatedUpdatedAt (created_at, updated_at), PaginatedResults[PM] (count, results)
+    - NonEmptyString = Annotated[str, StringConstraints(min_length=1)]
+    - true_only_boolean(v): raises PydanticCustomError("boolean.must_be_true", "value must be true") when v is False;
+      TrueOnlyBoolean = Annotated[bool, AfterValidator(true_only_boolean)]
+    - validate_phone_number(v): phonenumbers.parse(v) (NumberParseException -> PydanticCustomError(
+      "phone_number.missing_region", "value is missing the country code")); not is_valid_number ->
+      PydanticCustomError("phone_number.invalid", "value is not a valid phone number"); returns the E164 format.
+      PhoneNumber = Annotated[str, AfterValidator(validate_phone_number)]
+    - validate_country_code(v): pycountry.countries.get(alpha_2=v), None -> PydanticCustomError("country_code.invalid",
+      "value is not a valid country code"); returns its alpha_2. CountryCodeSchema.__get_pydantic_json_schema__ adds
+      enum = the alpha_2 codes of every country sorted by name. CountryCode = Annotated[str, CountryCodeSchema,
+      AfterValidator(validate_country_code)]
+    - Address: line1, postal_code, city required non-empty; line2, state optional non-empty; country: CountryCode
+    - validate_timezone(v): pytz.timezone(v) (UnknownTimeZoneError -> PydanticCustomError("timezone.invalid", "value is
+      not a valid timezone")), returns str(timezone). TimezoneSchema's JSON schema: enum = sorted(pytz.common_timezones),
+      title "timezone". Timezone = Annotated[str, TimezoneSchema, AfterValidator(validate_timezone)]
+
+schemas_auth:
+  defines: OAuth2/OpenID error and response schemas of the authorization and token endpoints
+  contract: |
+    - the schemas, Literal error types and fields exactly as the interface shows
+    - each error class's classmethods build an instance with the matching error code, e.g.
+      AuthorizeError.get_invalid_redirect_uri(error_description=None) -> cls(error="invalid_redirect_uri",
+      error_description=...); the token error's constructors take no description (TokenError.get_invalid_grant() ->
+      cls(error="invalid_grant")); the method name after get_ is the error code
+
+schemas_oauth:
+  defines: Error schema of fief's external-OAuth-provider login flow
+  contract: |
+    - OAuthError with error: the Literal of codes in the interface and error_description; one classmethod per code,
+      get_<code>(error_description=None) -> cls(error="<code>", error_description=...)
+
+schemas_client:
+  defines: API schemas of OAuth2 clients
+  contract: |
+    - validate_redirect_uri(url: AnyUrl): when settings.client_redirect_uri_ssl_required and the scheme is "http" and the
+      host is missing or not is_localhost(host), raise PydanticCustomError(CLIENT_HTTPS_REQUIRED_ON_REDIRECT_URIS.value,
+      the same value); else return url. RedirectURI is the AnyUrl annotated with it, as the interface shows
+    - the create/update/read schemas exactly as the interface shows
+
+schemas_oauth_provider:
+  defines: API schemas of OAuth providers
+  contract: |
+    - validate_openid_provider(oauth_provider): an OPENID provider with no openid_configuration_endpoint raises
+      PydanticCustomError(OAUTH_PROVIDER_MISSING_OPENID_CONFIGURATION_ENDPOINT.value, same value); returns the object;
+      applied as a model validator (mode "after") to the create schema, as the interface shows
+    - the other schemas exactly as the interface shows
+
+schemas_user:
+  defines: API schemas of users, generic over their custom fields
+  contract: |
+    - the schemas, generics and fields exactly as the interface shows (UserCreate[UF], UserUpdate[UF] and their Admin
+      variants, UserRead with from_attributes)
+    - UserFields.get_value(field): the attribute, model_dump()'d when it is a pydantic BaseModel
+    - UserEmailContext.create_sample(tenant) -> an instance with id=uuid4(), email="anne@bretagne.duchy", created_at and
+      updated_at = now(UTC), tenant_id=tenant.id, fields={"first_name": "Anne", "last_name": "De Bretagne"}
+
+schemas_user_field:
+  defines: API schemas of custom user fields, and the Pydantic type of each field type
+  contract: |
+    - the configuration schemas and create/update/read schemas exactly as the interface shows
+    - USER_FIELD_TYPE_MAP: the Pydantic type for each UserFieldType, as the interface shows
+    - get_user_field_pydantic_type(field): for CHOICE, a str Enum named f"{slug.capitalize()}Enum" whose members are
+      (value, value) for each (value, label) in configuration["choices"] (none -> no members); otherwise
+      USER_FIELD_TYPE_MAP[field.type]
+
+schemas_permission: {defines: API schemas of permissions, contract: "- the schemas exactly as the interface shows"}
+schemas_well_known: {defines: The OpenID Connect discovery document schema, contract: "- the schema exactly as the interface shows"}
+schemas_email_template: {defines: API schemas of email templates, contract: "- the schemas exactly as the interface shows"}
+schemas_webhook: {defines: API schemas of webhooks, contract: "- the schemas exactly as the interface shows; events validated against the webhook event types' keys"}
+schemas_role: {defines: API schemas of roles, contract: "- the schemas exactly as the interface shows"}
+schemas_oauth_account: {defines: API schemas of a user's OAuth accounts, contract: "- the schemas exactly as the interface shows"}
+schemas_tenant: {defines: API schemas of tenants, contract: "- the schemas exactly as the interface shows"}
+schemas_webhook_log: {defines: API schemas of webhook delivery logs, contract: "- the schemas exactly as the interface shows"}
+schemas_user_permission: {defines: API schemas of a user's permissions, contract: "- the schemas exactly as the interface shows"}
+schemas_user_role: {defines: API schemas of a user's roles, contract: "- the schemas exactly as the interface shows"}
+schemas_init:
+  defines: The fief.schemas package, re-exporting each schema module
+  contract: |
+    - imports each schema module by name and lists them in __all__, exactly as the interface shows (callers write
+      `from fief import schemas` then `schemas.user.UserRead`)
+
+fief_init:
+  defines: The fief package, and its version
+  contract: |
+    - __version__ = "0.30.0"; nothing else
+
+locale:
+  defines: Loading and caching Babel translations, and gettext helpers
+  contract: |
+    - Translations = babel.support.Translations
+    - get_translations(domain=None, locale=None) -> NullTranslations | Translations, patched from asgi_babel's: import BABEL
+      and current_locale from asgi_babel inside the function; NullTranslations() when BABEL is None or there is no locale
+      (argument, else current_locale.get()); domain defaults to BABEL.domain; cached in BABEL.translations keyed by
+      (domain, str(locale)): on a miss, load support.Translations.load(path, locales=locale_code, domain=domain) for each
+      path in reversed(BABEL.locales_dirs), merging each later catalog into the first real (non-Null) one
+      (translations._catalog.update), a Null first load being replaced rather than merged into
+    - gettext(string, domain=None, **variables) -> get_translations(domain).ugettext(string) % variables
+    - gettext_lazy(string, domain=None, **variables) -> babel.support.LazyProxy(gettext, string, domain, **variables,
+      enable_cache=False)
+
+services_password:
+  defines: Checking a new password's length and strength
+  contract: |
+    - MAX_PASSWORD_LENGTH = 128
+    - PasswordValidation(valid, score, messages): stores them (messages or [])
+    - validate(password, *, min_length, min_score) classmethod: shorter than min_length -> invalid with
+      _("Password must be at least %(min)d characters long.", min=min_length); else longer than 128 -> invalid with
+      _("Password must be at most %(max)d characters long.", max=128); zxcvbn_rs_py.zxcvbn(password[:128]).score below
+      min_score -> invalid with _("Password is not strong enough."); returns cls(valid, score, messages). _ is
+      fief.locale.gettext_lazy
+
+dependencies_db:
+  defines: The FastAPI dependency giving a request its database session
+  contract: |
+    - async generator get_main_async_session(request): async with request.state.main_async_session_maker() as session,
+      yield it; ConnectionRefusedError becomes HTTPException(503, detail=APIErrorCode.SERVER_DATABASE_NOT_AVAILABLE),
+      raised from it
+
+repositories_base:
+  defines: The generic async repository fief's repositories build on
+  contract: |
+    - the Protocol classes and BaseRepository, UUIDRepositoryMixin, ExpiresAtMixin, REPOSITORY and get_repository exactly as
+      the interface shows
+    - BaseRepository.__init__(session=Depends(get_main_async_session)) stores session (usable directly as a FastAPI dependency)
+    - paginate(statement, limit=10, skip=0) -> (results, count): offset/limit, add the column over(func.count()), the
+      results are each row's [0] and count the last row's [1] (0 when empty)
+    - orderize(statement, ordering: list[(accessors, is_desc)]): one accessor -> order by that model attribute (desc or
+      asc) unless it is missing or a relationship; several -> walk them, joining each relationship (adding
+      contains_eager(field) when its lazy is "joined") and moving to its target class, then order by the last field;
+      an accessor that does not exist skips that ordering
+    - all() -> list(select(model)); get_one_or_none -> scalar_one_or_none(); list -> scalars().unique().all();
+      create/update add and commit (create returns the object); delete deletes and commits; create_many add_all and commit
+    - _count(statement) -> scalar_one of statement.with_only_columns(func.count(), maintain_column_froms=True).order_by(None)
+    - _execute_query -> session.execute; _execute_statement -> execute then commit, returning the result
+    - UUIDRepositoryMixin.get_by_id(id, options=None): select where model.id == id, .options(*options) when given
+    - ExpiresAtMixin.delete_expired(): delete(model).where(model.is_expired.is_(True)) through _execute_statement
+    - get_repository(repository_class, session) -> repository_class(session)
+
+repositories_user:
+  defines: Queries on users
+  contract: |
+    - UserRepository(BaseRepository[User], UUIDRepositoryMixin[User]), model = User
+    - list_by_ids(ids) -> users whose id is in ids; get_by_id_and_tenant(id, tenant); get_by_email_and_tenant(email,
+      tenant) matching email_lower == email.lower(); get_one_by_tenant(tenant) -> the oldest (created_at) user of the
+      tenant; count_all(); count_by_tenant(tenant) (both through _count)
+
+exceptions:
+  defines: Exceptions the auth flows raise, carrying the error schema and the tenant
+  contract: |
+    - each class stores its constructor arguments as attributes of the same names: AuthorizeException(error, tenant=None);
+      AuthorizeRedirectException(error, redirect_uri, response_mode, state, tenant=None); LoginException(error,
+      oauth_providers=None, tenant=None, *, fatal=False); OAuthException(same as LoginException);
+      TokenRequestException(error); LogoutException(error, tenant=None)
+
+logger:
+  defines: fief's logging - loguru to stdout, audit records to a background task
+  contract: |
+    - LOG_LEVEL = settings.log_level; `logger` is loguru's logger; __all__ = ["init_logger", "logger"]
+    - stdout_format(record): sets record["extra"]["extra_json"] = json.dumps(record["extra"]) and returns the format
+      string "<green>{time:YYYY-MM-DD HH:mm:ss.SSS}</green> | <level>{level: <8}</level> |
+      <cyan>{name}</cyan>:<cyan>{function}</cyan>:<cyan>{line}</cyan> - <level>{message}</level> - {extra[extra_json]}"
+      followed by "\n{exception}"
+    - AuditLogger(logger, *, admin_user_id=None, admin_api_key_id=None): self.logger = logger.bind(audit=True);
+      __call__(message, *, level="INFO", subject_user_id=None, **kwargs) logs at level with subject_user_id,
+      admin_user_id, admin_api_key_id and kwargs as extra; log_object_write(operation, object, subject_user_id=None,
+      **kwargs) calls self(operation, object_id=str(object.id), object_class=type(object).__name__, ...)
+    - AuditLogSink(task): async __call__(message) sends task.send(json.dumps({"time": record time in UTC isoformat,
+      "level": level name, "message", "extra"}, cls=AuditLogSink.Encoder)); Encoder turns uuid.UUID into str
+    - InterceptHandler(logging.Handler).emit: map the record to loguru's level name (else its number), find the caller
+      frame outside the logging module starting from sys._getframe(6), and log it with loguru at that depth with exc_info
+    - init_logger(): import write_audit_log from fief.tasks inside the function (a top-level import would cycle); remove
+      loguru's handlers; add stdout with LOG_LEVEL, stdout_format and a filter excluding records with "audit" in extra; add
+      AuditLogSink(write_audit_log) for records whose extra audit is True; logging.basicConfig(handlers=[InterceptHandler()],
+      level=LOG_LEVEL, force=True); "uvicorn" and "uvicorn.error" loggers get LOG_LEVEL and no handlers; "uvicorn.access"
+      gets LOG_LEVEL and [InterceptHandler()]
+    - AuditLogMessage comes from fief.models; dramatiq Actor and loguru's types only under TYPE_CHECKING
+
+services_posthog:
+  defines: Anonymous usage telemetry (PostHog)
+  contract: |
+    - POSTHOG_API_KEY = "__POSTHOG_API_KEY__" (replaced at release); posthog = Posthog(POSTHOG_API_KEY,
+      host="https://eu.posthog.com", disabled=not settings.telemetry_enabled, sync_mode=True)
+    - get_server_id(): functools.cache'd SHA-256 hexdigest of settings.fief_domain then the secret (utf-8)
+    - async get_server_properties(session) -> {"version": fief.__version__, "is_localhost":
+      is_localhost(settings.fief_domain), "database_type": settings.database_type, "users_count":
+      await UserRepository(session).count_all()}
+
+templates:
+  defines: fief's Jinja2 templates, with translations and helpers installed
+  contract: |
+    - get_column_macro: a jinja2 @pass_context filter setting column.renderer_macro = context[column.renderer_macro],
+      returning column
+    - LocaleJinja2Templates(fastapi Jinja2Templates): _create_env(directory) adds the "jinja2.ext.i18n" extension, the
+      globals url_path_for (a @pass_context function returning str(context["request"].scope["router"].url_path_for(name,
+      **path_params))), get_oauth_provider_branding and posthog_api_key (POSTHOG_API_KEY when telemetry is enabled, else
+      None), the filter get_column_macro, and install_gettext_translations(get_translations(), newstyle=True)
+    - TemplateResponse(request, name, context=None, status_code=200, headers=None, media_type=None, background=None)
+      reinstalls get_translations() (newstyle) on the env first (the request's locale), then calls the parent with
+      those as keyword arguments
+    - templates = LocaleJinja2Templates(directory=settings.get_templates_directory())
+
+forms:
+  defines: fief's WTForms base classes, CSRF via cookie, and the custom fields its forms use
+  contract: |
+    - CSRFCookieMissingRequest(TypeError) with message "Must provide a Request object for CSRF to work."
+    - CSRFCookie(wtforms CSRF): setup_form stores form.meta as self.form_meta; generate_csrf_token returns the cookie
+      token (get_challenge_csrf_token: request.cookies.get(form_meta.csrf_cookie_name)) or, without one, a new
+      secrets.token_urlsafe() also stored in request.scope[CSRF_ATTRIBUTE_NAME] (the middleware sets the cookie);
+      validate_csrf_token raises ValidationError(field.gettext("CSRF failed.")) when the field data or the cookie token
+      is missing or they differ (secrets.compare_digest); request property: form_meta.request, AttributeError ->
+      CSRFCookieMissingRequest
+    - BaseForm(Form) whose Meta.get_translations returns get_translations(domain="wtforms"); CSRFBaseForm(BaseForm) with
+      Meta csrf = settings.csrf_check_enabled, csrf_class = CSRFCookie, csrf_cookie_name = settings.csrf_cookie_name
+    - FormHelper[F](form_class, template, *, request, object=None, data=None, context=None): get_form() builds the form
+      once (formdata = await request.form() for POST/PUT/PATCH, obj, data, meta={"request": request}) and puts it in
+      context["form"]; is_submitted_and_valid() validates on POST/PUT/PATCH (remembering the result), False otherwise;
+      get_response() renders the template with status 200, or 400 after a failed validation; get_error_response(error,
+      error_code, *, fatal=False, status_code=400) adds error and fatal_error to the context and renders with header
+      X-Fief-Error: error_code
+    - ComboboxSelectField(HiddenField) and ComboboxSelectMultipleField(SelectMultipleField) take keyword-only
+      query_endpoint_path, query_parameter_name="query", value_attr="id", label_attr="name" and store them; the single one's
+      _value() is getattr(data, value_attr) or ""; the multiple one yields (value, label, selected, {}) with selected
+      when value is among the value_attr of its data items, accepts choices as pairs or plain values, and
+      process_data(value) sets data = list(value) (None on ValueError/TypeError)
+    - SelectMultipleFieldCheckbox: widget ListWidget, option_widget CheckboxInput
+    - TimezoneField(SelectField): choices [""] + sorted(pytz.common_timezones)
+    - empty_string_to_none(value): None or "" -> None, else value
+    - PhoneNumberField(TelField): process_data and process_formdata parse with phonenumbers (None/unset -> None; empty
+      valuelist -> unchanged); NumberParseException -> ValueError(_("The country code is missing.")); invalid ->
+      ValueError(_("This phone number is invalid.")); stores the E164 format
+    - CountryField(SelectField): choices [("", "")] + (alpha_2, name) of every pycountry country sorted by name
+    - AddressForm(BaseForm)(*args, required=True): line1, postal_code, city, country required (DataRequired); line2 and
+      state Optional with empty_string_to_none; labels and autocomplete attributes as in the interface; validate() returns
+      True when not required and data is None; data is None when every value is empty
+    - AddressFormField(FormField)(*args, required=True): functools.partial(AddressForm, required=required), separator "."
+    - PasswordValidator: field_flags {"password_validator": True}, min_length/min_score from settings; for a non-empty
+      value runs PasswordValidation.validate, sets field.flags.password_strength_score, and on failure appends each
+      message to field.errors and raises ValidationError()
+    - PasswordCreateFieldForm: password PasswordField (label _("Password"), PasswordInput(hide_value=False),
+      InputRequired and PasswordValidator, autocomplete new-password)
+    - USER_FIELD_FORM_FIELD_MAP: STRING StringField, INTEGER IntegerField, BOOLEAN BooleanField, DATE DateField, DATETIME
+      DateTimeLocalField, CHOICE SelectField, PHONE_NUMBER PhoneNumberField, ADDRESS AddressFormField, TIMEZONE TimezoneField
+    - get_form_field(user_field): InputRequired when required else Optional; kwargs label=name, validators, default=
+      configuration.get("default"); STRING adds filters [empty_string_to_none]; CHOICE adds choices from configuration;
+      PHONE_NUMBER adds render_kw {"placeholder": "+42102030405", "autocomplete": "tel"}; ADDRESS passes required and no
+      validators; returns the mapped field class called with those kwargs

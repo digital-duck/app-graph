@@ -1,0 +1,485 @@
+apps_dashboard_app:
+  defines: The admin dashboard application (server-rendered, htmx), mounted at /admin
+  contract: "- app = FastAPI(title=\"Fief Administration Dashboard\", openapi_url=None); middlewares in this order:\n  SecurityHeadersMiddleware,\
+    \ CSRFCookieSetterMiddleware, GZipMiddleware, starlette SessionMiddleware(secret_key=\n  settings.secret.get_secret_value(),\
+    \ session_cookie=settings.session_data_cookie_name, max_age=\n  settings.session_data_cookie_lifetime_seconds, https_only=settings.session_data_cookie_secure)\n\
+    - routers by prefix: permissions /access-control/permissions, roles /access-control/roles, api_keys /api-keys, auth\n\
+    \  /auth, clients /clients, email_templates /customization/email-templates, themes /customization/themes,\n  oauth_providers\
+    \ /oauth-providers, tenants /tenants, user_fields /user-fields, users /users, webhooks /webhooks\n- mount \"/static\"\
+    \ = StaticFiles(directory=STATIC_DIRECTORY) named \"dashboard:static\"; add every exception handler\n- GET / (dashboard:index,\
+    \ dependency is_authenticated_admin_session): templates.TemplateResponse(request,\n  \"admin/index.html\", {**base context});\
+    \ __all__ = [\"app\"]\n"
+apps_dashboard_responses:
+  defines: A redirect that also tells htmx to navigate
+  contract: "- HXRedirectResponse(RedirectResponse)(url, status_code=200, headers=None, background=None): RedirectResponse's\
+    \ init,\n  then headers[\"HX-Redirect\"] = headers[\"location\"] (status 200 by default: htmx follows the header, not\
+    \ a 3xx)\n"
+apps_dashboard_validators:
+  defines: Validating client redirect URLs in dashboard forms
+  contract: "- NotHTTPSURLValidationError(wtforms ValidationError) with message \"An HTTPS URL is required.\"\n- RedirectURLValidator(validators.Regexp)(message=None):\
+    \ regex r\"^(?P<scheme>[a-z]+)://(?P<host>[^\\/\\?:]+)\n  (?P<port>:[0-9]+)?(?P<path>\\/.*?)?(?P<query>\\?.*)?$\" (one\
+    \ string, no spaces), re.IGNORECASE; __call__(form, field):\n  match = super().__call__(form, field, message or \"Invalid\
+    \ URL.\"); when settings.client_redirect_uri_ssl_required, the\n  scheme is \"http\" and the host is not is_localhost\
+    \ -> NotHTTPSURLValidationError()\n"
+apps_dashboard_exception_handlers:
+  defines: How the dashboard renders HTTP errors
+  contract: "- exception_handlers dict; StarletteHTTPException -> templates.TemplateResponse(request, \"admin/error.html\"\
+    ,\n  {\"status_code\": exc.status_code, \"detail\": exc.detail}, status_code=exc.status_code, headers=getattr(exc, \"\
+    headers\",\n  None)); __all__ = [\"exception_handlers\"]\n"
+apps_dashboard_dependencies:
+  defines: Dashboard page context and the datatable query parameters (paging, ordering, columns, filters)
+  contract: "- get_layout(hx_request: bool = Header(False)) -> \"admin/layout_boost.html\" for an htmx request, else\n  \"\
+    admin/layout.html\"\n- BaseContext(TypedDict): layout, hx_target, user (FiefUserInfo); get_base_context(hx_target=Header(None),\n\
+    \  layout=Depends(get_layout), userinfo=Depends(get_userinfo)) -> {\"layout\", \"hx_target\", \"user\": userinfo}\n- DatatableColumn(title,\
+    \ slug, renderer_macro, *, ordering=None, renderer_macro_kwargs=None): stores them\n  (renderer_macro_kwargs defaults\
+    \ to {})\n- DatatableQueryParameters(pagination, ordering, columns, params): limit, skip from pagination; ordering; columns;\n\
+    \  params. is_ordered(field, way=\"asc\"): the entry whose accessor equals field.split(\".\") decides (asc when not desc,\n\
+    \  desc when desc); False when absent. set_pagination(*, limit, skip), toggle_field_ordering(field) (asc -> desc only,\n\
+    \  desc -> no ordering, unordered -> asc only), toggle_column(column) (remove if present, else append), set_param(name,\n\
+    \  value) (None removes) each return a new instance, never mutate. __str__: urlencode of {\"limit\", \"skip\", \"ordering\"\
+    :\n  comma-joined fields with \"-\" for desc and \".\" joining accessors, **params} plus \"columns\" comma-joined when\
+    \ any\n- DatatableQueryParametersGetter(default_columns, params=None): __call__(request, pagination=Depends(get_pagination),\n\
+    \  ordering=Depends(OrderingGetter()), columns: str | None = Query(None)) -> DatatableQueryParameters(pagination,\n  ordering,\
+    \ columns.lower().split(\",\") or default_columns, {each named param present in request.query_params})\n"
+apps_dashboard_forms_api_key:
+  defines: The admin API key creation form
+  contract: '- the form exactly as the interface shows'
+apps_dashboard_forms_email_template:
+  defines: The email template edit form
+  contract: '- the form exactly as the interface shows'
+apps_dashboard_forms_permission:
+  defines: The permission creation form
+  contract: '- the form exactly as the interface shows (labels, validators, placeholders)'
+apps_dashboard_forms_client:
+  defines: The client forms
+  contract: '- the forms exactly as the interface shows (fields, choices, coerce, defaults, validators, min_entries)'
+apps_dashboard_forms_role:
+  defines: The role forms
+  contract: '- the forms exactly as the interface shows'
+apps_dashboard_forms_tenant:
+  defines: The tenant forms
+  contract: '- the forms exactly as the interface shows (fields, validators, filters, descriptions)'
+apps_dashboard_forms_webhook:
+  defines: The webhook forms
+  contract: '- the forms exactly as the interface shows; events choices = [event.key() for event in WEBHOOK_EVENTS]'
+apps_dashboard_forms_theme:
+  defines: The theme forms
+  contract: "- the forms exactly as the interface shows; ThemePagePreviewForm subclasses plain wtforms Form (no CSRF): it\
+    \ only\n  selects which page the preview shows\n"
+apps_dashboard_forms_oauth_provider:
+  defines: The OAuth provider forms
+  contract: "- the fields exactly as the interface shows\n- BaseOAuthProviderForm.__init__(formdata=None, obj=None, prefix=\"\
+    \", data=None, meta=None, **kwargs): after the parent\n  init, delete the openid_configuration_endpoint field (del self.openid_configuration_endpoint)\
+    \ unless\n  self.provider.data is AvailableOAuthProvider.OPENID\n- OAuthProviderUpdateForm.__init__ (same signature):\
+    \ after its parent's, del self.provider (the provider cannot change)\n"
+apps_dashboard_forms_user:
+  defines: The user forms, with the custom user fields added per tenant configuration
+  contract: "- the fields exactly as the interface shows\n- BaseUserForm.get_form_class(user_fields) classmethod (async):\
+    \ a fresh wtforms Form subclass UserFormFields with one\n  attribute per field (slug -> fief.forms.get_form_field(field)),\
+    \ and returns a fresh subclass UserForm(cls) with\n  fields = FormField(UserFormFields) (default separator)\n"
+apps_dashboard_forms_user_field:
+  defines: The custom user field forms, whose configuration sub-form depends on the field type
+  contract: "- FormFieldValueLabelTuple(FormField): process(formdata, data=unset_value, extra_filters=None) turns a (value,\
+    \ label)\n  tuple into {\"value\", \"label\"} (empty dict for no data) before the parent's process; populate_obj(obj,\
+    \ name) sets the\n  attribute to (form.value.data, form.label.data); the data property returns that tuple\n- SettableDict(dict)\
+    \ whose __setattr__ stores into the dict; FormFieldPopulateJSON(FormField).populate_obj(obj, name):\n  populate a SettableDict\
+    \ from the sub-form and set it as the attribute (a JSON column)\n- the configuration forms and CONFIGURATION_FORM_CLASS_MAP\
+    \ exactly as the interface shows;\n  UserFieldConfigurationBase.set_dynamic_parameters() does nothing; UserFieldConfigurationChoice's\
+    \ sets\n  default.choices = [(\"\", \"\")] + [(key, value) for (key, value) in data[\"choices\"] if value is not None]\
+    \ when\n  choices is not None\n- UserFieldCreateForm.get_form_class(request) classmethod (async): build cls(formdata (await\
+    \ request.form() for\n  POST/PUT/PATCH, else None), meta={\"request\": request}); when its data[\"type\"] is in CONFIGURATION_FORM_CLASS_MAP\n\
+    \  return a fresh subclass UserFieldForm(UserFieldCreateForm) with configuration = FormFieldPopulateJSON(that\n  configuration\
+    \ form), else cls. Its `type` field is declared after that method, as the interface shows\n- UserFieldUpdateForm.get_form_class(user_field)\
+    \ classmethod (async): a subclass with configuration =\n  FormFieldPopulateJSON(CONFIGURATION_FORM_CLASS_MAP[user_field.type])\n"
+apps_dashboard_routers_permissions:
+  defines: Dashboard pages for permissions
+  contract: "- columns: Name (slug name, macro name_column, ordering name), Codename (codename, codename_column, codename),\
+    \ Actions\n  (actions, actions_column); default columns [\"name\", \"codename\", \"actions\"]; list context key \"permissions\"\
+    ;\n  templates admin/permissions/list.html, list_combobox.html (HX-Combobox), delete.html\n- get_form_helper(request,\
+    \ template=Depends(get_list_template), list_context, context) -> FormHelper(\n  PermissionCreateForm, template, request,\
+    \ context {**context, **list_context}) after awaiting get_form()\n- GET/POST / (dashboard.permissions:list): a valid submit\
+    \ whose codename exists -> append \"A permission already\n  exists with this codename. A codename must be unique within\
+    \ your server.\" to the codename errors and\n  get_error_response(same text, \"permission_codename_already_exists\");\
+    \ else Permission(), form.populate_obj, create,\n  log OBJECT_CREATED, trigger PermissionCreated with schemas.permission.Permission,\
+    \ HXRedirectResponse(\n  url_for(\"dashboard.permissions:list\"), 201, headers X-Fief-Object-Id); otherwise get_response()\n\
+    - GET/DELETE /{id}/delete (dashboard.permissions:delete; also takes the form helper): DELETE -> delete, log, trigger\n\
+    \  PermissionDeleted, HXRedirectResponse(list, 204); GET -> \"admin/permissions/delete.html\" with {**form_helper.context,\n\
+    \  \"permission\": permission}\nThe dashboard pattern (every router but auth):\n- router = APIRouter(dependencies=[Depends(is_authenticated_admin_session)]);\
+    \ each route's path, methods, name and\n  parameters exactly as the interface's decorators and signatures show; base context\
+    \ from\n  fief.apps.dashboard.dependencies.get_base_context\n- get_columns() -> the list of DatatableColumn given above;\
+    \ get_list_context(columns=Depends(get_columns),\n  datatable_query_parameters=Depends(DatatableQueryParametersGetter(<default\
+    \ columns>)), paginated=Depends(<the\n  paginated dependency>)) -> {\"<objects key>\": objects, \"count\": count, \"datatable_query_parameters\"\
+    : ...,\n  \"columns\": columns}; get_list_template(hx_combobox: bool = Header(False)) -> the list_combobox.html template\
+    \ for an\n  HX-Combobox request, else list.html (only for routers that list one)\n- pages render templates.TemplateResponse(request,\
+    \ template, {**context, **list_context, ...extra keys})\n- create: FormHelper(CreateForm, \"admin/<x>/create.html\", request=request,\
+    \ context={**context, **list_context}); on\n  is_submitted_and_valid(): Model() then form.populate_obj(obj), repository.create,\
+    \ audit_logger.log_object_write(\n  AuditLogMessage.OBJECT_CREATED, obj), trigger_webhooks(<X>Created, obj, <schema>),\
+    \ and HXRedirectResponse(\n  request.url_for(<target>, id=obj.id), status_code=201, headers={\"X-Fief-Object-Id\": str(obj.id)});\
+    \ otherwise\n  form_helper.get_response()\n- edit: FormHelper(UpdateForm, \"admin/<x>/edit.html\", object=obj, request=request,\
+    \ context {..., \"<x>\": obj}); valid ->\n  populate_obj, repository.update, log OBJECT_UPDATED, trigger <X>Updated, HXRedirectResponse(url_for(<get\
+    \ page>,\n  id=obj.id)) (status 200)\n- delete (GET and DELETE on /{id}/delete): DELETE -> repository.delete, log OBJECT_DELETED,\
+    \ trigger <X>Deleted,\n  HXRedirectResponse(url_for(\"dashboard.<x>:list\"), status_code=204); GET -> the \"admin/<x>/delete.html\"\
+    \ template with\n  the object under its key\n- validation errors found by the handler: append the message to the field's\
+    \ errors and return\n  form_helper.get_error_response(message, error_code)\n"
+apps_dashboard_routers_api_keys:
+  defines: Dashboard pages for admin API keys
+  contract: "- columns: Name (name, name_column, ordering name), Created at (created_at, created_at_column, ordering created_at),\n\
+    \  Actions (actions, actions_column); defaults [\"name\", \"created_at\", \"actions\"]; list context key \"api_keys\"\n\
+    - GET / (dashboard.api_keys:list) -> \"admin/api_keys/list.html\"\n- GET/POST /create (dashboard.api_keys:create): FormHelper(APIKeyCreateForm,\
+    \ \"admin/api_keys/create.html\"); valid\n  submit -> token, hash = generate_token(); AdminAPIKey(token=hash) populated\
+    \ from the form, created, logged\n  OBJECT_CREATED (no webhook); render \"admin/api_keys/token.html\" with {**context,\
+    \ **list_context, \"api_key\", \"token\"},\n  201, X-Fief-Object-Id (the token is shown once)\n- GET/DELETE /{id}/delete\
+    \ (dashboard.api_keys:delete): DELETE -> delete, log, HXRedirectResponse(list, 204); GET ->\n  \"admin/api_keys/delete.html\"\
+    \ with \"api_key\"\nThe dashboard pattern (every router but auth):\n- router = APIRouter(dependencies=[Depends(is_authenticated_admin_session)]);\
+    \ each route's path, methods, name and\n  parameters exactly as the interface's decorators and signatures show; base context\
+    \ from\n  fief.apps.dashboard.dependencies.get_base_context\n- get_columns() -> the list of DatatableColumn given above;\
+    \ get_list_context(columns=Depends(get_columns),\n  datatable_query_parameters=Depends(DatatableQueryParametersGetter(<default\
+    \ columns>)), paginated=Depends(<the\n  paginated dependency>)) -> {\"<objects key>\": objects, \"count\": count, \"datatable_query_parameters\"\
+    : ...,\n  \"columns\": columns}; get_list_template(hx_combobox: bool = Header(False)) -> the list_combobox.html template\
+    \ for an\n  HX-Combobox request, else list.html (only for routers that list one)\n- pages render templates.TemplateResponse(request,\
+    \ template, {**context, **list_context, ...extra keys})\n- create: FormHelper(CreateForm, \"admin/<x>/create.html\", request=request,\
+    \ context={**context, **list_context}); on\n  is_submitted_and_valid(): Model() then form.populate_obj(obj), repository.create,\
+    \ audit_logger.log_object_write(\n  AuditLogMessage.OBJECT_CREATED, obj), trigger_webhooks(<X>Created, obj, <schema>),\
+    \ and HXRedirectResponse(\n  request.url_for(<target>, id=obj.id), status_code=201, headers={\"X-Fief-Object-Id\": str(obj.id)});\
+    \ otherwise\n  form_helper.get_response()\n- edit: FormHelper(UpdateForm, \"admin/<x>/edit.html\", object=obj, request=request,\
+    \ context {..., \"<x>\": obj}); valid ->\n  populate_obj, repository.update, log OBJECT_UPDATED, trigger <X>Updated, HXRedirectResponse(url_for(<get\
+    \ page>,\n  id=obj.id)) (status 200)\n- delete (GET and DELETE on /{id}/delete): DELETE -> repository.delete, log OBJECT_DELETED,\
+    \ trigger <X>Deleted,\n  HXRedirectResponse(url_for(\"dashboard.<x>:list\"), status_code=204); GET -> the \"admin/<x>/delete.html\"\
+    \ template with\n  the object under its key\n- validation errors found by the handler: append the message to the field's\
+    \ errors and return\n  form_helper.get_error_response(message, error_code)\n"
+apps_dashboard_routers_auth:
+  defines: The dashboard's own login through fief (Fief-ception)
+  contract: "- router = APIRouter() (no admin dependency on the router)\n- GET /login (dashboard.auth:login; screen query\
+    \ \"login\"): 302 to await fief.auth_url(redirect_uri=\n  str(request.url_for(\"dashboard.auth:callback\")), scope=[\"\
+    openid\"], extras_params={\"screen\": screen})\n- GET /callback (dashboard.auth:callback; code required): tokens, userinfo\
+    \ = await fief.auth_callback(code, the same\n  callback URL); fief.validate_access_token(tokens[\"access_token\"], required_permissions=[ADMIN_PERMISSION_CODENAME]),\n\
+    \  FiefAccessTokenMissingPermission -> HTTPException(403); token, hash = generate_token(); create AdminSessionToken(\n\
+    \  token=hash, raw_tokens=json.dumps(tokens), raw_userinfo=json.dumps(userinfo)); 302 to \"/admin/\" setting cookie\n\
+    \  settings.fief_admin_session_cookie_name = token (domain, secure from the fief_admin_session_cookie_ settings,\n  httponly=True)\n\
+    - GET /profile (dashboard.auth:profile, dependency is_authenticated_admin_session): 302 to f\"//{settings.fief_domain}\"\
+    \n- GET /logout (dashboard.auth:logout; session token from get_admin_session_token): delete it; 302 to\n  f\"//{settings.fief_domain}/logout?redirect_uri={request.base_url}admin/\"\
+    \ deleting the admin session cookie (same\n  domain, secure, httponly)\n"
+apps_dashboard_routers_clients:
+  defines: Dashboard pages for OAuth2 clients
+  contract: "- columns: Name (name, name_column, ordering name), Type (type, type_column, ordering client_type), Tenant (tenant,\n\
+    \  tenant_column, ordering tenant.name), Client ID (client_id, client_id_column, ordering client_id); defaults [\"name\"\
+    ,\n  \"type\", \"tenant\", \"client_id\"]; list context key \"clients\"; list templates admin/clients/list.html /\n  list_combobox.html\n\
+    - GET / (dashboard.clients:list) -> the list template\n- GET /{id} (dashboard.clients:get) -> \"admin/clients/get/general.html\"\
+    \ with {..., \"client\", \"tab\": \"general\"}\n- GET/POST /{id}/lifetimes (dashboard.clients:lifetimes): FormHelper(ClientLifetimesForm,\n\
+    \  \"admin/clients/get/lifetimes.html\", object=client, context {..., \"client\", \"tab\": \"lifetimes\"}); valid submit\
+    \ ->\n  populate_obj(client), update, log OBJECT_UPDATED, trigger ClientUpdated, HXRedirectResponse(url_for(\n  \"dashboard.clients:lifetimes\"\
+    , id=client.id))\n- GET/POST /create (dashboard.clients:create): FormHelper(ClientCreateForm, \"admin/clients/create.html\"\
+    ); valid\n  submit -> the tenant by form.data[\"tenant\"], missing -> append \"Unknown tenant.\" to the tenant errors\
+    \ and\n  get_error_response(\"Unknown tenant.\", \"unknown_tenant\"); form.tenant.data = the tenant; Client() populated,\
+    \ created,\n  logged, ClientCreated; HXRedirectResponse(url_for(\"dashboard.clients:get\", id=...), 201, X-Fief-Object-Id)\n\
+    - GET/POST /{id}/edit (dashboard.clients:update): FormHelper(ClientUpdateForm, \"admin/clients/edit.html\",\n  object=client,\
+    \ context {..., \"client\"}); valid -> populate, update, log, ClientUpdated, HXRedirectResponse(get)\n- POST /{id}/encryption-key\
+    \ (dashboard.clients:encryption_key): key = generate_jwk(secrets.token_urlsafe(), \"enc\");\n  encrypt_jwk = key.export_public();\
+    \ update, log, ClientUpdated; render \"admin/clients/encryption_key.html\" with\n  {**context, \"client\", \"key\": key.export(as_dict=True)}\n\
+    - GET/DELETE /{id}/delete (dashboard.clients:delete): the delete pattern with ClientDeleted, template\n  admin/clients/delete.html,\
+    \ key \"client\"\nThe dashboard pattern (every router but auth):\n- router = APIRouter(dependencies=[Depends(is_authenticated_admin_session)]);\
+    \ each route's path, methods, name and\n  parameters exactly as the interface's decorators and signatures show; base context\
+    \ from\n  fief.apps.dashboard.dependencies.get_base_context\n- get_columns() -> the list of DatatableColumn given above;\
+    \ get_list_context(columns=Depends(get_columns),\n  datatable_query_parameters=Depends(DatatableQueryParametersGetter(<default\
+    \ columns>)), paginated=Depends(<the\n  paginated dependency>)) -> {\"<objects key>\": objects, \"count\": count, \"datatable_query_parameters\"\
+    : ...,\n  \"columns\": columns}; get_list_template(hx_combobox: bool = Header(False)) -> the list_combobox.html template\
+    \ for an\n  HX-Combobox request, else list.html (only for routers that list one)\n- pages render templates.TemplateResponse(request,\
+    \ template, {**context, **list_context, ...extra keys})\n- create: FormHelper(CreateForm, \"admin/<x>/create.html\", request=request,\
+    \ context={**context, **list_context}); on\n  is_submitted_and_valid(): Model() then form.populate_obj(obj), repository.create,\
+    \ audit_logger.log_object_write(\n  AuditLogMessage.OBJECT_CREATED, obj), trigger_webhooks(<X>Created, obj, <schema>),\
+    \ and HXRedirectResponse(\n  request.url_for(<target>, id=obj.id), status_code=201, headers={\"X-Fief-Object-Id\": str(obj.id)});\
+    \ otherwise\n  form_helper.get_response()\n- edit: FormHelper(UpdateForm, \"admin/<x>/edit.html\", object=obj, request=request,\
+    \ context {..., \"<x>\": obj}); valid ->\n  populate_obj, repository.update, log OBJECT_UPDATED, trigger <X>Updated, HXRedirectResponse(url_for(<get\
+    \ page>,\n  id=obj.id)) (status 200)\n- delete (GET and DELETE on /{id}/delete): DELETE -> repository.delete, log OBJECT_DELETED,\
+    \ trigger <X>Deleted,\n  HXRedirectResponse(url_for(\"dashboard.<x>:list\"), status_code=204); GET -> the \"admin/<x>/delete.html\"\
+    \ template with\n  the object under its key\n- validation errors found by the handler: append the message to the field's\
+    \ errors and return\n  form_helper.get_error_response(message, error_code)\n"
+apps_dashboard_routers_email_templates:
+  defines: Dashboard pages for email templates, with live preview
+  contract: "- columns: Type (type, type_column, ordering type), Subject (subject, subject_column), Actions (actions,\n  actions_column);\
+    \ defaults [\"type\", \"subject\", \"actions\"]; list context key \"email_templates\"\n- GET / (dashboard.email_templates:list)\
+    \ -> \"admin/email_templates/list.html\"\n- GET/POST /{id}/edit (dashboard.email_templates:update; preview: bool query,\
+    \ default False; session from\n  get_main_async_session): FormHelper(EmailTemplateUpdateForm, \"admin/email_templates/edit.html\"\
+    ,\n  object=email_template, context {**context, \"email_template\"}) (no list context); sample_context = await\n  EMAIL_TEMPLATE_CONTEXT_CLASS_MAP[type].create_sample_context(session).\
+    \ On a valid submit: render subject and\n  content with EmailSubjectRenderer / EmailTemplateRenderer(repository, templates_overrides={type:\n\
+    \  EmailTemplate(type, subject=form.data[\"subject\"], content=form.data[\"content\"])}) for EmailTemplateType[type];\n\
+    \  jinja2.exceptions.TemplateError e -> get_error_response(f\"The template is invalid: {e!r}\", \"invalid_template\");\n\
+    \  unless preview: populate_obj, update, log OBJECT_UPDATED, trigger EmailTemplateUpdated, HXRedirectResponse(list).\n\
+    \  Otherwise (GET, or an invalid submit) render with the stored templates (renderers without overrides).\n  context[\"\
+    subject_preview\"] and [\"content_preview\"] = the rendered pair; return get_response()\nThe dashboard pattern (every\
+    \ router but auth):\n- router = APIRouter(dependencies=[Depends(is_authenticated_admin_session)]); each route's path,\
+    \ methods, name and\n  parameters exactly as the interface's decorators and signatures show; base context from\n  fief.apps.dashboard.dependencies.get_base_context\n\
+    - get_columns() -> the list of DatatableColumn given above; get_list_context(columns=Depends(get_columns),\n  datatable_query_parameters=Depends(DatatableQueryParametersGetter(<default\
+    \ columns>)), paginated=Depends(<the\n  paginated dependency>)) -> {\"<objects key>\": objects, \"count\": count, \"datatable_query_parameters\"\
+    : ...,\n  \"columns\": columns}; get_list_template(hx_combobox: bool = Header(False)) -> the list_combobox.html template\
+    \ for an\n  HX-Combobox request, else list.html (only for routers that list one)\n- pages render templates.TemplateResponse(request,\
+    \ template, {**context, **list_context, ...extra keys})\n- create: FormHelper(CreateForm, \"admin/<x>/create.html\", request=request,\
+    \ context={**context, **list_context}); on\n  is_submitted_and_valid(): Model() then form.populate_obj(obj), repository.create,\
+    \ audit_logger.log_object_write(\n  AuditLogMessage.OBJECT_CREATED, obj), trigger_webhooks(<X>Created, obj, <schema>),\
+    \ and HXRedirectResponse(\n  request.url_for(<target>, id=obj.id), status_code=201, headers={\"X-Fief-Object-Id\": str(obj.id)});\
+    \ otherwise\n  form_helper.get_response()\n- edit: FormHelper(UpdateForm, \"admin/<x>/edit.html\", object=obj, request=request,\
+    \ context {..., \"<x>\": obj}); valid ->\n  populate_obj, repository.update, log OBJECT_UPDATED, trigger <X>Updated, HXRedirectResponse(url_for(<get\
+    \ page>,\n  id=obj.id)) (status 200)\n- delete (GET and DELETE on /{id}/delete): DELETE -> repository.delete, log OBJECT_DELETED,\
+    \ trigger <X>Deleted,\n  HXRedirectResponse(url_for(\"dashboard.<x>:list\"), status_code=204); GET -> the \"admin/<x>/delete.html\"\
+    \ template with\n  the object under its key\n- validation errors found by the handler: append the message to the field's\
+    \ errors and return\n  form_helper.get_error_response(message, error_code)\n"
+apps_dashboard_routers_oauth_providers:
+  defines: Dashboard pages for OAuth providers
+  contract: "- columns: Provider (provider, provider_column, ordering provider), Name (name, name_column, ordering name);\
+    \ defaults\n  [\"provider\", \"name\"]; list context key \"oauth_providers\"; list templates admin/oauth_providers/list.html\
+    \ /\n  list_combobox.html\n- GET / (list); GET /{id} (dashboard.oauth_providers:get) -> \"admin/oauth_providers/get.html\"\
+    \ with \"oauth_provider\"\n- GET/POST /create (dashboard.oauth_providers:create; hx_trigger header): FormHelper(OAuthProviderCreateForm,\n\
+    \  \"admin/oauth_providers/create.html\"); only without HX-Trigger (the provider select re-renders the form) and on a\n\
+    \  valid submit: OAuthProvider() populated, created, logged OBJECT_CREATED, OAuthProviderCreated;\n  HXRedirectResponse(get,\
+    \ 201, X-Fief-Object-Id)\n- GET/POST /{id}/edit (dashboard.oauth_providers:update): OAuthProviderUpdateForm, \"admin/oauth_providers/edit.html\"\
+    ,\n  object, context \"oauth_provider\"; valid -> populate, update, log, OAuthProviderUpdated, HXRedirectResponse(get)\n\
+    - GET/DELETE /{id}/delete: the delete pattern, OAuthProviderDeleted, admin/oauth_providers/delete.html\nThe dashboard\
+    \ pattern (every router but auth):\n- router = APIRouter(dependencies=[Depends(is_authenticated_admin_session)]); each\
+    \ route's path, methods, name and\n  parameters exactly as the interface's decorators and signatures show; base context\
+    \ from\n  fief.apps.dashboard.dependencies.get_base_context\n- get_columns() -> the list of DatatableColumn given above;\
+    \ get_list_context(columns=Depends(get_columns),\n  datatable_query_parameters=Depends(DatatableQueryParametersGetter(<default\
+    \ columns>)), paginated=Depends(<the\n  paginated dependency>)) -> {\"<objects key>\": objects, \"count\": count, \"datatable_query_parameters\"\
+    : ...,\n  \"columns\": columns}; get_list_template(hx_combobox: bool = Header(False)) -> the list_combobox.html template\
+    \ for an\n  HX-Combobox request, else list.html (only for routers that list one)\n- pages render templates.TemplateResponse(request,\
+    \ template, {**context, **list_context, ...extra keys})\n- create: FormHelper(CreateForm, \"admin/<x>/create.html\", request=request,\
+    \ context={**context, **list_context}); on\n  is_submitted_and_valid(): Model() then form.populate_obj(obj), repository.create,\
+    \ audit_logger.log_object_write(\n  AuditLogMessage.OBJECT_CREATED, obj), trigger_webhooks(<X>Created, obj, <schema>),\
+    \ and HXRedirectResponse(\n  request.url_for(<target>, id=obj.id), status_code=201, headers={\"X-Fief-Object-Id\": str(obj.id)});\
+    \ otherwise\n  form_helper.get_response()\n- edit: FormHelper(UpdateForm, \"admin/<x>/edit.html\", object=obj, request=request,\
+    \ context {..., \"<x>\": obj}); valid ->\n  populate_obj, repository.update, log OBJECT_UPDATED, trigger <X>Updated, HXRedirectResponse(url_for(<get\
+    \ page>,\n  id=obj.id)) (status 200)\n- delete (GET and DELETE on /{id}/delete): DELETE -> repository.delete, log OBJECT_DELETED,\
+    \ trigger <X>Deleted,\n  HXRedirectResponse(url_for(\"dashboard.<x>:list\"), status_code=204); GET -> the \"admin/<x>/delete.html\"\
+    \ template with\n  the object under its key\n- validation errors found by the handler: append the message to the field's\
+    \ errors and return\n  form_helper.get_error_response(message, error_code)\n"
+apps_dashboard_routers_roles:
+  defines: Dashboard pages for roles
+  contract: "- columns: Name (name, name_column, ordering name), Granted by default (granted_by_default, granted_by_default_column,\n\
+    \  ordering granted_by_default); defaults [\"name\", \"granted_by_default\"]; list context key \"roles\"; list templates\n\
+    \  admin/roles/list.html / list_combobox.html\n- GET / (list); GET /{id} (dashboard.roles:get) -> \"admin/roles/get.html\"\
+    \ with \"role\"\n- GET/POST /create (dashboard.roles:create): RoleCreateForm, \"admin/roles/create.html\"; valid -> Role()\
+    \ populated,\n  role.permissions = [] then each id of form.data[\"permissions\"] looked up (missing -> append \"Unknown\
+    \ permission.\" to\n  the permissions errors, get_error_response(\"Unknown permission.\", \"unknown_permission\")); create,\
+    \ log, RoleCreated,\n  HXRedirectResponse(get, 201, X-Fief-Object-Id)\n- GET/POST /{id}/edit (dashboard.roles:update;\
+    \ send_task injected): RoleUpdateForm, \"admin/roles/edit.html\", object\n  role, context \"role\"; get the form, then\
+    \ set form.permissions.choices = [(p.id, p.codename) for the role's current\n  permissions]; on a valid submit: old ids;\
+    \ rebuild role.permissions from the form ids (missing -> \"Unknown\n  permission.\" as above); new ids; del form.permissions;\
+    \ populate_obj(role); update; log; RoleUpdated;\n  send_task(on_role_updated, str(role.id), list(set(str(id) for added)),\
+    \ list(set(str(id) for removed)));\n  HXRedirectResponse(get)\n- GET/DELETE /{id}/delete: the delete pattern, RoleDeleted,\
+    \ admin/roles/delete.html\nThe dashboard pattern (every router but auth):\n- router = APIRouter(dependencies=[Depends(is_authenticated_admin_session)]);\
+    \ each route's path, methods, name and\n  parameters exactly as the interface's decorators and signatures show; base context\
+    \ from\n  fief.apps.dashboard.dependencies.get_base_context\n- get_columns() -> the list of DatatableColumn given above;\
+    \ get_list_context(columns=Depends(get_columns),\n  datatable_query_parameters=Depends(DatatableQueryParametersGetter(<default\
+    \ columns>)), paginated=Depends(<the\n  paginated dependency>)) -> {\"<objects key>\": objects, \"count\": count, \"datatable_query_parameters\"\
+    : ...,\n  \"columns\": columns}; get_list_template(hx_combobox: bool = Header(False)) -> the list_combobox.html template\
+    \ for an\n  HX-Combobox request, else list.html (only for routers that list one)\n- pages render templates.TemplateResponse(request,\
+    \ template, {**context, **list_context, ...extra keys})\n- create: FormHelper(CreateForm, \"admin/<x>/create.html\", request=request,\
+    \ context={**context, **list_context}); on\n  is_submitted_and_valid(): Model() then form.populate_obj(obj), repository.create,\
+    \ audit_logger.log_object_write(\n  AuditLogMessage.OBJECT_CREATED, obj), trigger_webhooks(<X>Created, obj, <schema>),\
+    \ and HXRedirectResponse(\n  request.url_for(<target>, id=obj.id), status_code=201, headers={\"X-Fief-Object-Id\": str(obj.id)});\
+    \ otherwise\n  form_helper.get_response()\n- edit: FormHelper(UpdateForm, \"admin/<x>/edit.html\", object=obj, request=request,\
+    \ context {..., \"<x>\": obj}); valid ->\n  populate_obj, repository.update, log OBJECT_UPDATED, trigger <X>Updated, HXRedirectResponse(url_for(<get\
+    \ page>,\n  id=obj.id)) (status 200)\n- delete (GET and DELETE on /{id}/delete): DELETE -> repository.delete, log OBJECT_DELETED,\
+    \ trigger <X>Deleted,\n  HXRedirectResponse(url_for(\"dashboard.<x>:list\"), status_code=204); GET -> the \"admin/<x>/delete.html\"\
+    \ template with\n  the object under its key\n- validation errors found by the handler: append the message to the field's\
+    \ errors and return\n  form_helper.get_error_response(message, error_code)\n"
+apps_dashboard_routers_themes:
+  defines: Dashboard pages for UI themes, with live preview of the auth pages
+  contract: "- columns: Name (name, name_column, ordering name), Default (default, default_column), Actions (actions,\n  actions_column);\
+    \ defaults [\"name\", \"default\", \"actions\"]; list context key \"themes\"; list templates\n  admin/themes/list.html\
+    \ / list_combobox.html\n- GET / (list)\n- GET/POST /create (dashboard.themes:create): ThemeCreateForm, \"admin/themes/create.html\"\
+    ; valid -> theme =\n  Theme.build_default() with default False, populated from the form, created, logged OBJECT_CREATED\
+    \ (no webhook);\n  HXRedirectResponse(url_for(\"dashboard.themes:update\", id=...), 201, X-Fief-Object-Id)\n- GET/POST\
+    \ /{id}/edit (dashboard.themes:update; preview: str | None query): ThemeUpdateForm, \"admin/themes/edit.html\",\n  object\
+    \ theme, context \"theme\"; on a valid submit populate_obj(theme) and, when not previewing, update, log\n  OBJECT_UPDATED\
+    \ and HXRedirectResponse(list). Otherwise (or when previewing the unsaved values): page = preview or\n  \"login\"; tenant\
+    \ = the default tenant (asserted); user = UserRepository.get_one_by_tenant(tenant.id) or\n  User.create_sample(tenant);\
+    \ context[\"preview_content\"] = await theme_preview.preview(page, theme, tenant=, user=,\n  request=); context[\"page_preview_form\"\
+    ] = ThemePagePreviewForm(data={\"page\": page}); get_response()\n- POST /{id}/default (dashboard.themes:default): the\
+    \ theme becomes the default: a different current default theme is\n  set default False (update, log OBJECT_UPDATED), and\
+    \ the theme is set default True (update, log) unless it already is\n  the default; HXRedirectResponse(list). (Intended\
+    \ behavior; fief's code changes nothing when no theme is the default yet)\nThe dashboard pattern (every router but auth):\n\
+    - router = APIRouter(dependencies=[Depends(is_authenticated_admin_session)]); each route's path, methods, name and\n \
+    \ parameters exactly as the interface's decorators and signatures show; base context from\n  fief.apps.dashboard.dependencies.get_base_context\n\
+    - get_columns() -> the list of DatatableColumn given above; get_list_context(columns=Depends(get_columns),\n  datatable_query_parameters=Depends(DatatableQueryParametersGetter(<default\
+    \ columns>)), paginated=Depends(<the\n  paginated dependency>)) -> {\"<objects key>\": objects, \"count\": count, \"datatable_query_parameters\"\
+    : ...,\n  \"columns\": columns}; get_list_template(hx_combobox: bool = Header(False)) -> the list_combobox.html template\
+    \ for an\n  HX-Combobox request, else list.html (only for routers that list one)\n- pages render templates.TemplateResponse(request,\
+    \ template, {**context, **list_context, ...extra keys})\n- create: FormHelper(CreateForm, \"admin/<x>/create.html\", request=request,\
+    \ context={**context, **list_context}); on\n  is_submitted_and_valid(): Model() then form.populate_obj(obj), repository.create,\
+    \ audit_logger.log_object_write(\n  AuditLogMessage.OBJECT_CREATED, obj), trigger_webhooks(<X>Created, obj, <schema>),\
+    \ and HXRedirectResponse(\n  request.url_for(<target>, id=obj.id), status_code=201, headers={\"X-Fief-Object-Id\": str(obj.id)});\
+    \ otherwise\n  form_helper.get_response()\n- edit: FormHelper(UpdateForm, \"admin/<x>/edit.html\", object=obj, request=request,\
+    \ context {..., \"<x>\": obj}); valid ->\n  populate_obj, repository.update, log OBJECT_UPDATED, trigger <X>Updated, HXRedirectResponse(url_for(<get\
+    \ page>,\n  id=obj.id)) (status 200)\n- delete (GET and DELETE on /{id}/delete): DELETE -> repository.delete, log OBJECT_DELETED,\
+    \ trigger <X>Deleted,\n  HXRedirectResponse(url_for(\"dashboard.<x>:list\"), status_code=204); GET -> the \"admin/<x>/delete.html\"\
+    \ template with\n  the object under its key\n- validation errors found by the handler: append the message to the field's\
+    \ errors and return\n  form_helper.get_error_response(message, error_code)\n"
+apps_dashboard_routers_webhooks:
+  defines: Dashboard pages for webhooks and their delivery logs
+  contract: "- columns: URL (url, url_column, ordering url), Created at (created_at, created_at_column, ordering created_at),\n\
+    \  Events (events, events_column), Actions (actions, actions_column); defaults [\"url\", \"created_at\", \"events\",\n\
+    \  \"actions\"]; list context key \"webhooks\"; no webhook triggers anywhere here\n- GET / -> \"admin/webhooks/list.html\"\
+    ; GET /{id} (dashboard.webhooks:get) -> \"admin/webhooks/get.html\" with \"webhook\"\n- GET/POST /create (dashboard.webhooks:create):\
+    \ WebhookCreateForm, \"admin/webhooks/create.html\"; valid -> Webhook()\n  populated, created, logged; render \"admin/webhooks/secret.html\"\
+    \ with \"webhook\" and \"secret\": webhook.secret, 201,\n  X-Fief-Object-Id\n- GET/POST /{id}/edit (dashboard.webhooks:update):\
+    \ WebhookUpdateForm, \"admin/webhooks/edit.html\", object, \"webhook\";\n  valid -> populate, update, log, HXRedirectResponse(get)\n\
+    - POST /{id}/secret (dashboard.webhooks:secret): secret = webhook.regenerate_secret(); update; log; render\n  \"admin/webhooks/secret.html\"\
+    \ with \"webhook\" and \"secret\", header X-Fief-Object-Id (status 200)\n- GET/DELETE /{id}/delete (dashboard.webhooks:delete):\
+    \ the delete pattern without a webhook trigger,\n  admin/webhooks/delete.html\n- logs: get_logs_columns: Delivered at\
+    \ (delivered_at, created_at_column, ordering created_at), Event (event,\n  event_column, ordering event), Success (success,\
+    \ success_column, ordering success), Attempt (attempt,\n  attempt_column, ordering attempt), Error (error, error_column,\
+    \ ordering error_type), Actions (actions,\n  actions_column); get_logs_list_context with defaults [\"delivered_at\", \"\
+    event\", \"success\", \"attempt\", \"error\",\n  \"actions\"] and key \"webhook_logs\" from get_paginated_webhook_logs\n\
+    - GET /{id}/logs (dashboard.webhooks:logs) -> \"admin/webhooks/logs/list.html\" with the logs list context and\n  \"webhook\"\
+    ; GET /{id}/logs/{log_id} (dashboard.webhooks:log) -> \"admin/webhooks/logs/get.html\" with \"webhook_log\"\nThe dashboard\
+    \ pattern (every router but auth):\n- router = APIRouter(dependencies=[Depends(is_authenticated_admin_session)]); each\
+    \ route's path, methods, name and\n  parameters exactly as the interface's decorators and signatures show; base context\
+    \ from\n  fief.apps.dashboard.dependencies.get_base_context\n- get_columns() -> the list of DatatableColumn given above;\
+    \ get_list_context(columns=Depends(get_columns),\n  datatable_query_parameters=Depends(DatatableQueryParametersGetter(<default\
+    \ columns>)), paginated=Depends(<the\n  paginated dependency>)) -> {\"<objects key>\": objects, \"count\": count, \"datatable_query_parameters\"\
+    : ...,\n  \"columns\": columns}; get_list_template(hx_combobox: bool = Header(False)) -> the list_combobox.html template\
+    \ for an\n  HX-Combobox request, else list.html (only for routers that list one)\n- pages render templates.TemplateResponse(request,\
+    \ template, {**context, **list_context, ...extra keys})\n- create: FormHelper(CreateForm, \"admin/<x>/create.html\", request=request,\
+    \ context={**context, **list_context}); on\n  is_submitted_and_valid(): Model() then form.populate_obj(obj), repository.create,\
+    \ audit_logger.log_object_write(\n  AuditLogMessage.OBJECT_CREATED, obj), trigger_webhooks(<X>Created, obj, <schema>),\
+    \ and HXRedirectResponse(\n  request.url_for(<target>, id=obj.id), status_code=201, headers={\"X-Fief-Object-Id\": str(obj.id)});\
+    \ otherwise\n  form_helper.get_response()\n- edit: FormHelper(UpdateForm, \"admin/<x>/edit.html\", object=obj, request=request,\
+    \ context {..., \"<x>\": obj}); valid ->\n  populate_obj, repository.update, log OBJECT_UPDATED, trigger <X>Updated, HXRedirectResponse(url_for(<get\
+    \ page>,\n  id=obj.id)) (status 200)\n- delete (GET and DELETE on /{id}/delete): DELETE -> repository.delete, log OBJECT_DELETED,\
+    \ trigger <X>Deleted,\n  HXRedirectResponse(url_for(\"dashboard.<x>:list\"), status_code=204); GET -> the \"admin/<x>/delete.html\"\
+    \ template with\n  the object under its key\n- validation errors found by the handler: append the message to the field's\
+    \ errors and return\n  form_helper.get_error_response(message, error_code)\n"
+apps_dashboard_routers_tenants:
+  defines: Dashboard pages for tenants, including their email sender and domain authentication
+  contract: "- columns: Name (name, name_column, ordering name), Base URL (base_url, base_url_column), Registration allowed\n\
+    \  (registration_allowed, registration_allowed_column, ordering registration_allowed); defaults [\"name\", \"base_url\"\
+    ,\n  \"registration_allowed\"]; list context key \"tenants\"; list templates admin/tenants/list.html / list_combobox.html\n\
+    - GET / (list); GET /{id} (dashboard.tenants:get) -> \"admin/tenants/get/general.html\" with \"tenant\", \"tab\": \"general\"\
+    \n- the email tab context: {**context, **list_context, \"tenant\", \"tab\": \"email\", \"email_provider\" (from\n  get_email_provider),\
+    \ \"default_from_name\": settings.default_from_name, \"default_from_email\":\n  settings.default_from_email}\n- GET/POST\
+    \ /{id}/email (dashboard.tenants:email): FormHelper(TenantEmailForm, \"admin/tenants/get/email.html\",\n  object=tenant,\
+    \ that context); valid -> populate_obj(tenant); when email_from_email is set,\n  tenant_email_domain.authenticate_domain(tenant)\
+    \ (DomainAuthenticationNotImplementedError ignored;\n  TenantEmailDomainError e -> get_error_response(e.message, \"tenant_email_domain_error\"\
+    )); update, log OBJECT_UPDATED,\n  TenantUpdated; HXRedirectResponse(url_for(\"dashboard.tenants:email\", id=...))\n-\
+    \ GET /{id}/email/domain (dashboard.tenants:email_domain_authentication): no email domain -> HTTPException(404); else\n\
+    \  FormHelper(TenantEmailForm, \"admin/tenants/get/email_domain_authentication.html\", object=tenant, same context)\n\
+    \  .get_response()\n- POST /{id}/email/verify (dashboard.tenants:email_domain_verify; hx_request header bool): no email\
+    \ domain -> 404;\n  tenant_email_domain.verify_domain(tenant) (TenantEmailDomainError -> HTTPException(400, detail=e.message));\
+    \ redirect\n  to url_for(\"dashboard.tenants:email_domain_authentication\", id=...): HXRedirectResponse for htmx, else\n\
+    \  RedirectResponse(303)\n- GET/POST /create (dashboard.tenants:create): TenantCreateForm, \"admin/tenants/create.html\"\
+    ; valid -> a theme id\n  that does not exist -> \"Unknown theme.\" on the theme field, \"unknown_theme\"; else form.theme.data\
+    \ = the theme; each\n  OAuth provider id must exist (\"Unknown OAuth Provider.\" on oauth_providers, \"unknown_oauth_provider\"\
+    ) and\n  form.oauth_providers.data = the providers; Tenant() populated; slug = get_available_slug(name); create, log,\n\
+    \  TenantCreated; then its first-party Client(name=f\"{tenant.name}'s client\", first_party=True, tenant,\n  redirect_uris=[\"\
+    http://localhost:8000/docs/oauth2-redirect\"]) created, logged, ClientCreated;\n  HXRedirectResponse(get, 201, X-Fief-Object-Id)\n\
+    - GET/POST /{id}/edit (dashboard.tenants:update): TenantUpdateForm, \"admin/tenants/edit.html\", object, \"tenant\"; get\n\
+    \  the form, set form.oauth_providers.choices = [(p.id, p.display_name) for the tenant's providers]; valid -> the theme\n\
+    \  check as in create; tenant.oauth_providers rebuilt from the form ids (same error); del form.oauth_providers;\n  populate_obj;\
+    \ update; log; TenantUpdated; HXRedirectResponse(get)\n- GET/DELETE /{id}/delete (dashboard.tenants:delete): DELETE ->\
+    \ the delete pattern with TenantDeleted; GET ->\n  \"admin/tenants/delete.html\" with \"tenant\", \"users_count\" (count_by_tenant)\
+    \ and \"clients_count\" (count_by_tenant)\nThe dashboard pattern (every router but auth):\n- router = APIRouter(dependencies=[Depends(is_authenticated_admin_session)]);\
+    \ each route's path, methods, name and\n  parameters exactly as the interface's decorators and signatures show; base context\
+    \ from\n  fief.apps.dashboard.dependencies.get_base_context\n- get_columns() -> the list of DatatableColumn given above;\
+    \ get_list_context(columns=Depends(get_columns),\n  datatable_query_parameters=Depends(DatatableQueryParametersGetter(<default\
+    \ columns>)), paginated=Depends(<the\n  paginated dependency>)) -> {\"<objects key>\": objects, \"count\": count, \"datatable_query_parameters\"\
+    : ...,\n  \"columns\": columns}; get_list_template(hx_combobox: bool = Header(False)) -> the list_combobox.html template\
+    \ for an\n  HX-Combobox request, else list.html (only for routers that list one)\n- pages render templates.TemplateResponse(request,\
+    \ template, {**context, **list_context, ...extra keys})\n- create: FormHelper(CreateForm, \"admin/<x>/create.html\", request=request,\
+    \ context={**context, **list_context}); on\n  is_submitted_and_valid(): Model() then form.populate_obj(obj), repository.create,\
+    \ audit_logger.log_object_write(\n  AuditLogMessage.OBJECT_CREATED, obj), trigger_webhooks(<X>Created, obj, <schema>),\
+    \ and HXRedirectResponse(\n  request.url_for(<target>, id=obj.id), status_code=201, headers={\"X-Fief-Object-Id\": str(obj.id)});\
+    \ otherwise\n  form_helper.get_response()\n- edit: FormHelper(UpdateForm, \"admin/<x>/edit.html\", object=obj, request=request,\
+    \ context {..., \"<x>\": obj}); valid ->\n  populate_obj, repository.update, log OBJECT_UPDATED, trigger <X>Updated, HXRedirectResponse(url_for(<get\
+    \ page>,\n  id=obj.id)) (status 200)\n- delete (GET and DELETE on /{id}/delete): DELETE -> repository.delete, log OBJECT_DELETED,\
+    \ trigger <X>Deleted,\n  HXRedirectResponse(url_for(\"dashboard.<x>:list\"), status_code=204); GET -> the \"admin/<x>/delete.html\"\
+    \ template with\n  the object under its key\n- validation errors found by the handler: append the message to the field's\
+    \ errors and return\n  form_helper.get_error_response(message, error_code)\n"
+apps_dashboard_routers_user_fields:
+  defines: Dashboard pages for custom user fields
+  contract: "- columns: Name (name, name_column, ordering name), Slug (slug, slug_column, ordering slug), Type (type, type_column,\n\
+    \  ordering type); defaults [\"name\", \"slug\", \"type\"]; list context key \"user_fields\"\n- GET / -> \"admin/user_fields/list.html\"\
+    ; GET /{id} (dashboard.user_fields:get) -> \"admin/user_fields/get.html\" with\n  \"user_field\"\n- GET/POST /create (dashboard.user_fields:create;\
+    \ hx_trigger header): form_class = await\n  UserFieldCreateForm.get_form_class(request); FormHelper(form_class, \"admin/user_fields/create.html\"\
+    ); get the form;\n  when it has a configuration sub-form, call its set_dynamic_parameters(); without HX-Trigger and on\
+    \ a valid submit:\n  an existing slug -> \"A user field with this slug already exists.\" on slug, \"user_field_slug_already_exists\"\
+    ;\n  configuration = schemas.user_field.UserFieldConfiguration(**form.data's \"configuration\" (popped)); UserField()\n\
+    \  populated, configuration = configuration.model_dump(); create, log, UserFieldCreated;\n  HXRedirectResponse(get, 201,\
+    \ X-Fief-Object-Id)\n- GET/POST /{id}/edit (dashboard.user_fields:update; hx_trigger): form_class = await\n  UserFieldUpdateForm.get_form_class(user_field);\
+    \ \"admin/user_fields/edit.html\", object, \"user_field\"; get the form and\n  call form.configuration.set_dynamic_parameters();\
+    \ without HX-Trigger and valid: a slug used by another field -> the\n  same slug error; configuration as in create; populate_obj;\
+    \ configuration = model_dump(); update; log;\n  UserFieldUpdated; HXRedirectResponse(get)\n- GET/DELETE /{id}/delete:\
+    \ the delete pattern, UserFieldDeleted, admin/user_fields/delete.html\nThe dashboard pattern (every router but auth):\n\
+    - router = APIRouter(dependencies=[Depends(is_authenticated_admin_session)]); each route's path, methods, name and\n \
+    \ parameters exactly as the interface's decorators and signatures show; base context from\n  fief.apps.dashboard.dependencies.get_base_context\n\
+    - get_columns() -> the list of DatatableColumn given above; get_list_context(columns=Depends(get_columns),\n  datatable_query_parameters=Depends(DatatableQueryParametersGetter(<default\
+    \ columns>)), paginated=Depends(<the\n  paginated dependency>)) -> {\"<objects key>\": objects, \"count\": count, \"datatable_query_parameters\"\
+    : ...,\n  \"columns\": columns}; get_list_template(hx_combobox: bool = Header(False)) -> the list_combobox.html template\
+    \ for an\n  HX-Combobox request, else list.html (only for routers that list one)\n- pages render templates.TemplateResponse(request,\
+    \ template, {**context, **list_context, ...extra keys})\n- create: FormHelper(CreateForm, \"admin/<x>/create.html\", request=request,\
+    \ context={**context, **list_context}); on\n  is_submitted_and_valid(): Model() then form.populate_obj(obj), repository.create,\
+    \ audit_logger.log_object_write(\n  AuditLogMessage.OBJECT_CREATED, obj), trigger_webhooks(<X>Created, obj, <schema>),\
+    \ and HXRedirectResponse(\n  request.url_for(<target>, id=obj.id), status_code=201, headers={\"X-Fief-Object-Id\": str(obj.id)});\
+    \ otherwise\n  form_helper.get_response()\n- edit: FormHelper(UpdateForm, \"admin/<x>/edit.html\", object=obj, request=request,\
+    \ context {..., \"<x>\": obj}); valid ->\n  populate_obj, repository.update, log OBJECT_UPDATED, trigger <X>Updated, HXRedirectResponse(url_for(<get\
+    \ page>,\n  id=obj.id)) (status 200)\n- delete (GET and DELETE on /{id}/delete): DELETE -> repository.delete, log OBJECT_DELETED,\
+    \ trigger <X>Deleted,\n  HXRedirectResponse(url_for(\"dashboard.<x>:list\"), status_code=204); GET -> the \"admin/<x>/delete.html\"\
+    \ template with\n  the object under its key\n- validation errors found by the handler: append the message to the field's\
+    \ errors and return\n  form_helper.get_error_response(message, error_code)\n"
+apps_dashboard_routers_users:
+  defines: Dashboard pages for users - account, access tokens, permissions, roles, OAuth accounts
+  contract: "- get_columns(user_fields=Depends(get_user_fields)): Email address (email, email_column, ordering email), Email\n\
+    \  verified (email_verified, email_verified_column, ordering email_verified), Created at (created_at,\n  created_at_column,\
+    \ ordering created_at), Updated at (updated_at, updated_at_column, ordering updated_at), ID (id,\n  id_column, ordering\
+    \ id), Tenant (tenant, tenant_column, ordering tenant.name), then one per user field:\n  DatatableColumn(field.name, field.slug,\
+    \ \"user_field_value_column\", renderer_macro_kwargs={\"user_field\": field})\n- list context: DatatableQueryParametersGetter([\"\
+    email\", \"email_verified\", \"created_at\", \"id\", \"tenant\"], [\"tenant\",\n  \"query\"]); keys \"users\", \"count\"\
+    , \"datatable_query_parameters\", \"columns\", \"tenants\" (get_tenants)\n- GET / -> \"admin/users/list.html\"; GET /{id}\
+    \ (dashboard.users:get) -> \"admin/users/get/account.html\" with \"user\",\n  \"tab\": \"account\"\n- GET/POST /create\
+    \ (dashboard.users:create): form_class = await UserCreateForm.get_form_class(user_fields);\n  \"admin/users/create.html\"\
+    ; valid -> the tenant (form.data[\"tenant\"]) missing -> \"Unknown tenant.\" on tenant,\n  \"unknown_tenant\"; user_create\
+    \ = user_create_admin_model(**form.data, tenant_id=tenant.id); user_manager.create(\n  user_create, tenant.id, request=request),\
+    \ log OBJECT_CREATED; UserAlreadyExistsError -> \"A user with this email\n  address already exists on this tenant.\" on\
+    \ email, \"user_already_exists\"; InvalidPasswordError -> each message on the\n  password field and get_error_response(\"\
+    , \".join(map(str, messages)), \"invalid_password\"); HXRedirectResponse(get,\n  201, X-Fief-Object-Id)\n- GET/POST /{id}/edit\
+    \ (dashboard.users:update): form_class = await UserUpdateForm.get_form_class(user_fields);\n  \"admin/users/edit.html\"\
+    , object user, \"user\"; valid -> data = form.data without \"password\" when it is None;\n  user_manager.update(user_update_model(**data),\
+    \ user, request=request), log OBJECT_UPDATED; the same two errors;\n  HXRedirectResponse(get)\n- GET/POST /{id}/access-token\
+    \ (dashboard.users:access_token): UserAccessTokenForm, \"admin/users/access_token.html\",\n  context \"user\"; get the\
+    \ form, set form.client.query_endpoint_path = f\"/admin/clients?tenant={user.tenant_id}\"; valid\n  -> the client (data[\"\
+    client\"]) must exist and belong to the user's tenant, else \"Unknown client.\" on client,\n  \"unknown_client\"; form.client.data\
+    \ = client; generate_access_token(tenant.get_sign_jwk(), tenant.get_host(),\n  client, now(UTC), ACR.LEVEL_ZERO, user,\
+    \ data[\"scopes\"], permissions, client.access_id_token_lifetime_seconds);\n  audit_logger(USER_TOKEN_GENERATED_BY_ADMIN,\
+    \ subject_user_id=user.id, scope=data[\"scopes\"]); render\n  \"admin/users/access_token_result.html\" with \"user\",\
+    \ \"access_token\", \"expires_in\"\n- POST /{id}/verify-request (dashboard.users:verify_email_request): request_verify_email(user,\
+    \ user.email) unless\n  already verified; render \"admin/users/get/verify_email_requested.html\" with {**context, \"user\"\
+    }, 202\n- GET/DELETE /{id}/delete: the delete pattern with UserDeleted and schemas.user.UserRead, admin/users/delete.html\n\
+    - GET/POST /{id}/permissions (dashboard.users:permissions): CreateUserPermissionForm, \"admin/users/get/permissions.html\"\
+    ,\n  context \"user\", \"user_permissions\", \"tab\": \"permissions\"; valid -> unknown permission -> \"Unknown permission.\"\
+    ,\n  \"unknown_permission\"; a direct grant exists -> \"This permission is already granted to this user.\",\n  \"already_added_permission\"\
+    ; create UserPermission(user_id, permission); log_object_write(OBJECT_CREATED, it,\n  subject_user_id=user.id, permission_id=str(permission.id));\
+    \ UserPermissionCreated; HXRedirectResponse(\n  url_for(\"dashboard.users:permissions\", id=user.id), 201, X-Fief-Object-Id\
+    \ of the user permission)\n- DELETE /{id}/permissions/{permission_id} (dashboard.users:delete_permission): the direct\
+    \ grant missing -> 404;\n  delete, log OBJECT_DELETED (subject_user_id, permission_id), UserPermissionDeleted; HXRedirectResponse(permissions\n\
+    \  page, 204)\n- GET/POST /{id}/roles (dashboard.users:roles): CreateUserRoleForm, \"admin/users/get/roles.html\", \"\
+    user\",\n  \"user_roles\", \"tab\": \"roles\"; valid -> unknown role -> \"Unknown role.\", \"unknown_role\"; user_roles_service.add_role(\n\
+    \  user, role); UserRoleAlreadyExists -> \"This role is already granted to this user.\", \"already_added_role\";\n  HXRedirectResponse(roles\
+    \ page, 201, X-Fief-Object-Id of the user role)\n- DELETE /{id}/roles/{role_id} (dashboard.users:delete_role): unknown\
+    \ role -> 404; delete_role(user, role),\n  UserRoleDoesNotExist -> 404; HXRedirectResponse(roles page, 204)\n- GET /{id}/oauth-accounts\
+    \ (dashboard.users:oauth_accounts) -> \"admin/users/get/oauth_accounts.html\" with \"user\",\n  \"oauth_accounts\", \"\
+    tab\": \"oauth\"\nThe dashboard pattern (every router but auth):\n- router = APIRouter(dependencies=[Depends(is_authenticated_admin_session)]);\
+    \ each route's path, methods, name and\n  parameters exactly as the interface's decorators and signatures show; base context\
+    \ from\n  fief.apps.dashboard.dependencies.get_base_context\n- get_columns() -> the list of DatatableColumn given above;\
+    \ get_list_context(columns=Depends(get_columns),\n  datatable_query_parameters=Depends(DatatableQueryParametersGetter(<default\
+    \ columns>)), paginated=Depends(<the\n  paginated dependency>)) -> {\"<objects key>\": objects, \"count\": count, \"datatable_query_parameters\"\
+    : ...,\n  \"columns\": columns}; get_list_template(hx_combobox: bool = Header(False)) -> the list_combobox.html template\
+    \ for an\n  HX-Combobox request, else list.html (only for routers that list one)\n- pages render templates.TemplateResponse(request,\
+    \ template, {**context, **list_context, ...extra keys})\n- create: FormHelper(CreateForm, \"admin/<x>/create.html\", request=request,\
+    \ context={**context, **list_context}); on\n  is_submitted_and_valid(): Model() then form.populate_obj(obj), repository.create,\
+    \ audit_logger.log_object_write(\n  AuditLogMessage.OBJECT_CREATED, obj), trigger_webhooks(<X>Created, obj, <schema>),\
+    \ and HXRedirectResponse(\n  request.url_for(<target>, id=obj.id), status_code=201, headers={\"X-Fief-Object-Id\": str(obj.id)});\
+    \ otherwise\n  form_helper.get_response()\n- edit: FormHelper(UpdateForm, \"admin/<x>/edit.html\", object=obj, request=request,\
+    \ context {..., \"<x>\": obj}); valid ->\n  populate_obj, repository.update, log OBJECT_UPDATED, trigger <X>Updated, HXRedirectResponse(url_for(<get\
+    \ page>,\n  id=obj.id)) (status 200)\n- delete (GET and DELETE on /{id}/delete): DELETE -> repository.delete, log OBJECT_DELETED,\
+    \ trigger <X>Deleted,\n  HXRedirectResponse(url_for(\"dashboard.<x>:list\"), status_code=204); GET -> the \"admin/<x>/delete.html\"\
+    \ template with\n  the object under its key\n- validation errors found by the handler: append the message to the field's\
+    \ errors and return\n  form_helper.get_error_response(message, error_code)\n"

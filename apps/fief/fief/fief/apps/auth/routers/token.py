@@ -1,0 +1,103 @@
+from typing import Any
+
+from fastapi import APIRouter, Depends, Response
+
+from fief.crypto.access_token import generate_access_token
+from fief.crypto.id_token import generate_id_token
+from fief.crypto.token import generate_token
+from fief.dependencies.logger import get_audit_logger
+from fief.dependencies.permission import (
+    UserPermissionsGetter,
+    get_user_permissions_getter,
+)
+from fief.dependencies.repositories import get_repository
+from fief.dependencies.tenant import get_current_tenant
+from fief.dependencies.token import (
+    GrantRequest,
+    get_user_from_grant_request,
+    validate_grant_request,
+)
+from fief.logger import AuditLogger
+from fief.models import AuditLogMessage, RefreshToken, Tenant, User
+from fief.repositories import RefreshTokenRepository
+from fief.schemas.auth import TokenResponse
+
+router = APIRouter()
+
+
+@router.post("/token", name="auth:token")
+async def token(
+    response: Response,
+    grant_request: GrantRequest = Depends(validate_grant_request),
+    user: User = Depends(get_user_from_grant_request),
+    get_user_permissions: UserPermissionsGetter = Depends(get_user_permissions_getter),
+    refresh_token_repository: RefreshTokenRepository = Depends(
+        get_repository(RefreshTokenRepository)
+    ),
+    tenant: Tenant = Depends(get_current_tenant),
+    audit_logger: AuditLogger = Depends(get_audit_logger),
+) -> dict[str, Any]:
+    scope = grant_request["scope"]
+    authenticated_at = grant_request["authenticated_at"]
+    acr = grant_request["acr"]
+    client = grant_request["client"]
+
+    sign_jwk = tenant.get_sign_jwk()
+    host = tenant.get_host()
+    lifetime_seconds = client.access_id_token_lifetime_seconds
+
+    access_token = generate_access_token(
+        sign_jwk,
+        host,
+        client,
+        authenticated_at,
+        acr,
+        user,
+        scope,
+        await get_user_permissions(user),
+        lifetime_seconds,
+    )
+    id_token = generate_id_token(
+        sign_jwk,
+        host,
+        client,
+        authenticated_at,
+        acr,
+        user,
+        lifetime_seconds,
+        nonce=grant_request["nonce"],
+        c_hash=grant_request["c_hash"],
+        access_token=access_token,
+        encryption_key=client.get_encrypt_jwk(),
+    )
+    token_response = TokenResponse(
+        access_token=access_token,
+        id_token=id_token,
+        expires_in=lifetime_seconds,
+    )
+
+    if "offline_access" in scope:
+        refresh_token_value, refresh_token_hash = generate_token()
+        refresh_token = RefreshToken(
+            token=refresh_token_hash,
+            scope=scope,
+            user_id=user.id,
+            client_id=client.id,
+            authenticated_at=authenticated_at,
+            expires_at=client.get_refresh_token_expires_at(),
+        )
+        await refresh_token_repository.create(refresh_token)
+        token_response.refresh_token = refresh_token_value
+
+    audit_logger(
+        AuditLogMessage.USER_TOKEN_GENERATED,
+        subject_user_id=user.id,
+        grant_type=grant_request["grant_type"],
+        authenticated_at=authenticated_at.isoformat(),
+        scope=scope,
+    )
+
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Pragma"] = "no-cache"
+
+    return token_response.model_dump(exclude_none=True)

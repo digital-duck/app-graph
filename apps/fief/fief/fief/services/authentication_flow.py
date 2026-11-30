@@ -2,18 +2,14 @@ import urllib.parse
 from datetime import datetime
 from typing import TypeVar
 
-from fastapi import status
-from fastapi.responses import RedirectResponse
 from furl import furl
 from pydantic import UUID4
-from starlette.responses import Response
+from starlette.responses import RedirectResponse, Response
 
 from fief.crypto.access_token import generate_access_token
 from fief.crypto.id_token import generate_id_token, get_validation_hash
 from fief.crypto.token import generate_token
 from fief.dependencies.permission import UserPermissionsGetter
-
-# Dependency models_init: the package-level exports of fief/models/__init__.py
 from fief.models import (
     AuthorizationCode,
     Client,
@@ -80,6 +76,7 @@ class AuthenticationFlow:
             login_session.code_challenge_method = code_challenge_method
 
         login_session = await self.login_session_repository.create(login_session)
+
         response.set_cookie(
             settings.login_session_cookie_name,
             login_session.token,
@@ -102,9 +99,9 @@ class AuthenticationFlow:
         self, response: ResponseType, user_id: UUID4
     ) -> ResponseType:
         token, token_hash = generate_token()
-        await self.session_token_repository.create(
-            SessionToken(token=token_hash, user_id=user_id)
-        )
+        session_token = SessionToken(token=token_hash, user_id=user_id)
+        await self.session_token_repository.create(session_token)
+
         response.set_cookie(
             settings.session_cookie_name,
             token,
@@ -129,16 +126,16 @@ class AuthenticationFlow:
     async def create_or_update_grant(
         self, user_id: UUID4, client: Client, scope: list[str]
     ) -> Grant:
-        grant = await self.grant_repository.get_by_user_and_client(user_id, client.id)
-
+        grant = await self.grant_repository.get_by_user_and_client(
+            user_id, client.id
+        )
         if grant is not None:
             grant.scope = scope
             await self.grant_repository.update(grant)
-            return grant
-
-        return await self.grant_repository.create(
-            Grant(scope=scope, user_id=user_id, client=client)
-        )
+        else:
+            grant = Grant(scope=scope, user_id=user_id, client=client)
+            grant = await self.grant_repository.create(grant)
+        return grant
 
     async def set_login_hint(
         self, response: ResponseType, login_hint: str
@@ -164,6 +161,7 @@ class AuthenticationFlow:
     ) -> RedirectResponse:
         code, code_hash = generate_token()
         c_hash = get_validation_hash(code)
+
         authorization_code = AuthorizationCode(
             code=code_hash,
             c_hash=c_hash,
@@ -181,17 +179,22 @@ class AuthenticationFlow:
             code_challenge, code_challenge_method = code_challenge_tuple
             authorization_code.code_challenge = code_challenge
             authorization_code.code_challenge_method = code_challenge_method
+
         await self.authorization_code_repository.create(authorization_code)
 
-        params = {"code": code}
+        params: dict[str, str] = {"code": code}
         if login_session.state is not None:
             params["state"] = login_session.state
 
+        response_type = login_session.response_type
+        sign_jwk = tenant.get_sign_jwk()
+        host = tenant.get_host()
+
         access_token: str | None = None
-        if login_session.response_type in ["code token", "code id_token token"]:
+        if response_type in ("code token", "code id_token token"):
             access_token = generate_access_token(
-                tenant.get_sign_jwk(),
-                tenant.get_host(),
+                sign_jwk,
+                host,
                 client,
                 authenticated_at,
                 login_session.acr,
@@ -203,10 +206,10 @@ class AuthenticationFlow:
             params["access_token"] = access_token
             params["token_type"] = "bearer"
 
-        if login_session.response_type in ["code id_token", "code id_token token"]:
+        if response_type in ("code id_token", "code id_token token"):
             params["id_token"] = generate_id_token(
-                tenant.get_sign_jwk(),
-                tenant.get_host(),
+                sign_jwk,
+                host,
                 client,
                 authenticated_at,
                 login_session.acr,
@@ -218,9 +221,13 @@ class AuthenticationFlow:
                 encryption_key=client.get_encrypt_jwk(),
             )
 
-        return self._get_redirect(
-            login_session.redirect_uri, login_session.response_mode, params
-        )
+        parsed = furl(login_session.redirect_uri)
+        if login_session.response_mode == "query":
+            parsed.query.add(params)
+        elif login_session.response_mode == "fragment":
+            parsed.fragment.add(args=params)
+
+        return RedirectResponse(parsed.url, status_code=302)
 
     @classmethod
     def get_authorization_code_error_redirect(
@@ -233,7 +240,7 @@ class AuthenticationFlow:
         error_uri: str | None = None,
         state: str | None = None,
     ) -> RedirectResponse:
-        params = {"error": error}
+        params: dict[str, str] = {"error": error}
         if error_description is not None:
             params["error_description"] = error_description
         if error_uri is not None:
@@ -241,15 +248,10 @@ class AuthenticationFlow:
         if state is not None:
             params["state"] = state
 
-        return cls._get_redirect(redirect_uri, response_mode, params)
-
-    @classmethod
-    def _get_redirect(
-        cls, redirect_uri: str, response_mode: str, params: dict[str, str]
-    ) -> RedirectResponse:
-        url = furl(redirect_uri)
+        parsed = furl(redirect_uri)
         if response_mode == "query":
-            url.query.add(params)
+            parsed.query.add(params)
         elif response_mode == "fragment":
-            url.fragment.args.add(params)
-        return RedirectResponse(url.url, status_code=status.HTTP_302_FOUND)
+            parsed.fragment.add(args=params)
+
+        return RedirectResponse(parsed.url, status_code=302)

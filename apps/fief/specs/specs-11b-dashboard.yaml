@@ -1,0 +1,179 @@
+apps_dashboard_routers_oauth_providers:
+  defines: Dashboard pages for OAuth providers
+  contract: |
+    - columns: Provider (provider, provider_column, ordering provider), Name (name, name_column, ordering name); defaults
+      ["provider", "name"]; list context key "oauth_providers"; list templates admin/oauth_providers/list.html /
+      list_combobox.html
+    - GET / (list); GET /{id} (dashboard.oauth_providers:get) -> "admin/oauth_providers/get.html" with "oauth_provider"
+    - GET/POST /create (dashboard.oauth_providers:create; hx_trigger header): FormHelper(OAuthProviderCreateForm,
+      "admin/oauth_providers/create.html"); only without HX-Trigger (the provider select re-renders the form) and on a
+      valid submit: OAuthProvider() populated, created, logged OBJECT_CREATED, OAuthProviderCreated;
+      HXRedirectResponse(get, 201, X-Fief-Object-Id)
+    - GET/POST /{id}/edit (dashboard.oauth_providers:update): OAuthProviderUpdateForm, "admin/oauth_providers/edit.html",
+      object, context "oauth_provider"; valid -> populate, update, log, OAuthProviderUpdated, HXRedirectResponse(get)
+    - GET/DELETE /{id}/delete: the delete pattern, OAuthProviderDeleted, admin/oauth_providers/delete.html
+apps_dashboard_routers_roles:
+  defines: Dashboard pages for roles
+  contract: |
+    - columns: Name (name, name_column, ordering name), Granted by default (granted_by_default, granted_by_default_column,
+      ordering granted_by_default); defaults ["name", "granted_by_default"]; list context key "roles"; list templates
+      admin/roles/list.html / list_combobox.html
+    - GET / (list); GET /{id} (dashboard.roles:get) -> "admin/roles/get.html" with "role"
+    - GET/POST /create (dashboard.roles:create): RoleCreateForm, "admin/roles/create.html"; valid -> Role() populated,
+      role.permissions = [] then each id of form.data["permissions"] looked up (missing -> append "Unknown permission." to
+      the permissions errors, get_error_response("Unknown permission.", "unknown_permission")); create, log, RoleCreated,
+      HXRedirectResponse(get, 201, X-Fief-Object-Id)
+    - GET/POST /{id}/edit (dashboard.roles:update; send_task injected): RoleUpdateForm, "admin/roles/edit.html", object
+      role, context "role"; get the form, then set form.permissions.choices = [(p.id, p.codename) for the role's current
+      permissions]; on a valid submit: old ids; rebuild role.permissions from the form ids (missing -> "Unknown
+      permission." as above); new ids; del form.permissions; populate_obj(role); update; log; RoleUpdated;
+      send_task(on_role_updated, str(role.id), list(set(str(id) for added)), list(set(str(id) for removed)));
+      HXRedirectResponse(get)
+    - GET/DELETE /{id}/delete: the delete pattern, RoleDeleted, admin/roles/delete.html
+apps_dashboard_routers_themes:
+  defines: Dashboard pages for UI themes, with live preview of the auth pages
+  contract: |
+    - columns: Name (name, name_column, ordering name), Default (default, default_column), Actions (actions,
+      actions_column); defaults ["name", "default", "actions"]; list context key "themes"; list templates
+      admin/themes/list.html / list_combobox.html
+    - GET / (list)
+    - GET/POST /create (dashboard.themes:create): ThemeCreateForm, "admin/themes/create.html"; valid -> theme =
+      Theme.build_default() with default False, populated from the form, created, logged OBJECT_CREATED (no webhook);
+      HXRedirectResponse(url_for("dashboard.themes:update", id=...), 201, X-Fief-Object-Id)
+    - GET/POST /{id}/edit (dashboard.themes:update; preview: str | None query): ThemeUpdateForm, "admin/themes/edit.html",
+      object theme, context "theme"; on a valid submit populate_obj(theme) and, when not previewing, update, log
+      OBJECT_UPDATED and HXRedirectResponse(list). Otherwise (or when previewing the unsaved values): page = preview or
+      "login"; tenant = the default tenant (asserted); user = UserRepository.get_one_by_tenant(tenant.id) or
+      User.create_sample(tenant); context["preview_content"] = await theme_preview.preview(page, theme, tenant=, user=,
+      request=); context["page_preview_form"] = ThemePagePreviewForm(data={"page": page}); get_response()
+    - POST /{id}/default (dashboard.themes:default): the theme becomes the default: a different current default theme is
+      set default False (update, log OBJECT_UPDATED), and the theme is set default True (update, log) unless it already is
+      the default; HXRedirectResponse(list). (Intended behavior; fief's code changes nothing when no theme is the default yet)
+apps_dashboard_routers_webhooks:
+  defines: Dashboard pages for webhooks and their delivery logs
+  contract: |
+    - columns: URL (url, url_column, ordering url), Created at (created_at, created_at_column, ordering created_at),
+      Events (events, events_column), Actions (actions, actions_column); defaults ["url", "created_at", "events",
+      "actions"]; list context key "webhooks"; no webhook triggers anywhere here
+    - GET / -> "admin/webhooks/list.html"; GET /{id} (dashboard.webhooks:get) -> "admin/webhooks/get.html" with "webhook"
+    - GET/POST /create (dashboard.webhooks:create): WebhookCreateForm, "admin/webhooks/create.html"; valid -> Webhook()
+      populated, created, logged; render "admin/webhooks/secret.html" with "webhook" and "secret": webhook.secret, 201,
+      X-Fief-Object-Id
+    - GET/POST /{id}/edit (dashboard.webhooks:update): WebhookUpdateForm, "admin/webhooks/edit.html", object, "webhook";
+      valid -> populate, update, log, HXRedirectResponse(get)
+    - POST /{id}/secret (dashboard.webhooks:secret): secret = webhook.regenerate_secret(); update; log; render
+      "admin/webhooks/secret.html" with "webhook" and "secret", header X-Fief-Object-Id (status 200)
+    - GET/DELETE /{id}/delete (dashboard.webhooks:delete): the delete pattern without a webhook trigger,
+      admin/webhooks/delete.html
+    - logs: get_logs_columns: Delivered at (delivered_at, created_at_column, ordering created_at), Event (event,
+      event_column, ordering event), Success (success, success_column, ordering success), Attempt (attempt,
+      attempt_column, ordering attempt), Error (error, error_column, ordering error_type), Actions (actions,
+      actions_column); get_logs_list_context with defaults ["delivered_at", "event", "success", "attempt", "error",
+      "actions"] and key "webhook_logs" from get_paginated_webhook_logs
+    - GET /{id}/logs (dashboard.webhooks:logs) -> "admin/webhooks/logs/list.html" with the logs list context and
+      "webhook"; GET /{id}/logs/{log_id} (dashboard.webhooks:log) -> "admin/webhooks/logs/get.html" with "webhook_log"
+apps_dashboard_routers_tenants:
+  defines: Dashboard pages for tenants, including their email sender and domain authentication
+  contract: |
+    - columns: Name (name, name_column, ordering name), Base URL (base_url, base_url_column), Registration allowed
+      (registration_allowed, registration_allowed_column, ordering registration_allowed); defaults ["name", "base_url",
+      "registration_allowed"]; list context key "tenants"; list templates admin/tenants/list.html / list_combobox.html
+    - GET / (list); GET /{id} (dashboard.tenants:get) -> "admin/tenants/get/general.html" with "tenant", "tab": "general"
+    - the email tab context: {**context, **list_context, "tenant", "tab": "email", "email_provider" (from
+      get_email_provider), "default_from_name": settings.default_from_name, "default_from_email":
+      settings.default_from_email}
+    - GET/POST /{id}/email (dashboard.tenants:email): FormHelper(TenantEmailForm, "admin/tenants/get/email.html",
+      object=tenant, that context); valid -> populate_obj(tenant); when email_from_email is set,
+      tenant_email_domain.authenticate_domain(tenant) (DomainAuthenticationNotImplementedError ignored;
+      TenantEmailDomainError e -> get_error_response(e.message, "tenant_email_domain_error")); update, log OBJECT_UPDATED,
+      TenantUpdated; HXRedirectResponse(url_for("dashboard.tenants:email", id=...))
+    - GET /{id}/email/domain (dashboard.tenants:email_domain_authentication): no email domain -> HTTPException(404); else
+      FormHelper(TenantEmailForm, "admin/tenants/get/email_domain_authentication.html", object=tenant, same context)
+      .get_response()
+    - POST /{id}/email/verify (dashboard.tenants:email_domain_verify; hx_request header bool): no email domain -> 404;
+      tenant_email_domain.verify_domain(tenant) (TenantEmailDomainError -> HTTPException(400, detail=e.message)); redirect
+      to url_for("dashboard.tenants:email_domain_authentication", id=...): HXRedirectResponse for htmx, else
+      RedirectResponse(303)
+    - GET/POST /create (dashboard.tenants:create): TenantCreateForm, "admin/tenants/create.html"; valid -> a theme id
+      that does not exist -> "Unknown theme." on the theme field, "unknown_theme"; else form.theme.data = the theme; each
+      OAuth provider id must exist ("Unknown OAuth Provider." on oauth_providers, "unknown_oauth_provider") and
+      form.oauth_providers.data = the providers; Tenant() populated; slug = get_available_slug(name); create, log,
+      TenantCreated; then its first-party Client(name=f"{tenant.name}'s client", first_party=True, tenant,
+      redirect_uris=["http://localhost:8000/docs/oauth2-redirect"]) created, logged, ClientCreated;
+      HXRedirectResponse(get, 201, X-Fief-Object-Id)
+    - GET/POST /{id}/edit (dashboard.tenants:update): TenantUpdateForm, "admin/tenants/edit.html", object, "tenant"; get
+      the form, set form.oauth_providers.choices = [(p.id, p.display_name) for the tenant's providers]; valid -> the theme
+      check as in create; tenant.oauth_providers rebuilt from the form ids (same error); del form.oauth_providers;
+      populate_obj; update; log; TenantUpdated; HXRedirectResponse(get)
+    - GET/DELETE /{id}/delete (dashboard.tenants:delete): DELETE -> the delete pattern with TenantDeleted; GET ->
+      "admin/tenants/delete.html" with "tenant", "users_count" (count_by_tenant) and "clients_count" (count_by_tenant)
+apps_dashboard_routers_user_fields:
+  defines: Dashboard pages for custom user fields
+  contract: |
+    - columns: Name (name, name_column, ordering name), Slug (slug, slug_column, ordering slug), Type (type, type_column,
+      ordering type); defaults ["name", "slug", "type"]; list context key "user_fields"
+    - GET / -> "admin/user_fields/list.html"; GET /{id} (dashboard.user_fields:get) -> "admin/user_fields/get.html" with
+      "user_field"
+    - GET/POST /create (dashboard.user_fields:create; hx_trigger header): form_class = await
+      UserFieldCreateForm.get_form_class(request); FormHelper(form_class, "admin/user_fields/create.html"); get the form;
+      when it has a configuration sub-form, call its set_dynamic_parameters(); without HX-Trigger and on a valid submit:
+      an existing slug -> "A user field with this slug already exists." on slug, "user_field_slug_already_exists";
+      configuration = schemas.user_field.UserFieldConfiguration(**form.data's "configuration" (popped)); UserField()
+      populated, configuration = configuration.model_dump(); create, log, UserFieldCreated;
+      HXRedirectResponse(get, 201, X-Fief-Object-Id)
+    - GET/POST /{id}/edit (dashboard.user_fields:update; hx_trigger): form_class = await
+      UserFieldUpdateForm.get_form_class(user_field); "admin/user_fields/edit.html", object, "user_field"; get the form and
+      call form.configuration.set_dynamic_parameters(); without HX-Trigger and valid: a slug used by another field -> the
+      same slug error; configuration as in create; populate_obj; configuration = model_dump(); update; log;
+      UserFieldUpdated; HXRedirectResponse(get)
+    - GET/DELETE /{id}/delete: the delete pattern, UserFieldDeleted, admin/user_fields/delete.html
+apps_dashboard_routers_users:
+  defines: Dashboard pages for users - account, access tokens, permissions, roles, OAuth accounts
+  contract: |
+    - get_columns(user_fields=Depends(get_user_fields)): Email address (email, email_column, ordering email), Email
+      verified (email_verified, email_verified_column, ordering email_verified), Created at (created_at,
+      created_at_column, ordering created_at), Updated at (updated_at, updated_at_column, ordering updated_at), ID (id,
+      id_column, ordering id), Tenant (tenant, tenant_column, ordering tenant.name), then one per user field:
+      DatatableColumn(field.name, field.slug, "user_field_value_column", renderer_macro_kwargs={"user_field": field})
+    - list context: DatatableQueryParametersGetter(["email", "email_verified", "created_at", "id", "tenant"], ["tenant",
+      "query"]); keys "users", "count", "datatable_query_parameters", "columns", "tenants" (get_tenants)
+    - GET / -> "admin/users/list.html"; GET /{id} (dashboard.users:get) -> "admin/users/get/account.html" with "user",
+      "tab": "account"
+    - GET/POST /create (dashboard.users:create): form_class = await UserCreateForm.get_form_class(user_fields);
+      "admin/users/create.html"; valid -> the tenant (form.data["tenant"]) missing -> "Unknown tenant." on tenant,
+      "unknown_tenant"; user_create = user_create_admin_model(**form.data, tenant_id=tenant.id); user_manager.create(
+      user_create, tenant.id, request=request), log OBJECT_CREATED; UserAlreadyExistsError -> "A user with this email
+      address already exists on this tenant." on email, "user_already_exists"; InvalidPasswordError -> each message on the
+      password field and get_error_response(", ".join(map(str, messages)), "invalid_password"); HXRedirectResponse(get,
+      201, X-Fief-Object-Id)
+    - GET/POST /{id}/edit (dashboard.users:update): form_class = await UserUpdateForm.get_form_class(user_fields);
+      "admin/users/edit.html", object user, "user"; valid -> data = form.data without "password" when it is None;
+      user_manager.update(user_update_model(**data), user, request=request), log OBJECT_UPDATED; the same two errors;
+      HXRedirectResponse(get)
+    - GET/POST /{id}/access-token (dashboard.users:access_token): UserAccessTokenForm, "admin/users/access_token.html",
+      context "user"; get the form, set form.client.query_endpoint_path = f"/admin/clients?tenant={user.tenant_id}"; valid
+      -> the client (data["client"]) must exist and belong to the user's tenant, else "Unknown client." on client,
+      "unknown_client"; form.client.data = client; generate_access_token(tenant.get_sign_jwk(), tenant.get_host(),
+      client, now(UTC), ACR.LEVEL_ZERO, user, data["scopes"], permissions, client.access_id_token_lifetime_seconds);
+      audit_logger(USER_TOKEN_GENERATED_BY_ADMIN, subject_user_id=user.id, scope=data["scopes"]); render
+      "admin/users/access_token_result.html" with "user", "access_token", "expires_in"
+    - POST /{id}/verify-request (dashboard.users:verify_email_request): request_verify_email(user, user.email) unless
+      already verified; render "admin/users/get/verify_email_requested.html" with {**context, "user"}, 202
+    - GET/DELETE /{id}/delete: the delete pattern with UserDeleted and schemas.user.UserRead, admin/users/delete.html
+    - GET/POST /{id}/permissions (dashboard.users:permissions): CreateUserPermissionForm, "admin/users/get/permissions.html",
+      context "user", "user_permissions", "tab": "permissions"; valid -> unknown permission -> "Unknown permission.",
+      "unknown_permission"; a direct grant exists -> "This permission is already granted to this user.",
+      "already_added_permission"; create UserPermission(user_id, permission); log_object_write(OBJECT_CREATED, it,
+      subject_user_id=user.id, permission_id=str(permission.id)); UserPermissionCreated; HXRedirectResponse(
+      url_for("dashboard.users:permissions", id=user.id), 201, X-Fief-Object-Id of the user permission)
+    - DELETE /{id}/permissions/{permission_id} (dashboard.users:delete_permission): the direct grant missing -> 404;
+      delete, log OBJECT_DELETED (subject_user_id, permission_id), UserPermissionDeleted; HXRedirectResponse(permissions
+      page, 204)
+    - GET/POST /{id}/roles (dashboard.users:roles): CreateUserRoleForm, "admin/users/get/roles.html", "user",
+      "user_roles", "tab": "roles"; valid -> unknown role -> "Unknown role.", "unknown_role"; user_roles_service.add_role(
+      user, role); UserRoleAlreadyExists -> "This role is already granted to this user.", "already_added_role";
+      HXRedirectResponse(roles page, 201, X-Fief-Object-Id of the user role)
+    - DELETE /{id}/roles/{role_id} (dashboard.users:delete_role): unknown role -> 404; delete_role(user, role),
+      UserRoleDoesNotExist -> 404; HXRedirectResponse(roles page, 204)
+    - GET /{id}/oauth-accounts (dashboard.users:oauth_accounts) -> "admin/users/get/oauth_accounts.html" with "user",
+      "oauth_accounts", "tab": "oauth"

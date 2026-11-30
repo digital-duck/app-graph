@@ -1,0 +1,178 @@
+apps_api_app:
+  defines: The admin REST API application, mounted at /admin/api
+  contract: "- app = FastAPI(title=\"Fief Administration API\", version=fief.__version__, contact {\"name\": \"Fief\", \"\
+    url\":\n  \"https://docs.fief.dev\", \"email\": \"contact@fief.dev\"}, license_info {\"name\": \"Elastic License 2.0 (ELv2)\"\
+    , \"url\":\n  \"https://github.com/fief-dev/fief/blob/main/LICENSE.md\"}, servers=[{\"url\": \"{scheme}://{host}/admin/api\"\
+    , \"variables\":\n  {\"scheme\": {\"enum\": [\"http\", \"https\"], \"default\": \"http\" if is_localhost(settings.fief_domain)\
+    \ else \"https\"}, \"host\":\n  {\"default\": settings.fief_domain, \"description\": \"Your Fief server hostname\"}}}])\n\
+    - middlewares: CORSMiddleware(allow_origin_regex=settings.allow_origin_regex, allow_credentials=True, allow_methods\n\
+    \  [\"*\"], allow_headers [\"*\"]), then SecurityHeadersMiddleware\n- routers (prefix, tag): clients /clients \"Clients\"\
+    ; email_templates /email-templates \"Email templates\"; oauth_providers\n  /oauth-providers \"OAuth Providers\"; permissions\
+    \ /permissions \"Permissions\"; roles /roles \"Roles\"; tenants /tenants\n  \"Tenants\"; users /users \"Users\"; user_fields\
+    \ /user-fields \"User fields\"; webhooks /webhooks \"Webhooks\", in that order\n- __all__ = [\"app\"]\n"
+apps_api_routers_permissions:
+  defines: Admin API for permissions
+  contract: "- the CRUD pattern below (list, get, create, update, delete on\n  /permissions with schemas.permission.Permission;\
+    \ router dependency is_authenticated_admin_api; webhooks\n  PermissionCreated/Updated/Deleted)\n- create: an existing\
+    \ codename (get_by_codename) -> HTTPException(400, detail=APIErrorCode.\n  PERMISSION_CREATE_CODENAME_ALREADY_EXISTS)\n\
+    - update: a new codename different from the current one that already exists -> 400\n  PERMISSION_UPDATE_CODENAME_ALREADY_EXISTS\n\
+    The CRUD pattern:\n- router = APIRouter(dependencies=[Depends(is_authenticated_admin_api)]); every route's path, name,\
+    \ response_model,\n  status_code and parameters exactly as the interface's decorators and signatures show\n- list: (objects,\
+    \ count) from the paginated dependency -> PaginatedResults(count, results=[Schema.model_validate(o)])\n- get: the object\
+    \ from the *_by_id_or_404 dependency (returned as is, or Schema.model_validate'd as the interface's\n  return type says)\n\
+    - create: Model(**create.model_dump()), repository.create, audit_logger.log_object_write(AuditLogMessage.OBJECT_CREATED,\n\
+    \  obj), trigger_webhooks(<Object>Created, obj, Schema), return Schema.model_validate(obj)\n- update: setattr each field\
+    \ of update.model_dump(exclude_unset=True), repository.update, log OBJECT_UPDATED, trigger\n  <Object>Updated, return\
+    \ Schema.model_validate(obj)\n- delete (204, response_class=Response): repository.delete, log OBJECT_DELETED, trigger\
+    \ <Object>Deleted\n"
+apps_api_routers_roles:
+  defines: Admin API for roles
+  contract: "- the CRUD pattern below (list/get/create/update/delete, schemas.role.Role, RoleCreated/Updated/Deleted; router\
+    \ dependency\n  is_authenticated_admin_api; logs with audit_logger.log_object_write)\n- create: Role(**role_create.model_dump(exclude={\"\
+    permissions\"})) with role.permissions the Permission for each id\n  (permission_repository.get_by_id); a missing one\
+    \ -> HTTPException(400, ROLE_CREATE_NOT_EXISTING_PERMISSION)\n- update: setattr the fields of model_dump(exclude_unset=True,\
+    \ exclude={\"permissions\"}); old = the role's permission ids;\n  when role_update.permissions is not None, role.permissions\
+    \ is rebuilt from the ids (missing -> 400\n  ROLE_UPDATE_NOT_EXISTING_PERMISSION); update, log, trigger RoleUpdated; then\
+    \ send_task(tasks.on_role_updated,\n  str(role.id), list(set(str(id) for id in new - old)), list(set(str(id) for id in\
+    \ old - new))); return the schema\nThe CRUD pattern:\n- router = APIRouter(dependencies=[Depends(is_authenticated_admin_api)]);\
+    \ every route's path, name, response_model,\n  status_code and parameters exactly as the interface's decorators and signatures\
+    \ show\n- list: (objects, count) from the paginated dependency -> PaginatedResults(count, results=[Schema.model_validate(o)])\n\
+    - get: the object from the *_by_id_or_404 dependency (returned as is, or Schema.model_validate'd as the interface's\n\
+    \  return type says)\n- create: Model(**create.model_dump()), repository.create, audit_logger.log_object_write(AuditLogMessage.OBJECT_CREATED,\n\
+    \  obj), trigger_webhooks(<Object>Created, obj, Schema), return Schema.model_validate(obj)\n- update: setattr each field\
+    \ of update.model_dump(exclude_unset=True), repository.update, log OBJECT_UPDATED, trigger\n  <Object>Updated, return\
+    \ Schema.model_validate(obj)\n- delete (204, response_class=Response): repository.delete, log OBJECT_DELETED, trigger\
+    \ <Object>Deleted\n"
+apps_api_routers_tenants:
+  defines: Admin API for tenants
+  contract: "- the CRUD pattern below (schemas.tenant.Tenant, TenantCreated/Updated/Deleted; router dependency\n  is_authenticated_admin_api)\n\
+    - create: a theme_id that does not exist -> 400 TENANT_CREATE_NOT_EXISTING_THEME; each oauth_providers id must exist\n\
+    \  (else 400 TENANT_CREATE_NOT_EXISTING_OAUTH_PROVIDER) and is collected; slug = repository.get_available_slug(name);\n\
+    \  Tenant(**model_dump(exclude={\"oauth_providers\"}), slug=slug, oauth_providers=those); create, log, trigger\n  TenantCreated;\
+    \ then also create its first-party Client(name=f\"{tenant.name}'s client\", first_party=True,\n  tenant=tenant, redirect_uris=[\"\
+    http://localhost:8000/docs/oauth2-redirect\"]), log it OBJECT_CREATED and trigger\n  ClientCreated with schemas.client.Client;\
+    \ return the tenant schema\n- update: same theme check (TENANT_UPDATE_NOT_EXISTING_THEME); when oauth_providers is given,\
+    \ tenant.oauth_providers is\n  reset to [] and refilled from the ids (missing -> 400 TENANT_UPDATE_NOT_EXISTING_OAUTH_PROVIDER);\
+    \ then setattr the\n  fields of model_dump(exclude={\"oauth_providers\"}, exclude_unset=True); update, log, trigger, return\n\
+    The CRUD pattern:\n- router = APIRouter(dependencies=[Depends(is_authenticated_admin_api)]); every route's path, name,\
+    \ response_model,\n  status_code and parameters exactly as the interface's decorators and signatures show\n- list: (objects,\
+    \ count) from the paginated dependency -> PaginatedResults(count, results=[Schema.model_validate(o)])\n- get: the object\
+    \ from the *_by_id_or_404 dependency (returned as is, or Schema.model_validate'd as the interface's\n  return type says)\n\
+    - create: Model(**create.model_dump()), repository.create, audit_logger.log_object_write(AuditLogMessage.OBJECT_CREATED,\n\
+    \  obj), trigger_webhooks(<Object>Created, obj, Schema), return Schema.model_validate(obj)\n- update: setattr each field\
+    \ of update.model_dump(exclude_unset=True), repository.update, log OBJECT_UPDATED, trigger\n  <Object>Updated, return\
+    \ Schema.model_validate(obj)\n- delete (204, response_class=Response): repository.delete, log OBJECT_DELETED, trigger\
+    \ <Object>Deleted\n"
+apps_api_routers_clients:
+  defines: Admin API for OAuth2 clients
+  contract: "- the CRUD pattern below (schemas.client.Client, ClientCreated/Updated/Deleted; router dependency is_authenticated_admin_api)\n\
+    - create: an unknown tenant_id -> 400 CLIENT_CREATE_UNKNOWN_TENANT; Client(**model_dump(exclude={\"redirect_uris\"}),\n\
+    \  redirect_uris=[str(u) for u in redirect_uris])\n- update: redirect_uris values are converted with str() before setattr\n\
+    - create_encryption_key (POST /{id}/encryption-key, 201): key = generate_jwk(secrets.token_urlsafe(), \"enc\");\n  client.encrypt_jwk\
+    \ = key.export_public(); update; log OBJECT_UPDATED; trigger ClientUpdated; return\n  key.export(as_dict=True) (the private\
+    \ key, shown once)\nThe CRUD pattern:\n- router = APIRouter(dependencies=[Depends(is_authenticated_admin_api)]); every\
+    \ route's path, name, response_model,\n  status_code and parameters exactly as the interface's decorators and signatures\
+    \ show\n- list: (objects, count) from the paginated dependency -> PaginatedResults(count, results=[Schema.model_validate(o)])\n\
+    - get: the object from the *_by_id_or_404 dependency (returned as is, or Schema.model_validate'd as the interface's\n\
+    \  return type says)\n- create: Model(**create.model_dump()), repository.create, audit_logger.log_object_write(AuditLogMessage.OBJECT_CREATED,\n\
+    \  obj), trigger_webhooks(<Object>Created, obj, Schema), return Schema.model_validate(obj)\n- update: setattr each field\
+    \ of update.model_dump(exclude_unset=True), repository.update, log OBJECT_UPDATED, trigger\n  <Object>Updated, return\
+    \ Schema.model_validate(obj)\n- delete (204, response_class=Response): repository.delete, log OBJECT_DELETED, trigger\
+    \ <Object>Deleted\n"
+apps_api_routers_email_templates:
+  defines: Admin API for email templates
+  contract: "- list and get as in the CRUD pattern below (schemas.email_template.EmailTemplate); no create or delete\n- update:\
+    \ before saving, render the would-be template: preview = EmailTemplate(type=the template's type, subject and\n  content\
+    \ from the update or else the current ones); sample = await EMAIL_TEMPLATE_CONTEXT_CLASS_MAP[type].\n  create_sample_context(session);\
+    \ render EmailSubjectRenderer and EmailTemplateRenderer (both with\n  templates_overrides={type: preview}) for EmailTemplateType[preview.type];\
+    \ any jinja2.exceptions.TemplateError ->\n  HTTPException(400, EMAIL_TEMPLATE_INVALID_TEMPLATE); then setattr, update,\
+    \ log OBJECT_UPDATED, trigger\n  EmailTemplateUpdated, return the schema\nThe CRUD pattern:\n- router = APIRouter(dependencies=[Depends(is_authenticated_admin_api)]);\
+    \ every route's path, name, response_model,\n  status_code and parameters exactly as the interface's decorators and signatures\
+    \ show\n- list: (objects, count) from the paginated dependency -> PaginatedResults(count, results=[Schema.model_validate(o)])\n\
+    - get: the object from the *_by_id_or_404 dependency (returned as is, or Schema.model_validate'd as the interface's\n\
+    \  return type says)\n- create: Model(**create.model_dump()), repository.create, audit_logger.log_object_write(AuditLogMessage.OBJECT_CREATED,\n\
+    \  obj), trigger_webhooks(<Object>Created, obj, Schema), return Schema.model_validate(obj)\n- update: setattr each field\
+    \ of update.model_dump(exclude_unset=True), repository.update, log OBJECT_UPDATED, trigger\n  <Object>Updated, return\
+    \ Schema.model_validate(obj)\n- delete (204, response_class=Response): repository.delete, log OBJECT_DELETED, trigger\
+    \ <Object>Deleted\n"
+apps_api_routers_oauth_providers:
+  defines: Admin API for OAuth providers, and reading a user's provider access token
+  contract: "- the CRUD pattern below (schemas.oauth_provider.OAuthProvider, OAuthProviderCreated/Updated/Deleted)\n- update:\
+    \ validate the merged result first: OAuthProviderUpdateProvider(**OAuthProviderUpdateProvider.model_validate(\n  provider).model_copy(update=the\
+    \ update dict).model_dump()) (so an OPENID provider cannot lose its configuration\n  endpoint); pydantic ValidationError\
+    \ -> RequestValidationError(e.errors()) from it; then the pattern\n- get_user_access_token (GET /{id}/access-token/{user_id}):\
+    \ user missing -> 404; the user's OAuth account for this\n  provider (get_by_provider_and_user) missing -> 404; when oauth_account.is_expired():\
+    \ refresh with\n  get_oauth_provider_service(provider).refresh_token(refresh_token) (RefreshTokenNotSupportedError ->\
+    \ 400\n  OAUTH_PROVIDER_REFRESH_TOKEN_NOT_SUPPORTED; RefreshTokenError -> logger.warning(\"Error while refreshing OAuth\n\
+    \  Provider access token\", message=e.message, error_body=e.response.text or None) and 400\n  OAUTH_PROVIDER_REFRESH_TOKEN_ERROR),\
+    \ store access_token and expires_at (datetime.fromtimestamp(expires_at, tz=UTC), or\n  None when the response has none),\
+    \ update; audit_logger(AuditLogMessage.OAUTH_PROVIDER_USER_ACCESS_TOKEN_GET,\n  subject_user_id=user.id, oauth_provider_id=str(provider.id));\
+    \ return the account\nThe CRUD pattern:\n- router = APIRouter(dependencies=[Depends(is_authenticated_admin_api)]); every\
+    \ route's path, name, response_model,\n  status_code and parameters exactly as the interface's decorators and signatures\
+    \ show\n- list: (objects, count) from the paginated dependency -> PaginatedResults(count, results=[Schema.model_validate(o)])\n\
+    - get: the object from the *_by_id_or_404 dependency (returned as is, or Schema.model_validate'd as the interface's\n\
+    \  return type says)\n- create: Model(**create.model_dump()), repository.create, audit_logger.log_object_write(AuditLogMessage.OBJECT_CREATED,\n\
+    \  obj), trigger_webhooks(<Object>Created, obj, Schema), return Schema.model_validate(obj)\n- update: setattr each field\
+    \ of update.model_dump(exclude_unset=True), repository.update, log OBJECT_UPDATED, trigger\n  <Object>Updated, return\
+    \ Schema.model_validate(obj)\n- delete (204, response_class=Response): repository.delete, log OBJECT_DELETED, trigger\
+    \ <Object>Deleted\n"
+apps_api_routers_user_fields:
+  defines: Admin API for custom user fields
+  contract: "- the CRUD pattern below (schemas.user_field.UserField, UserFieldCreated/Updated/Deleted); create and update\
+    \ take the\n  validated bodies (get_validated_user_field_create / _update)\n- create: an existing slug -> 400 USER_FIELD_SLUG_ALREADY_EXISTS;\
+    \ update: a changed slug that exists -> the same 400\nThe CRUD pattern:\n- router = APIRouter(dependencies=[Depends(is_authenticated_admin_api)]);\
+    \ every route's path, name, response_model,\n  status_code and parameters exactly as the interface's decorators and signatures\
+    \ show\n- list: (objects, count) from the paginated dependency -> PaginatedResults(count, results=[Schema.model_validate(o)])\n\
+    - get: the object from the *_by_id_or_404 dependency (returned as is, or Schema.model_validate'd as the interface's\n\
+    \  return type says)\n- create: Model(**create.model_dump()), repository.create, audit_logger.log_object_write(AuditLogMessage.OBJECT_CREATED,\n\
+    \  obj), trigger_webhooks(<Object>Created, obj, Schema), return Schema.model_validate(obj)\n- update: setattr each field\
+    \ of update.model_dump(exclude_unset=True), repository.update, log OBJECT_UPDATED, trigger\n  <Object>Updated, return\
+    \ Schema.model_validate(obj)\n- delete (204, response_class=Response): repository.delete, log OBJECT_DELETED, trigger\
+    \ <Object>Deleted\n"
+apps_api_routers_webhooks:
+  defines: Admin API for webhooks and their delivery logs
+  contract: "- list, get, update, delete as in the CRUD pattern below with schemas.webhook.Webhook but no trigger_webhooks\
+    \ (webhooks do\n  not announce themselves)\n- create returns schemas.webhook.WebhookSecret.model_validate(webhook) (the\
+    \ secret is shown once)\n- regenerate_webhook_secret (POST /{id}/secret): webhook.regenerate_secret(), update, log OBJECT_UPDATED,\
+    \ return the\n  webhook (as WebhookSecret)\n- list_webhook_logs (GET /{id}/logs): PaginatedResults of schemas.webhook_log.WebhookLog\n\
+    - keep fief's function name delete_role for the delete handler (route name webhooks:delete)\nThe CRUD pattern:\n- router\
+    \ = APIRouter(dependencies=[Depends(is_authenticated_admin_api)]); every route's path, name, response_model,\n  status_code\
+    \ and parameters exactly as the interface's decorators and signatures show\n- list: (objects, count) from the paginated\
+    \ dependency -> PaginatedResults(count, results=[Schema.model_validate(o)])\n- get: the object from the *_by_id_or_404\
+    \ dependency (returned as is, or Schema.model_validate'd as the interface's\n  return type says)\n- create: Model(**create.model_dump()),\
+    \ repository.create, audit_logger.log_object_write(AuditLogMessage.OBJECT_CREATED,\n  obj), trigger_webhooks(<Object>Created,\
+    \ obj, Schema), return Schema.model_validate(obj)\n- update: setattr each field of update.model_dump(exclude_unset=True),\
+    \ repository.update, log OBJECT_UPDATED, trigger\n  <Object>Updated, return Schema.model_validate(obj)\n- delete (204,\
+    \ response_class=Response): repository.delete, log OBJECT_DELETED, trigger <Object>Deleted\n"
+apps_api_routers_users:
+  defines: Admin API for users - CRUD, permissions, roles, OAuth accounts and access tokens
+  contract: "- router dependency is_authenticated_admin_api; list/get as the CRUD pattern below with schemas.user.UserRead\n\
+    - create (body from get_user_create_admin): unknown tenant_id -> 400 USER_CREATE_UNKNOWN_TENANT;\n  user_manager.create(user_create,\
+    \ tenant_id, request=request) then log OBJECT_CREATED; UserAlreadyExistsError -> 400\n  USER_CREATE_ALREADY_EXISTS; InvalidPasswordError\
+    \ -> JSONResponse(400, {\"detail\": USER_CREATE_INVALID_PASSWORD,\n  \"reason\": [str(m) for m in e.messages]}); return\
+    \ UserRead of the user reloaded with joinedload(User.tenant)\n- update (body from get_admin_user_update): user_manager.update(user_update,\
+    \ user, request=request), log\n  OBJECT_UPDATED; UserAlreadyExistsError -> 400 USER_UPDATE_EMAIL_ALREADY_EXISTS; InvalidPasswordError\
+    \ -> JSONResponse\n  as above with USER_UPDATE_INVALID_PASSWORD; return UserRead\n- delete: repository.delete, log OBJECT_DELETED,\
+    \ trigger UserDeleted with UserRead\n- list_user_permissions / list_user_roles / list_user_oauth_accounts: PaginatedResults\
+    \ of\n  schemas.user_permission.UserPermission / schemas.user_role.UserRole / schemas.oauth_account.OAuthAccount\n- create_user_access_token\
+    \ (POST /{id}/access-token): the client (by create_access_token.client_id) must exist and\n  belong to the user's tenant,\
+    \ else 400 USER_CREATE_ACCESS_TOKEN_UNKNOWN_CLIENT; generate_access_token(\n  user.tenant.get_sign_jwk(), tenant.get_host(),\
+    \ client, now(UTC), ACR.LEVEL_ZERO, user, scopes, the user's\n  permissions, client.access_id_token_lifetime_seconds);\
+    \ audit_logger(USER_TOKEN_GENERATED_BY_ADMIN,\n  subject_user_id=user.id, scope=scopes); return AccessTokenResponse(access_token,\
+    \ expires_in=that lifetime)\n- create_user_permission (POST /{id}/permissions, 201): unknown permission -> 400\n  USER_PERMISSION_CREATE_NOT_EXISTING_PERMISSION;\
+    \ a direct one already granted (get_by_permission_and_user(...,\n  direct_only=True)) -> 400 USER_PERMISSION_CREATE_ALREADY_ADDED_PERMISSION;\
+    \ create UserPermission(user_id,\n  permission=permission); log_object_write(OBJECT_CREATED, it, subject_user_id=user.id,\
+    \ permission_id=str(id));\n  trigger UserPermissionCreated with schemas.user_permission.UserPermission\n- delete_user_permission\
+    \ (DELETE /{id}/permissions/{permission_id}): the direct permission missing -> 404; delete,\n  log OBJECT_DELETED the\
+    \ same way, trigger UserPermissionDeleted\n- create_user_role (POST /{id}/roles, 201): unknown role -> 400 USER_ROLE_CREATE_NOT_EXISTING_ROLE;\n\
+    \  user_roles.add_role(user, role); UserRoleAlreadyExists -> 400 USER_ROLE_CREATE_ALREADY_ADDED_ROLE\n- delete_user_role\
+    \ (DELETE /{id}/roles/{role_id}): unknown role -> 404; user_roles.delete_role(user, role);\n  UserRoleDoesNotExist ->\
+    \ 404\nThe CRUD pattern:\n- router = APIRouter(dependencies=[Depends(is_authenticated_admin_api)]); every route's path,\
+    \ name, response_model,\n  status_code and parameters exactly as the interface's decorators and signatures show\n- list:\
+    \ (objects, count) from the paginated dependency -> PaginatedResults(count, results=[Schema.model_validate(o)])\n- get:\
+    \ the object from the *_by_id_or_404 dependency (returned as is, or Schema.model_validate'd as the interface's\n  return\
+    \ type says)\n- create: Model(**create.model_dump()), repository.create, audit_logger.log_object_write(AuditLogMessage.OBJECT_CREATED,\n\
+    \  obj), trigger_webhooks(<Object>Created, obj, Schema), return Schema.model_validate(obj)\n- update: setattr each field\
+    \ of update.model_dump(exclude_unset=True), repository.update, log OBJECT_UPDATED, trigger\n  <Object>Updated, return\
+    \ Schema.model_validate(obj)\n- delete (204, response_class=Response): repository.delete, log OBJECT_DELETED, trigger\
+    \ <Object>Deleted\n"
