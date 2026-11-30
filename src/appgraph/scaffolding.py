@@ -4,12 +4,10 @@ vue_typescript, a minimal hand-rolled async-FastAPI skeleton for
 python_fastapi (which has no equivalent official CLI; FastAPI itself ships
 no "create-fastapi-app").
 
-Used from two call sites that need the exact same behavior:
-- `appgraph.build.files.seed_component_scaffold` (the build_app recipe's `setup` step), automatically, the first
-  time a brand-new app's component has no scaffold yet at its default
-  output location (see that function's docstring).
-- `appgraph tools scaffold-vue` / `scaffold-fastapi`, for a human to run
-  by hand against any target directory outside the build pipeline.
+Used only by `appgraph tools scaffold-vue` / `scaffold-fastapi`, for a human to run by hand against a target
+directory. The build no longer calls it: a component without a test suite ends in `no_tests` instead of getting
+this boilerplate, whose sample tests certify nothing in the blueprint
+(`appgraph.build.files.seed_component_scaffold`, 2026-11-30).
 
 Both produce just enough project shell (package.json + vitest wiring, or
 tests/ + pytest wiring) for the build_component recipe's test gate to find

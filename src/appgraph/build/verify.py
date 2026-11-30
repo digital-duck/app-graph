@@ -155,7 +155,9 @@ def parse_test_output(out: str, returncode: int) -> dict[str, Any]:
             failed = int(m.group(1))
     collected = passed + failed
     import_error = any(tok in out for tok in ("ImportError", "ModuleNotFoundError"))
-    absent = collected == 0 and returncode in (4, 5) and not import_error
+    # vitest exits 1 with "No test files found" when package.json is there but no spec is
+    no_spec_files = "No test files found" in re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", out)
+    absent = collected == 0 and (returncode in (4, 5) or no_spec_files) and not import_error
     return {"passed": passed, "failed": failed, "returncode": returncode, "collected": collected,
             "no_tests": absent, "output": out[-3000:]}
 

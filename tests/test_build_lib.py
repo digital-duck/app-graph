@@ -215,6 +215,21 @@ class TestCache:
         other = chained + " changed upstream"
         assert cache.get(BACKEND, "crud_operations", other, "python_fastapi", tmp_path, legacy_spec=spec) is None
 
+    def test_a_component_without_tests_gets_no_scaffold(self, tmp_path):
+        """No boilerplate suite is invented where the blueprint's tests are missing: the build ends in no_tests."""
+        graph = tmp_path / "apps/newapp/blueprint/frontend.graph.yaml"
+        shutil.copytree(TODO, graph.parent)
+        out = files.seed_component_scaffold(graph, "vue_typescript")
+        assert out.startswith("no-op") and not (tmp_path / "apps/newapp/frontend").exists()
+        assert files.seed_component_scaffold(graph.with_name("backend.graph.yaml"), "python_fastapi").startswith("no-op")
+        assert not (tmp_path / "apps/newapp/backend").exists()
+
+    def test_vitest_with_no_spec_files_is_no_tests(self):
+        out = " RUN  v5.1.2 /tmp/project\n\x1b[31mNo test files found, exiting with code 1\x1b[39m\n"
+        assert verify.test_status(verify.parse_test_output(out, 1)) == "no_tests"
+        failing = " FAIL  tests/TodoItem.spec.ts\n Tests  1 failed | 22 passed (23)\n"
+        assert verify.test_status(verify.parse_test_output(failing, 1)) == "failed"
+
     def test_put_get_and_misses(self, tmp_path):
         k = cache.put("orm_model", "code", "spec", "python_fastapi", tmp_path)
         assert (tmp_path / ".agr_cache" / f"{k}.json").exists()
