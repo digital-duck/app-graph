@@ -1,0 +1,330 @@
+graph: login_api
+version: "2.1"
+domain_type: workflow
+domain: software/backend/fastapi/auth
+target_languages: [python]
+description: |
+  FastAPI login API: POST /login with credential validation, per-user failed-attempt
+  tracking, 3-strike account lockout, and POST /admin/unlock for admin recovery.
+  Modelled as a workflow with action-routed transitions and exception-kind short-circuits
+  for lockout events.
+capstone: login_routes
+
+blueprint:
+  id: login_api
+  schema_version: "2.2"
+  domain_type: workflow
+  provenance: authored
+  parent_blueprint: null
+  lineage: []
+
+entry: check_lockout
+
+form:
+  primitives:
+    python:
+      defines: "Python 3.x runtime and standard library"
+      tier: 0
+      kind: config
+    fastapi:
+      defines: "FastAPI web framework — routing, request parsing, HTTPException"
+      tier: 0
+      kind: config
+
+  nodes:
+    user_store:
+      kind: module
+      defines: "In-memory username → bcrypt-hashed-password registry with credential lookup"
+      composed_of: [python]
+      tier: 1
+      spec:
+        interface: |
+          get_password_hash(username: str) -> str | None
+          verify_password(username: str, password: str) -> bool
+        contract: |
+          get_password_hash returns the stored hash or None for unknown users.
+          verify_password uses bcrypt.checkpw; returns False for unknown users without raising.
+          Thread-safe for concurrent reads. Pre-seeded in-memory dict in dev/test.
+      verification:
+        node: |
+          - get_password_hash returns None for unknown user
+          - verify_password returns True for correct creds, False for wrong password or unknown user
+      docs: |
+        - Replace dict with DB query in production; interface stays the same
+
+    attempt_store:
+      kind: module
+      defines: "Per-user (failed_count: int, is_locked: bool) state with atomic increment and lock/unlock ops"
+      composed_of: [python]
+      tier: 1
+      spec:
+        interface: |
+          is_locked(username: str) -> bool
+          increment(username: str) -> int
+          lock(username: str) -> None
+          unlock_and_reset(username: str) -> None
+          reset_count(username: str) -> None
+        contract: |
+          is_locked returns False for unknown users (no implicit lock on first access).
+          increment atomically increments failed_count and returns the new value;
+          initializes to 1 if user has no prior entry.
+          lock sets is_locked=True without changing the count.
+          unlock_and_reset sets is_locked=False and failed_count=0.
+          reset_count sets failed_count=0 without affecting is_locked.
+          All writes are protected by a threading.Lock.
+      verification:
+        node: |
+          - is_locked returns False initially
+          - increment returns 1 on first call, 2 on second, 3 on third for same user
+          - lock makes is_locked return True
+          - unlock_and_reset makes is_locked False and count 0
+          - reset_count zeroes count but leaves is_locked unchanged
+      docs: |
+        - In-memory; resets on process restart — replace with Redis in production
+
+    session_store:
+      kind: module
+      defines: "Active session token registry: issue, validate, and revoke opaque tokens"
+      composed_of: [python]
+      tier: 1
+      spec:
+        interface: |
+          issue_token(username: str) -> str
+          validate_token(token: str) -> str | None
+          revoke_token(token: str) -> None
+        contract: |
+          issue_token generates secrets.token_hex(32), stores token→username mapping,
+          and returns the 64-char hex string.
+          validate_token returns the associated username or None if the token is absent.
+          revoke_token removes the mapping; calling it for an unknown token is a no-op.
+      verification:
+        node: |
+          - issue_token returns a 64-char hex string
+          - validate_token returns correct username for a fresh token
+          - validate_token returns None for unknown token
+          - revoke_token invalidates a previously valid token
+      docs: |
+        - In-memory dict; replace with Redis store with TTL-based expiry in production
+
+    check_lockout:
+      kind: step
+      defines: "Workflow step: reads attempt_store to determine whether the account is currently locked"
+      composed_of: [attempt_store]
+      tier: 2
+      spec:
+        interface: |
+          run(username: str) -> Literal["open", "locked"]
+        contract: |
+          Returns "locked" if attempt_store.is_locked(username) is True; "open" otherwise.
+          Pure read — no state mutation.
+      verification:
+        node: |
+          - Returns "open" for unknown or never-locked user
+          - Returns "locked" for a user marked locked in attempt_store
+      docs: |
+        - Entry step for the login workflow (see top-level entry: check_lockout)
+
+    validate_credentials:
+      kind: step
+      defines: "Workflow step: checks submitted password against the stored hash"
+      composed_of: [user_store]
+      tier: 2
+      retry:
+        when: "user_store.verify_password raises a transient I/O or connection error"
+        max: 2
+        backoff_seconds: 0.5
+      spec:
+        interface: |
+          run(username: str, password: str) -> Literal["valid", "invalid"]
+        contract: |
+          Calls user_store.verify_password(username, password).
+          Returns "valid" on True; "invalid" on False.
+          Unknown users map to "invalid" — no user-enumeration: caller cannot distinguish
+          wrong password from non-existent user.
+          Pure read; no state mutation.
+      verification:
+        node: |
+          - Returns "valid" for correct username + password
+          - Returns "invalid" for wrong password on a known user
+          - Returns "invalid" for an unknown username
+      docs: |
+        - Hides user existence to prevent enumeration attacks
+
+    handle_failure:
+      kind: step
+      defines: "Workflow step: increments the per-user failure counter; locks the account when threshold 3 is reached"
+      composed_of: [attempt_store]
+      tier: 2
+      retry:
+        when: "never"
+        comment: "Each failed login attempt must be counted exactly once; retry would double-count"
+      spec:
+        interface: |
+          run(username: str) -> Literal["still_open", "locked_now"]
+        contract: |
+          Calls attempt_store.increment(username). If the returned count >= 3, calls
+          attempt_store.lock(username) and returns "locked_now"; otherwise returns "still_open".
+          Threshold is exactly 3 consecutive failures — a successful login resets the counter
+          (enforced by issue_token, not here).
+      verification:
+        node: |
+          - Returns "still_open" on first failure (count → 1)
+          - Returns "still_open" on second failure (count → 2)
+          - Returns "locked_now" on third failure (count → 3) and is_locked becomes True
+      docs: |
+        - Threshold is a module-level constant LOCKOUT_THRESHOLD = 3
+
+    issue_token:
+      kind: step
+      defines: "Workflow step: resets the failure counter then issues a fresh session token"
+      composed_of: [session_store, attempt_store]
+      tier: 3
+      spec:
+        interface: |
+          run(username: str) -> str
+        contract: |
+          Calls attempt_store.reset_count(username) to enforce consecutive-failure semantics
+          (a successful login cancels prior partial failures), then calls
+          session_store.issue_token(username) and returns the token string.
+      verification:
+        node: |
+          - Returns a non-empty 64-char hex token
+          - Failed-attempt count is 0 after issue
+          - Returned token validates via session_store.validate_token
+      docs: |
+        - reset_count here is what makes "consecutive" mean consecutive
+
+    admin_unlock:
+      kind: step
+      defines: "Workflow step: admin-authenticated account unlock — validates admin token then clears lock"
+      composed_of: [attempt_store, python]
+      tier: 3
+      spec:
+        interface: |
+          run(admin_token: str, username: str) -> None
+        contract: |
+          Reads ADMIN_SECRET from os.environ. If admin_token != ADMIN_SECRET, raises
+          PermissionError("forbidden") — caller maps this to HTTP 403.
+          On success calls attempt_store.unlock_and_reset(username).
+          Idempotent: unlocking an already-unlocked user is a no-op with no error.
+      verification:
+        node: |
+          - Raises PermissionError for incorrect admin token
+          - After successful call, is_locked is False and count is 0
+          - Safe to call for an already-unlocked or unknown user
+      docs: |
+        - Admin secret sourced from env; never hardcoded. Route layer maps PermissionError → 403.
+
+    login_routes:
+      kind: module
+      defines: "FastAPI router: POST /login and POST /admin/unlock — thin HTTP adapters over workflow steps"
+      composed_of: [fastapi, check_lockout, validate_credentials, handle_failure, issue_token, admin_unlock]
+      tier: 4
+      ports:
+        login:
+          signature: "POST /login -> {token: str} | 401 | 423"
+          kind: call
+          direction: out
+        unlock:
+          signature: "POST /admin/unlock -> 200 | 403"
+          kind: call
+          direction: out
+      spec:
+        interface: |
+          POST /login
+            body:    {username: str, password: str}
+            200 OK:  {token: str}
+            401:     invalid credentials (account not yet locked)
+            423:     account locked (3rd failure or pre-existing lock)
+          POST /admin/unlock
+            header:  X-Admin-Token: <secret>
+            body:    {username: str}
+            200 OK:  account unlocked
+            403:     forbidden — wrong admin token
+        contract: |
+          /login runs the login workflow in sequence:
+            check_lockout → if locked raise HTTP 423
+            validate_credentials → if valid call issue_token, return 200 + {token}
+            validate_credentials → if invalid call handle_failure
+              handle_failure → if still_open raise HTTP 401
+              handle_failure → if locked_now raise HTTP 423
+          /admin/unlock reads X-Admin-Token header, calls admin_unlock.run(); maps
+          PermissionError to HTTP 403. No business logic lives in the route handlers.
+      verification:
+        node: |
+          - POST /login 200 + token on valid creds for unlocked account
+          - POST /login 401 on 1st and 2nd bad attempt
+          - POST /login 423 on 3rd bad attempt (account locks in same request)
+          - POST /login 423 for already-locked account regardless of credentials
+          - POST /admin/unlock 200 unlocks a locked account
+          - POST /admin/unlock 403 on wrong admin token
+          - POST /admin/unlock 200 and no error on already-unlocked account
+      docs: |
+        - Capstone: all observable application behaviour passes through these two endpoints
+
+function:
+  transitions:
+    - from: check_lockout
+      to: validate_credentials
+      action: open
+      condition: "check_lockout.run(username) == 'open'"
+      comment: "Account not locked — proceed to credential validation"
+
+    - from: check_lockout
+      to: ~
+      action: locked
+      kind: exception
+      condition: "check_lockout.run(username) == 'locked'"
+      comment: "Account locked — short-circuit; route raises HTTP 423 immediately"
+
+    - from: validate_credentials
+      to: issue_token
+      action: valid
+      condition: "validate_credentials.run(username, password) == 'valid'"
+      comment: "Credentials match — issue session token and return 200"
+
+    - from: validate_credentials
+      to: handle_failure
+      action: invalid
+      condition: "validate_credentials.run(username, password) == 'invalid'"
+      comment: "Bad credentials — increment the failure counter"
+
+    - from: handle_failure
+      to: ~
+      action: still_open
+      condition: "handle_failure.run(username) == 'still_open'"
+      comment: "Under lockout threshold — route raises HTTP 401"
+
+    - from: handle_failure
+      to: ~
+      action: locked_now
+      kind: exception
+      condition: "handle_failure.run(username) == 'locked_now'"
+      comment: "Third failure reached; account just locked — route raises HTTP 423"
+
+    - from: issue_token
+      to: ~
+      action: done
+      condition: "issue_token.run(username) returns without error"
+      comment: "Route returns HTTP 200 with the token string"
+
+  exports:
+    - name: login
+      kind: port
+      from: login_routes.login
+      signature: "POST /login -> {token: str} | 401 | 423"
+    - name: unlock
+      kind: port
+      from: login_routes.unlock
+      signature: "POST /admin/unlock -> 200 | 403"
+
+verification:
+  - node: login_routes
+    backend: pytest
+    tests: tests/test_login_routes.py
+  - node: handle_failure
+    backend: pytest
+    tests: tests/test_handle_failure.py
+  - node: attempt_store
+    backend: pytest
+    tests: tests/test_attempt_store.py
