@@ -53,7 +53,7 @@ form:
       - models_webhook_log
       spec:
         interface: |
-          __all__ = ['Base', 'AdminAPIKey', 'AdminSessionToken', 'AuthorizationCode', 'Client', 'ClientType', 'EmailD...
+          __all__ = ['Base', 'AdminAPIKey', 'AdminSessionToken', 'AuthorizationCode', 'Client', 'ClientType', 'EmailDomain', 'EmailTemplate', 'EmailVerification', 'Grant', 'AuditLog', 'AuditLogMessage', 'LoginSession', 'OAuthAccount', 'OAuthProvider', 'OAuthSession', 'Permission', 'RefreshToken', 'RegistrationSession', 'RegistrationSessionFlow', 'Role', 'RolePermission', 'SessionToken', 'Theme', 'M', 'M_UUID', 'Tenant', 'User', 'UserField', 'UserFieldConfiguration', 'UserFieldType', 'UserFieldValue', 'UserPermission', 'UserRole', 'Webhook', 'WebhookLog']
         contract: |
           - imports every model module's public classes and lists them in __all__ exactly as the interface shows; other modules
             write `from fief.models import User, Client`
@@ -676,7 +676,7 @@ form:
       - models_permission
       spec:
         interface: |
-          RolePermission = Table(get_prefixed_tablename('roles_permissions'), Base.metadata, Column('role_id', ForeignKey(f"...
+          RolePermission = Table(get_prefixed_tablename('roles_permissions'), Base.metadata, Column('role_id', ForeignKey(f"{get_prefixed_tablename('roles')}.id", ondelete='CASCADE'), primary_key=True), Column('permission_id', ForeignKey(f"{get_prefixed_tablename('permissions')}.id", ondelete='CASCADE'), primary_key=True))
           class Role(UUIDModel, CreatedUpdatedAt, Base)
               __tablename__ = 'roles'
               name: Mapped[str] = mapped_column(String(length=255), nullable=False)
@@ -734,7 +734,7 @@ form:
       - settings
       spec:
         interface: |
-          TenantOAuthProvider = Table(get_prefixed_tablename('tenants_oauth_providers'), Base.metadata, Column('tenant_id', Forei...
+          TenantOAuthProvider = Table(get_prefixed_tablename('tenants_oauth_providers'), Base.metadata, Column('tenant_id', ForeignKey(f"{get_prefixed_tablename('tenants')}.id", ondelete='CASCADE'), primary_key=True), Column('oauth_provider_id', ForeignKey(f"{get_prefixed_tablename('oauth_providers')}.id", ondelete='CASCADE'), primary_key=True))
           class Tenant(UUIDModel, CreatedUpdatedAt, Base)
               __tablename__ = 'tenants'
               name: Mapped[str] = mapped_column(String(length=255), nullable=False)

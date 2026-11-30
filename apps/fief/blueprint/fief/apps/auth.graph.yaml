@@ -81,7 +81,7 @@ form:
       spec:
         interface: |
           class LoginForm(CSRFBaseForm)
-              email = EmailField(_('Email address'), validators=[validators.InputRequired(), valida...
+              email = EmailField(_('Email address'), validators=[validators.InputRequired(), validators.Email()])
               password = PasswordField(_('Password'), validators=[validators.InputRequired()])
           class ConsentForm(CSRFBaseForm)
               allow = SubmitField(_('Allow'))
@@ -100,9 +100,9 @@ form:
       spec:
         interface: |
           class ChangePasswordForm(CSRFBaseForm)
-              old_password = PasswordField(_('Old password'), validators=[validators.InputRequired()], ren...
-              new_password = PasswordField(_('New password'), validators=[validators.InputRequired(), Pass...
-              new_password_confirm = PasswordField(_('Confirm new password'), validators=[validators.InputRequired...
+              old_password = PasswordField(_('Old password'), validators=[validators.InputRequired()], render_kw={'autocomplete': 'current-password'})
+              new_password = PasswordField(_('New password'), validators=[validators.InputRequired(), PasswordValidator()], render_kw={'autocomplete': 'new-password'})
+              new_password_confirm = PasswordField(_('Confirm new password'), validators=[validators.InputRequired()], render_kw={'autocomplete': 'new-password'})
         contract: 'TODO: the behavior, written from the source before this part is built'
       source_lines: 22
     apps_auth_forms_profile:
@@ -119,8 +119,8 @@ form:
       spec:
         interface: |
           class ChangeEmailForm(CSRFBaseForm)
-              email = EmailField(_('Email address'), validators=[validators.InputRequired(), valida...
-              current_password = PasswordField(_('Confirm your password'), validators=[validators.InputRequire...
+              email = EmailField(_('Email address'), validators=[validators.InputRequired(), validators.Email()])
+              current_password = PasswordField(_('Confirm your password'), validators=[validators.InputRequired()], render_kw={'autocomplete': 'current-password'})
           class ProfileFormBase(CSRFBaseForm)
               fields: FormField
           PF = TypeVar('PF', bound=ProfileFormBase)
@@ -142,7 +142,7 @@ form:
       spec:
         interface: |
           class RegisterFormBase(CSRFBaseForm)
-              email = EmailField(_('Email address'), validators=[validators.InputRequired(), valida...
+              email = EmailField(_('Email address'), validators=[validators.InputRequired(), validators.Email()])
               fields: FormField
           RF = TypeVar('RF', bound=RegisterFormBase)
           async def get_register_form_class(registration_user_fields: list[UserField]=Depends(get_registration_user_fields), registration_session: RegistrationSession | None=Depends(get_optional_regist...) -> type[RF]
@@ -160,9 +160,9 @@ form:
       spec:
         interface: |
           class ForgotPasswordForm(CSRFBaseForm)
-              email = EmailField(_('Email address'), validators=[validators.InputRequired(), valida...
+              email = EmailField(_('Email address'), validators=[validators.InputRequired(), validators.Email()])
           class ResetPasswordForm(CSRFBaseForm)
-              password = PasswordField(_('New password'), widget=widgets.PasswordInput(hide_value=Fals...
+              password = PasswordField(_('New password'), widget=widgets.PasswordInput(hide_value=False), validators=[validators.InputRequired(), PasswordValidator()])
               token = HiddenField(validators=[validators.InputRequired()])
         contract: 'TODO: the behavior, written from the source before this part is built'
       source_lines: 19

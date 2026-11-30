@@ -68,7 +68,7 @@ def get_oauth_provider_branding(
 def get_oauth_provider_service(oauth_provider: "OAuthProvider") -> BaseOAuth2:
     provider_class = OAUTH_PROVIDERS[oauth_provider.provider]
     if oauth_provider.provider == AvailableOAuthProvider.OPENID:
-        return provider_class(
+        return OpenID(
             oauth_provider.client_id,
             oauth_provider.client_secret,
             oauth_provider.openid_configuration_endpoint,

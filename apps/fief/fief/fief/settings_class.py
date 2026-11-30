@@ -144,7 +144,9 @@ class Settings(BaseSettings):
     override_templates_directory: DirectoryPath | None = None
 
     model_config = SettingsConfigDict(
-        env_file=".env", extra="ignore", secrets_dir=initial_settings.secrets_dir
+        env_file=".env",
+        extra="ignore",
+        secrets_dir=initial_settings.secrets_dir,
     )
 
     @model_validator(mode="before")
@@ -152,12 +154,12 @@ class Settings(BaseSettings):
     def parse_database_url(cls, values):  # type: ignore[no-untyped-def]
         database_url = values.get("database_url")
         if database_url is not None:
-            parsed_url = urlparse(database_url)
-            values["database_host"] = parsed_url.hostname
-            values["database_port"] = parsed_url.port
-            values["database_username"] = parsed_url.username
-            values["database_password"] = parsed_url.password
-            values["database_name"] = parsed_url.path[1:]
+            parsed = urlparse(database_url)
+            values["database_host"] = parsed.hostname
+            values["database_port"] = parsed.port
+            values["database_username"] = parsed.username
+            values["database_password"] = parsed.password
+            values["database_name"] = parsed.path[1:]
         return values
 
     @field_validator("encryption_key", mode="before")

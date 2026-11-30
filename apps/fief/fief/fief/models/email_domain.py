@@ -22,9 +22,7 @@ class EmailDomain(UUIDModel, CreatedUpdatedAt, Base):
 
     email_provider: Mapped[str] = mapped_column(String(length=255), nullable=False)
     domain_id: Mapped[str] = mapped_column(String(length=255), nullable=False)
-    domain: Mapped[str] = mapped_column(
-        String(length=255), nullable=False, unique=True
-    )
+    domain: Mapped[str] = mapped_column(String(length=255), nullable=False, unique=True)
     _records: Mapped[list[dict[str, Any]]] = mapped_column(
         "records", JSON, nullable=False
     )

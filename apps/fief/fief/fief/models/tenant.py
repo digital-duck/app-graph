@@ -11,12 +11,7 @@ from starlette.routing import URLPath
 from fief.crypto.jwk import generate_signature_jwk_string, load_jwk
 from fief.models.base import Base, get_prefixed_tablename
 from fief.models.email_domain import EmailDomain
-from fief.models.generics import (
-    GUID,
-    CreatedUpdatedAt,
-    PydanticUrlString,
-    UUIDModel,
-)
+from fief.models.generics import GUID, CreatedUpdatedAt, PydanticUrlString, UUIDModel
 from fief.models.oauth_provider import OAuthProvider
 from fief.models.theme import Theme
 from fief.settings import settings
@@ -28,7 +23,6 @@ TenantOAuthProvider = Table(
         "tenant_id",
         ForeignKey(f"{get_prefixed_tablename('tenants')}.id", ondelete="CASCADE"),
         primary_key=True,
-        nullable=False,
     ),
     Column(
         "oauth_provider_id",
@@ -36,7 +30,6 @@ TenantOAuthProvider = Table(
             f"{get_prefixed_tablename('oauth_providers')}.id", ondelete="CASCADE"
         ),
         primary_key=True,
-        nullable=False,
     ),
 )
 
@@ -112,9 +105,9 @@ class Tenant(UUIDModel, CreatedUpdatedAt, Base):
             self.email_domain is None or self.email_domain.is_verified()
         ):
             from_email = self.email_from_email
-        from_name = (
-            self.email_from_name
-            if self.email_from_name is not None
-            else settings.default_from_name
-        )
+
+        from_name = settings.default_from_name
+        if self.email_from_name is not None:
+            from_name = self.email_from_name
+
         return from_email, from_name

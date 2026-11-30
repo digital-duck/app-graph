@@ -23,17 +23,13 @@ class CSRFCookieSetterMiddleware:
         await self.app(scope, receive, send_wrapper)
 
     async def send(self, message: Message, send: Send, scope: Scope) -> None:
-        if message["type"] == "http.response.start":
-            csrftoken = scope.get(CSRF_ATTRIBUTE_NAME)
-            if csrftoken:
-                cookie: SimpleCookie = SimpleCookie()
-                cookie[settings.csrf_cookie_name] = csrftoken
-                cookie[settings.csrf_cookie_name]["secure"] = settings.csrf_cookie_secure
-                cookie[settings.csrf_cookie_name]["httponly"] = True
-                headers = list(message.get("headers", []))
-                headers.append(
-                    (b"set-cookie", cookie.output(header="").strip().encode("latin-1"))
-                )
-                message["headers"] = headers
+        if message["type"] == "http.response.start" and scope.get(CSRF_ATTRIBUTE_NAME):
+            cookie: SimpleCookie = SimpleCookie()
+            cookie[settings.csrf_cookie_name] = scope[CSRF_ATTRIBUTE_NAME]
+            cookie[settings.csrf_cookie_name]["secure"] = settings.csrf_cookie_secure
+            cookie[settings.csrf_cookie_name]["httponly"] = True
+            headers = list(message.get("headers", []))
+            headers.append((b"set-cookie", cookie.output(header="").strip().encode("latin-1")))
+            message["headers"] = headers
 
         await send(message)

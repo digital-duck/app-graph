@@ -51,7 +51,7 @@ class UserFieldType(StrEnum):
 
     @classmethod
     def coerce(cls, item):
-        return cls(item) if not isinstance(item, cls) else item
+        return cls(str(item)) if not isinstance(item, cls) else item
 
 
 class UserFieldConfiguration(TypedDict):

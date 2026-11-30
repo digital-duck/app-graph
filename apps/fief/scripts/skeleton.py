@@ -127,10 +127,10 @@ def interface(tree: ast.Module) -> list[str]:
         elif isinstance(st, (ast.FunctionDef, ast.AsyncFunctionDef)) and _public(st.name):
             lines.append(_sig(st))
         elif isinstance(st, ast.AnnAssign) and isinstance(st.target, ast.Name) and _public(st.target.id):
-            value = f" = {_short(ast.unparse(st.value), 80)}" if st.value else ""
-            lines.append(f"{st.target.id}: {_short(ast.unparse(st.annotation), 80)}{value}")
+            value = f" = {_short(ast.unparse(st.value), 1000)}" if st.value else ""
+            lines.append(f"{st.target.id}: {_short(ast.unparse(st.annotation), 200)}{value}")
         elif isinstance(st, ast.Assign) and all(isinstance(t, ast.Name) and _public(t.id) for t in st.targets):
-            lines.append(f"{', '.join(ast.unparse(t) for t in st.targets)} = {_short(ast.unparse(st.value), 100)}")
+            lines.append(f"{', '.join(ast.unparse(t) for t in st.targets)} = {_short(ast.unparse(st.value), 1000)}")
     return lines
 
 
@@ -288,6 +288,15 @@ def main() -> None:
             print(f"kept     {path} (exists; --force to overwrite)")
             continue
         path.parent.mkdir(parents=True, exist_ok=True)
+        if path.exists():                                   # keep what a person wrote: defines and contracts
+            old = ((yaml.safe_load(path.read_text()) or {}).get("form") or {}).get("nodes") or {}
+            for nid, node in nodes_by_part[part].items():
+                before = old.get(nid) or {}
+                if before.get("defines") and not str(before["defines"]).startswith("TODO"):
+                    node["defines"] = before["defines"]
+                contract = (before.get("spec") or {}).get("contract")
+                if contract and not str(contract).startswith("TODO"):
+                    node["spec"]["contract"] = _Literal(contract) if "\n" in contract else contract
         back = "../" * part.count("/")
         doc = {
             "blueprint": {"id": f"fief_{part.replace('/', '_')}", "schema_version": "2.2", "graph_schema_version": "2.1",

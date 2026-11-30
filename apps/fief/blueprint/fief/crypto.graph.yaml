@@ -18,7 +18,7 @@ form:
     crypto_access_token:
       kind: module
       file: fief/crypto/access_token.py
-      defines: 'TODO: what fief.crypto.access_token is for'
+      defines: Signing and reading OAuth2 access tokens (JWT, RS256)
       composed_of:
       - python
       depends_on:
@@ -29,19 +29,31 @@ form:
           class InvalidAccessToken(Exception)
           def generate_access_token(key: jwk.JWK, host: str, client: Client, authenticated_at: datetime, acr: ACR, user: User, scope: list[str], permissions: list[str], lifetime_seconds: int) -> str
           def read_access_token(key: jwk.JWK, token: str) -> dict[str, Any]
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - InvalidAccessToken(Exception)
+          - generate_access_token(key, host, client, authenticated_at, acr, user, scope: list[str], permissions: list[str],
+            lifetime_seconds) -> str: iat = int(now(UTC).timestamp()), exp = iat + lifetime_seconds; claims {"iss": host, "sub":
+            str(user.id), "aud": [client.client_id], "exp", "iat", "auth_time": int(authenticated_at.timestamp()), "acr":
+            str(acr), "azp": client.client_id, "scope": " ".join(scope), "permissions": permissions}; jwcrypto
+            jwt.JWT(header={"alg": "RS256", "kid": key["kid"]}, claims=claims), make_signed_token(key), serialize()
+          - read_access_token(key, token) -> json.loads(jwt.JWT(jwt=token, key=key).claims); any jwcrypto JWException becomes
+            InvalidAccessToken, raised from it
       source_lines: 54
     crypto_code_challenge:
       kind: module
       file: fief/crypto/code_challenge.py
-      defines: 'TODO: what fief.crypto.code_challenge is for'
+      defines: PKCE code verifiers and challenges
       composed_of:
       - python
       spec:
         interface: |
           def get_code_verifier_hash(verifier: str) -> str
           def verify_code_verifier(verifier: str, challenge: str, method: str) -> bool
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - get_code_verifier_hash(verifier) -> the urlsafe base64 of the SHA-256 of verifier (utf-8), without its trailing "="
+            (the last character removed)
+          - verify_code_verifier(verifier, challenge, method): "plain" -> secrets.compare_digest(verifier, challenge);
+            "S256" -> compare_digest(get_code_verifier_hash(verifier), challenge); any other method -> False
       source_lines: 20
     crypto_encryption:
       kind: module
@@ -67,7 +79,7 @@ form:
     crypto_id_token:
       kind: module
       file: fief/crypto/id_token.py
-      defines: 'TODO: what fief.crypto.id_token is for'
+      defines: Signing (and optionally encrypting) OpenID Connect ID tokens
       composed_of:
       - python
       depends_on:
@@ -77,7 +89,16 @@ form:
         interface: |
           def generate_id_token(signing_key: jwk.JWK, host: str, client: Client, authenticated_at: datetime, acr: ACR, user: User, lifetime_seconds: int, *, nonce: str | None=None, c_hash: ...) -> str
           def get_validation_hash(value: str) -> str
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - generate_id_token(signing_key, host, client, authenticated_at, acr, user, lifetime_seconds, *, nonce=None, c_hash=None,
+            access_token=None, encryption_key=None) -> str: claims = {**user.get_claims(), "iss": host, "aud":
+            [client.client_id], "exp", "iat", "auth_time", "acr": str(acr), "azp": client.client_id} (iat/exp as for access
+            tokens); add "nonce" and "c_hash" when given, and "at_hash": get_validation_hash(access_token) when an access token is
+            given. Sign as RS256 with header kid = signing_key["kid"]. With an encryption_key, wrap the signed token's
+            serialization in a JWT with header {"alg": "RSA-OAEP-256", "enc": "A256CBC-HS512", "kid": encryption_key["kid"]},
+            make_encrypted_token(encryption_key) and return that (a nested JWT); otherwise return the signed token
+          - get_validation_hash(value) -> the urlsafe base64 of the first half of SHA-256(value utf-8), without the trailing "=="
+            (the last two characters removed), as a str (OpenID's at_hash/c_hash)
       source_lines: 98
     crypto_jwk:
       kind: module
@@ -104,7 +125,7 @@ form:
     crypto_password:
       kind: module
       file: fief/crypto/password.py
-      defines: 'TODO: what fief.crypto.password is for'
+      defines: Hashing and checking user passwords
       composed_of:
       - python
       spec:
@@ -115,12 +136,16 @@ form:
               def hash(self, password: str) -> str
               def generate(self) -> str
           password_helper = PasswordHelper()
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - PasswordHelper: password_hash = pwdlib PasswordHash((BcryptHasher(), Argon2Hasher())) (bcrypt first: new hashes are
+            bcrypt, argon2 hashes still verify); verify_and_update(plain, hashed) -> (valid, updated hash or None) from
+            password_hash.verify_and_update; hash(password) -> password_hash.hash(password); generate() -> secrets.token_urlsafe()
+          - module-level password_helper = PasswordHelper()
       source_lines: 24
     crypto_token:
       kind: module
       file: fief/crypto/token.py
-      defines: 'TODO: what fief.crypto.token is for'
+      defines: Opaque tokens stored only as their HMAC hash
       composed_of:
       - python
       depends_on:
@@ -129,12 +154,15 @@ form:
         interface: |
           def get_token_hash(token: str, *, secret: str=settings.secret.get_secret_value()) -> str
           def generate_token(*, secret: str=settings.secret.get_secret_value()) -> tuple[str, str]
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - get_token_hash(token, *, secret=settings.secret.get_secret_value()) -> HMAC-SHA256(secret utf-8, token utf-8) hexdigest
+          - generate_token(*, secret=same default) -> (token, its hash), token = secrets.token_urlsafe(); only the hash is stored
+          - the secret defaults are evaluated at import, from settings
       source_lines: 26
     crypto_verify_code:
       kind: module
       file: fief/crypto/verify_code.py
-      defines: 'TODO: what fief.crypto.verify_code is for'
+      defines: Short email-verification codes stored only as their HMAC hash
       composed_of:
       - python
       depends_on:
@@ -143,7 +171,10 @@ form:
         interface: |
           def get_verify_code_hash(code: str, *, secret: str=settings.secret.get_secret_value()) -> str
           def generate_verify_code(*, length: int=settings.email_verification_code_length, secret: str=settings.secret.get_secret_value()) -> tuple[str, str]
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - get_verify_code_hash(code, *, secret=settings.secret.get_secret_value()) -> HMAC-SHA256 hexdigest, as get_token_hash
+          - generate_verify_code(*, length=settings.email_verification_code_length, secret=same) -> (code, its hash), the code
+            `length` characters drawn with secrets.choice from string.ascii_uppercase + string.digits
       source_lines: 30
 verification: []
 test_conftest: tests/conftest_layers.py

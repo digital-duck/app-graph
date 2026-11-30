@@ -28,7 +28,6 @@ class Base(DeclarativeBase):
     )
 
     def __init_subclass__(cls) -> None:
-        tablename = getattr(cls, "__tablename__", None)
-        if isinstance(tablename, str):
-            cls.__tablename__ = get_prefixed_tablename(tablename)
+        if hasattr(cls, "__tablename__"):
+            cls.__tablename__ = get_prefixed_tablename(cls.__tablename__)
         super().__init_subclass__()
