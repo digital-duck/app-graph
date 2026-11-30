@@ -115,6 +115,12 @@ def _validate_one(graph_yaml: str) -> None:
                 continue
             errors.append(f"import {alias!r}: graph not found at {comp_path}")
             continue
+        from appgraph.build.blueprint import component_id, in_component_folder
+        # blueprint/<id>/x.graph.yaml: the folder names the component (and its output folder); flat-layout imports
+        # may alias freely (physics_app's `simulator` for physics_simulator.graph.yaml)
+        if in_component_folder(comp_path) and component_id(comp_path) != alias:
+            warnings.append(f"import {alias!r}: builds into a folder named {component_id(comp_path)!r} (from where "
+                            f"{imp.get('graph')} sits); name the import {component_id(comp_path)!r} or move the graph")
         try:
             comp = load_domain(comp_path)
             imported[alias] = comp

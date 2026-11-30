@@ -5,6 +5,7 @@ Component and system metadata (`tech_profile`, `port`, `imports`, `ports`, `appl
 """
 from __future__ import annotations
 
+import os
 import re
 from pathlib import Path
 from typing import Any
@@ -202,15 +203,40 @@ def component_graph_path(system_yaml: str | Path, entry: dict) -> str:
     return str((Path(system_yaml).parent / entry["graph"]).as_posix())
 
 
+def _blueprint_dir(graph_yaml: str | Path) -> Path | None:
+    """The nearest folder named blueprint/ holding this graph (its own folder or an ancestor), or None."""
+    p = Path(graph_yaml).resolve().parent
+    return next((d for d in (p, *p.parents) if d.name == "blueprint"), None)
+
+
+def in_component_folder(component_graph: str | Path) -> bool:
+    """True for the folder-per-component layout: the graph sits in a folder under blueprint/, not in blueprint/ itself."""
+    p = Path(component_graph).resolve()
+    bp = _blueprint_dir(p)
+    return bp is not None and p.parent != bp
+
+
+def component_id(component_graph: str | Path) -> str:
+    """A component's name, which is also its output folder's: the folder directly under blueprint/ when the graph sits
+    in one (blueprint/backend/app.graph.yaml -> backend), else the file name (blueprint/backend.graph.yaml -> backend)."""
+    p = Path(component_graph).resolve()
+    if in_component_folder(p):
+        return p.relative_to(_blueprint_dir(p)).parts[0]
+    return p.name.removesuffix(".graph.yaml")
+
+
 def component_output_dir(component_graph: str | Path, output_dir: str | Path = "") -> str:
-    """apps/<app>/blueprint/backend.graph.yaml -> apps/<app>/backend (generated code sits beside blueprint/, not in it),
-    or <output_dir>/backend when output_dir is given."""
-    p = Path(component_graph)
-    component_id = p.name.removesuffix(".graph.yaml")
+    """apps/<app>/blueprint/backend.graph.yaml or apps/<app>/blueprint/backend/app.graph.yaml -> apps/<app>/backend
+    (generated code sits beside blueprint/, never in it), or <output_dir>/backend when output_dir is given."""
+    cid = component_id(component_graph)
     if str(output_dir).strip():
-        return str(Path(output_dir) / component_id)
-    app_root = p.parent.parent if p.parent.name == "blueprint" else p.parent
-    return str(app_root / component_id)
+        return str(Path(output_dir) / cid)
+    p = Path(component_graph)
+    bp = _blueprint_dir(p)
+    app_root = bp.parent if bp is not None else p.resolve().parent
+    if bp is not None and not Path(component_graph).is_absolute():   # keep a relative path relative, as before
+        app_root = Path(os.path.relpath(app_root))
+    return str(app_root / cid)
 
 
 def components(system_yaml: str | Path, output_dir: str | Path = "") -> list[dict[str, str]]:

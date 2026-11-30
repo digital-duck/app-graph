@@ -9,6 +9,10 @@ lives under `apps/<app>/blueprint/` (mandatory convention since 2026-08-13, see
 `docs/DEV/BUILD/blueprint-schema-v2.2.md`'s "blueprint/ subfolder convention" addendum) —
 generated code sits at `apps/<app>/<component>/`, a sibling of `blueprint/`, never inside it.
 
+A component graph may also sit in its own folder (`blueprint/backend/app.graph.yaml`); the folder names the
+component and its output folder, and `settings.yaml` files merge from `blueprint/` down. See
+`docs/DEV/BUILD/blueprint-schema-v2.2.md` §6, "Folder-per-component layout". All apps below use the flat layout.
+
 ## Reference apps ported from `graph-driven-workflow/apps/SPL/`
 
 Source repo has 8 apps total: `todo`, `dispatch`, `expense`, `fastapi`, `fullstack`, `kanban`,

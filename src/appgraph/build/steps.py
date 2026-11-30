@@ -121,7 +121,7 @@ def build_summary(component_graph: str, tech_profile: str, output_dir: str, mani
     result = verify.as_result(test)
     status = verify.test_status(result)
     now = datetime.now(timezone.utc)
-    name = Path(component_graph).name.removesuffix(".graph.yaml")
+    name = blueprint.component_id(component_graph)
     path = Path(log_dir).expanduser() / f"build_component-{name}-{now.strftime('%Y%m%dT%H%M%S%f')}.md"
     lines = [f"# Component build: {name}", "", f"- blueprint: {component_graph}", f"- profile: {tech_profile}",
              f"- output: {output_dir}", f"- finished: {now.isoformat(timespec='seconds')}",

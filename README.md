@@ -127,7 +127,7 @@ All three follow the same rules:
 - Every run has a cap on model calls.
 - Each run writes a log under `~/app-graph/logs/`.
 
-Generated code is cached per node in `<output>/.agr_cache/` (graph-code's `.spl_cache/` has the same keys and layout: rename the folder to reuse it). `extract --llm` keeps a checkpoint, so a pass that died partway resumes where it stopped.
+Generated code is cached per node in `<output>/.agr_cache/`. A node's key is its spec plus its dependencies' keys, so editing one spec regenerates that node and everything downstream of it, and nothing else. A repair that makes the tests pass is cached too. A cache written by graph-code (`.spl_cache/`, keyed on the spec alone) is read once if you rename the folder, then re-filed under the new keys. `extract --llm` keeps a checkpoint, so a pass that died partway resumes where it stopped.
 
 The deterministic work happens outside the recipes, in `appgraph.build`: reading the blueprint, caching, writing, verifying and running tests. These are plain Python functions. A recipe calls them as `python -m appgraph.build.tool STEP`.
 
