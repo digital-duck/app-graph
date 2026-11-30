@@ -200,3 +200,25 @@ def test_a_part_can_opt_in_to_build_what_its_tests_need(parts):
     blueprint._GRAPH_CACHE.clear()
     assert {"user", "user_manager", "settings", "acr"} <= blueprint.build_set(graph)
     assert "tests/test_models_user.py" in blueprint.selected_tests(graph)
+
+
+def test_a_package_module_may_only_import_what_the_package_has(parts):
+    """fief's dashboard imported an invented fief.tasks.utils and schemas.oauth_provider.OAuthProviderRead: 730 tests
+    failed at collection. The per-node check names each such import, so the model gets feedback it can act on."""
+    from appgraph.build import verify
+    code = ("from pkg.settings import Settings\nfrom pkg.services.acr import ACR\nfrom pkg import models\n"
+            "from pkg.tasks.utils import slug\nfrom pkg.models.user import Nope\nfrom os import path\n")
+    assert verify.package_import_problems(parts / "services.graph.yaml", "user_manager", code) == [
+        "no module pkg.tasks.utils", "pkg.models.user has no Nope"]
+    assert verify.package_import_problems(parts / "services.graph.yaml", "user_manager", code.split("from pkg.tasks")[0]) == []
+
+
+def test_attribute_access_through_a_package_module_is_checked_too(parts):
+    """`from fief import schemas` then `schemas.role.RoleRead`: the name after the deepest module must exist."""
+    from appgraph.build import verify
+    g = parts / "services.graph.yaml"
+    ok = "from pkg import models\nimport pkg.services.acr\n\nx = models.user.User\ny = pkg.services.acr.ACR\n"
+    assert verify.package_import_problems(g, "user_manager", ok) == []
+    bad = "from pkg import models\nimport pkg.services.acr\n\nx = models.user.UserRead\ny = pkg.services.acr.Nope\n"
+    assert verify.package_import_problems(g, "user_manager", bad) == ["pkg.models.user has no UserRead",
+                                                                      "pkg.services.acr has no Nope"]
