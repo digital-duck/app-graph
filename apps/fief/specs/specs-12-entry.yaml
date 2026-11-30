@@ -1,0 +1,109 @@
+apps_init:
+  defines: The fief.apps package, exposing the three applications
+  contract: |
+    - api_app, auth_app, dashboard_app imported as `app` from fief.apps.api.app, fief.apps.auth.app and
+      fief.apps.dashboard.app; __all__ = ["api_app", "auth_app", "dashboard_app"]
+
+lifespan:
+  defines: The server's startup and shutdown
+  contract: |
+    - LifespanState(TypedDict): main_async_session_maker: Any, server_id: str
+    - lifespan(app) (contextlib.asynccontextmanager): init_logger(); main_engine = create_main_engine();
+      logger.info("Fief Server started", version=__version__); when settings.telemetry_enabled, logger.warning("Telemetry
+      is enabled.\nWe will collect data to better understand how Fief is used and improve the project.\nYou can opt-out by
+      setting the environment variable `TELEMETRY_ENABLED=false`.\nRead more about Fief's telemetry here:
+      https://docs.fief.dev/telemetry") and tasks.send_task(tasks.heartbeat); yield {"main_async_session_maker":
+      create_main_async_session_maker(main_engine), "server_id": get_server_id()} (FastAPI puts it on request.state);
+      then await main_engine.dispose() and logger.info("Fief Server stopped")
+
+app:
+  defines: The fief server - the three applications mounted under one ASGI app
+  contract: |
+    - at import: sentry_sdk.init(dsn=settings.sentry_dsn_server, environment=settings.environment.value,
+      traces_sample_rate=0.1, release=__version__, integrations=[RedisIntegration()])
+    - app = FastAPI(lifespan=lifespan, openapi_url=None); middlewares SentryAsgiMiddleware, then
+      XForwardedHostMiddleware(trusted_hosts=os.environ.get("FORWARDED_ALLOW_IPS", "127.0.0.1"))
+    - GET /admin -> RedirectResponse("/admin/", 308)
+    - GET /healthz (session from get_main_async_session): execute select(1), SQLAlchemyError -> HTTPException(503,
+      APIErrorCode.SERVER_DATABASE_NOT_AVAILABLE); redis_broker.client.ping(), RedisError -> 503
+      SERVER_REDIS_NOT_AVAILABLE; else {"message": "Everything is ready, my lord 🏰"}
+    - mounts, in this order: "/admin/api" api_app, "/admin" dashboard_app, "/" auth_app; __all__ = ["app"]
+
+scheduler:
+  defines: The periodic jobs
+  contract: |
+    - schedule(): an APScheduler BlockingScheduler with tasks.cleanup.send and tasks.heartbeat.send each on
+      CronTrigger.from_crontab("0 0 * * *"); start it; KeyboardInterrupt -> scheduler.shutdown()
+
+worker:
+  defines: The Dramatiq worker entry point
+  contract: |
+    - at import: sentry_sdk.init(dsn=settings.sentry_dsn_worker, environment=settings.environment.value,
+      release=__version__, integrations=[sentry_dramatiq.DramatiqIntegration(), RedisIntegration()]); init_logger();
+      logger.info("Fief Worker started", version=__version__)
+    - imports fief.tasks (registering the actors) and re-exports it: __all__ = ["tasks"]
+
+cli_quickstart:
+  defines: The `fief quickstart` command - generating the secrets and environment to get started
+  contract: |
+    - add_commands(app: typer.Typer) -> app, adding the command `quickstart` and an empty @app.callback()
+    - quickstart(user_email (Option, prompt), user_password (Option, prompt, confirmation_prompt, hide_input), docker:
+      bool = False, port: int = 8000, host: str = "localhost", ssl: bool = False), help texts as in fief: the password must
+      pass PasswordValidation.validate(password, min_length=8, min_score=3), else typer.secho("Sorry, your password does
+      not meet our complexity requirements. Please re-run with a more complex password.", fg=RED), print(f"Error message:
+      {message}") for each message, and Exit(code=1)
+    - typer.secho("⚠️  Be sure to save the generated secrets somewhere safe for subsequent runs. Otherwise, you may lose
+      access to the data.", bold=True, fg="red", err=True)
+    - variables: SECRET secrets.token_urlsafe(64), FIEF_CLIENT_ID and FIEF_CLIENT_SECRET token_urlsafe(), ENCRYPTION_KEY
+      generate_key().decode("utf-8"), PORT port, FIEF_DOMAIN f"{host}:{port}", FIEF_MAIN_USER_EMAIL, FIEF_MAIN_USER_PASSWORD;
+      without ssl also False for CSRF_COOKIE_SECURE, SESSION_DATA_COOKIE_SECURE, USER_LOCALE_COOKIE_SECURE,
+      LOGIN_HINT_COOKIE_SECURE, LOGIN_SESSION_COOKIE_SECURE, REGISTRATION_SESSION_COOKIE_SECURE, SESSION_COOKIE_SECURE,
+      FIEF_ADMIN_SESSION_COOKIE_SECURE
+    - with docker: echo " \\\n  ".join(["docker run", "--name fief-server", f"-p {port}:{port}", "-d", one
+      f'-e "{name}={value}"' per variable, "ghcr.io/fief-dev/fief:latest"]); else echo
+      f"{typer.style(name, bold=True)}={value}" per variable
+
+cli_admin:
+  defines: The admin CLI commands - create admins and API keys, migrate, run the server and the worker
+  contract: |
+    - asyncio_command(f): a functools.wraps wrapper running asyncio.run(f(*args, **kwargs))
+    - at import: engine = create_main_engine(); initializer = Initializer(engine, settings)
+    - add_commands(app) -> app, adding:
+      "create-admin" (user_email Option required; user_password Option prompted with confirmation, hidden):
+      initializer.create_admin, echo "Admin created"; DefaultTenantDoesNotExist -> secho("Default tenant does not exist.
+      Please run 'fief migrate'", fg="red"), Exit(1); UserAlreadyExistsError -> "User already exists", Exit(1);
+      InvalidPasswordError -> f"Invalid password: {', '.join(map(str, e.messages))}" in red, Exit(1);
+      "create-admin-api-key" (token Argument): create_admin_api_key, "Admin API key created"; AdminAPIKeyAlreadyExists ->
+      "Admin API key already exists", Exit(1);
+      "grant-admin-role" (user_email Argument): grant_admin_role, "Admin role granted"; DefaultTenantDoesNotExist as
+      above; UserDoesNotExist -> "User does not exist"; UserRoleAlreadyExists -> "User already has the admin role"; each
+      Exit(1);
+      "info": secho(f"Fief version: {__version__}", bold=True), secho("Settings", bold=True), then f"{key}: {value}" for
+      settings.model_dump();
+      "migrate": migrate_schema(engine) then initializer.init_all();
+      "run-server" (context_settings allow_extra_args and ignore_unknown_options; host "0.0.0.0"; migrate, create_main_user,
+      create_main_admin_api_key options default True; app option default os.environ.get("FIEF_ASGI_APP_PATH",
+      "fief.app:app")): before starting, asyncio.run of: migrate + init_all when migrate; when create_main_user, the
+      admin from settings.fief_main_user_email / fief_main_user_password (secret value or None): no email -> secho("Admin
+      email not provided in settings. Skipping its creation.", fg=YELLOW); else create_admin with the same messages as
+      create-admin except UserAlreadyExistsError -> echo "Admin already exists" (no exit); when
+      create_main_admin_api_key, settings.fief_main_admin_api_key: None -> "Admin API key not provided in settings.
+      Skipping its creation." (yellow); else create it ("Admin API key created"; AdminAPIKeyAlreadyExists -> secho("This
+      admin API key already exists")). Then uvicorn: ctx = uvicorn.main.make_context(None, [*ctx.args, app], parent=ctx);
+      ctx.forward(uvicorn.main, app=app, host=host, port=settings.port);
+      "run-worker" (same context settings, add_help_option=False; worker default env FIEF_WORKER_PATH or "fief.worker";
+      scheduler default env FIEF_SCHEDULER_PATH or "fief.scheduler:schedule"): parser =
+      dramatiq.cli.make_argument_parser(); dramatiq.cli.main(parser.parse_args(ctx.args + [worker, f"-f{scheduler}"]))
+
+cli___main__:
+  defines: The `fief` command-line entry point
+  contract: |
+    - settings_validation_errors: ValidationError | None = None (module global)
+    - CustomUnknownCommandGroup(typer.core.TyperGroup).resolve_command(ctx, args): the parent's; on click UsageError,
+      when settings_validation_errors is set, typer.echo(f"{typer.style('Some settings are invalid or missing.',
+      fg='red')}\n{str(settings_validation_errors)}", err=True) and raise typer.Exit(code=1) from it; else re-raise
+      (the admin commands need valid settings; quickstart does not)
+    - app = typer.Typer(help="Commands to manage your Fief instance.", cls=CustomUnknownCommandGroup); app =
+      fief.cli.quickstart.add_commands(app); then, in try: import add_commands from fief.cli.admin (importing it validates
+      the settings) and app = add_commands(app); a pydantic ValidationError is stored in settings_validation_errors
+    - if __name__ == "__main__": app()

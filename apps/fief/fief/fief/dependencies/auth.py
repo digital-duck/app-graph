@@ -1,4 +1,4 @@
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import TypedDict
 
 from fastapi import Cookie, Depends, HTTPException, Query, Request, Response, status
@@ -15,7 +15,7 @@ from fief.exceptions import (
     LoginException,
 )
 from fief.locale import gettext_lazy as _
-from fief.models import Client, LoginSession, SessionToken, Tenant, Theme
+from fief.models import Client, Grant, LoginSession, SessionToken, Tenant, Theme
 from fief.repositories import (
     ClientRepository,
     GrantRepository,
@@ -35,7 +35,7 @@ from fief.settings import settings
 async def get_authorize_client(
     client_id: str | None = Query(None),
     tenant: Tenant = Depends(get_current_tenant),
-    repository: ClientRepository = Depends(ClientRepository),
+    repository: ClientRepository = Depends(get_repository(ClientRepository)),
 ) -> Client:
     if client_id is None:
         raise AuthorizeException(
@@ -43,7 +43,6 @@ async def get_authorize_client(
         )
 
     client = await repository.get_by_client_id_and_tenant(client_id, tenant.id)
-
     if client is None:
         raise AuthorizeException(
             AuthorizeError.get_invalid_client(_("Unknown client"))
@@ -138,6 +137,7 @@ async def get_nonce(
             response_mode,
             state,
         )
+
     return nonce
 
 
@@ -155,9 +155,8 @@ async def get_authorize_scope(
             state,
         )
 
-    scope_list = scope.split()
-
-    if "openid" not in scope_list:
+    scopes = scope.split()
+    if "openid" not in scopes:
         raise AuthorizeRedirectException(
             AuthorizeRedirectError.get_invalid_scope(
                 _('scope should contain "openid"')
@@ -167,7 +166,7 @@ async def get_authorize_scope(
             state,
         )
 
-    return scope_list
+    return scopes
 
 
 async def get_authorize_prompt(
@@ -177,7 +176,7 @@ async def get_authorize_prompt(
     response_mode: str = Depends(get_authorize_response_mode),
     state: str | None = Depends(get_authorize_state),
 ) -> str | None:
-    if prompt is not None and prompt not in ["none", "login", "consent"]:
+    if prompt is not None and prompt not in ("none", "login", "consent"):
         raise AuthorizeRedirectException(
             AuthorizeRedirectError.get_invalid_request(
                 _('prompt should either be "none", "login" or "register"')
@@ -187,7 +186,7 @@ async def get_authorize_prompt(
             state,
         )
 
-    if prompt in ["none", "consent"] and session_token is None:
+    if prompt in ("none", "consent") and session_token is None:
         raise AuthorizeRedirectException(
             AuthorizeRedirectError.get_login_required(_("User is not logged in")),
             redirect_uri,
@@ -204,7 +203,7 @@ async def get_authorize_screen(
     response_mode: str = Depends(get_authorize_response_mode),
     state: str | None = Depends(get_authorize_state),
 ) -> str:
-    if screen not in ["login", "register"]:
+    if screen not in ("login", "register"):
         raise AuthorizeRedirectException(
             AuthorizeRedirectError.get_invalid_request(
                 _('screen should either be "login" or "register"')
@@ -213,6 +212,7 @@ async def get_authorize_screen(
             response_mode,
             state,
         )
+
     return screen
 
 
@@ -226,7 +226,7 @@ async def get_authorize_code_challenge(
     if code_challenge is None:
         return None
 
-    if code_challenge_method is None or code_challenge_method not in ["plain", "S256"]:
+    if code_challenge_method not in ("plain", "S256"):
         raise AuthorizeRedirectException(
             AuthorizeRedirectError.get_invalid_request(
                 _("Unsupported code_challenge_method")
@@ -242,8 +242,10 @@ async def get_authorize_code_challenge(
 async def get_authorize_acr(acr_values: str | None = Query(None)) -> ACR:
     if acr_values is not None:
         for value in acr_values.split():
-            if value in list(ACR):
+            try:
                 return ACR(value)
+            except ValueError:
+                continue
     return ACR.LEVEL_ZERO
 
 
@@ -255,8 +257,8 @@ async def has_valid_session_token(
         return False
 
     if max_age is not None:
-        session_age = datetime.now(UTC) - session_token.created_at
-        return session_age.total_seconds() < max_age
+        age = datetime.now(UTC) - session_token.created_at
+        return age < timedelta(seconds=max_age)
 
     return True
 
@@ -273,13 +275,13 @@ async def get_optional_login_session(
         return None
 
     login_session = await login_session_repository.get_by_token(token, fresh=False)
-
     if login_session is None or login_session.client.tenant_id != tenant.id:
         raise LoginException(
-            LoginError.get_invalid_session(_("Invalid login session")), fatal=True
+            LoginError.get_invalid_session(_("Invalid login session")),
+            fatal=True,
         )
 
-    if login_session.is_expired:
+    if login_session.expires_at < datetime.now(UTC):
         raise HTTPException(
             status_code=status.HTTP_303_SEE_OTHER,
             headers={
@@ -304,13 +306,14 @@ async def get_login_session(
             ),
             fatal=True,
         )
+
     return login_session
 
 
 async def get_needs_consent(
     login_session: LoginSession = Depends(get_login_session),
     session_token: SessionToken | None = Depends(get_session_token),
-    grant_repository: GrantRepository = Depends(GrantRepository),
+    grant_repository: GrantRepository = Depends(get_repository(GrantRepository)),
 ) -> bool:
     if session_token is None:
         return True
@@ -319,10 +322,13 @@ async def get_needs_consent(
     if client.first_party:
         return False
 
-    grant = await grant_repository.get_by_user_and_client(
+    grant: Grant | None = await grant_repository.get_by_user_and_client(
         session_token.user_id, client.id
     )
-    return grant is None or not set(login_session.scope).issubset(grant.scope)
+    if grant is None:
+        return True
+
+    return not set(login_session.scope).issubset(grant.scope)
 
 
 async def get_consent_prompt(
@@ -331,8 +337,8 @@ async def get_consent_prompt(
     tenant: Tenant = Depends(get_current_tenant),
     authentication_flow: AuthenticationFlow = Depends(get_authentication_flow),
 ) -> str | None:
-    if needs_consent and login_session.prompt == "none":
-        # The cookie deletion is lost with this response: only the stored session matters here.
+    prompt = login_session.prompt
+    if needs_consent and prompt == "none":
         await authentication_flow.delete_login_session(Response(), login_session)
         raise AuthorizeRedirectException(
             AuthorizeRedirectError.get_consent_required(
@@ -343,7 +349,8 @@ async def get_consent_prompt(
             login_session.state,
             tenant,
         )
-    return login_session.prompt
+
+    return prompt
 
 
 class BaseContext(TypedDict):

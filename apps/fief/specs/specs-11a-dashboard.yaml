@@ -1,0 +1,186 @@
+apps_dashboard_app:
+  defines: The admin dashboard application (server-rendered, htmx), mounted at /admin
+  contract: |
+    - app = FastAPI(title="Fief Administration Dashboard", openapi_url=None); middlewares in this order:
+      SecurityHeadersMiddleware, CSRFCookieSetterMiddleware, GZipMiddleware, starlette SessionMiddleware(secret_key=
+      settings.secret.get_secret_value(), session_cookie=settings.session_data_cookie_name, max_age=
+      settings.session_data_cookie_lifetime_seconds, https_only=settings.session_data_cookie_secure)
+    - routers by prefix: permissions /access-control/permissions, roles /access-control/roles, api_keys /api-keys, auth
+      /auth, clients /clients, email_templates /customization/email-templates, themes /customization/themes,
+      oauth_providers /oauth-providers, tenants /tenants, user_fields /user-fields, users /users, webhooks /webhooks
+    - mount "/static" = StaticFiles(directory=STATIC_DIRECTORY) named "dashboard:static"; add every exception handler
+    - GET / (dashboard:index, dependency is_authenticated_admin_session): templates.TemplateResponse(request,
+      "admin/index.html", {**base context}); __all__ = ["app"]
+
+apps_dashboard_responses:
+  defines: A redirect that also tells htmx to navigate
+  contract: |
+    - HXRedirectResponse(RedirectResponse)(url, status_code=200, headers=None, background=None): RedirectResponse's init,
+      then headers["HX-Redirect"] = headers["location"] (status 200 by default: htmx follows the header, not a 3xx)
+
+apps_dashboard_validators:
+  defines: Validating client redirect URLs in dashboard forms
+  contract: |
+    - NotHTTPSURLValidationError(wtforms ValidationError) with message "An HTTPS URL is required."
+    - RedirectURLValidator(validators.Regexp)(message=None): regex r"^(?P<scheme>[a-z]+)://(?P<host>[^\/\?:]+)
+      (?P<port>:[0-9]+)?(?P<path>\/.*?)?(?P<query>\?.*)?$" (one string, no spaces), re.IGNORECASE; __call__(form, field):
+      match = super().__call__(form, field, message or "Invalid URL."); when settings.client_redirect_uri_ssl_required, the
+      scheme is "http" and the host is not is_localhost -> NotHTTPSURLValidationError()
+
+apps_dashboard_exception_handlers:
+  defines: How the dashboard renders HTTP errors
+  contract: |
+    - exception_handlers dict; StarletteHTTPException -> templates.TemplateResponse(request, "admin/error.html",
+      {"status_code": exc.status_code, "detail": exc.detail}, status_code=exc.status_code, headers=getattr(exc, "headers",
+      None)); __all__ = ["exception_handlers"]
+
+apps_dashboard_dependencies:
+  defines: Dashboard page context and the datatable query parameters (paging, ordering, columns, filters)
+  contract: |
+    - get_layout(hx_request: bool = Header(False)) -> "admin/layout_boost.html" for an htmx request, else
+      "admin/layout.html"
+    - BaseContext(TypedDict): layout, hx_target, user (FiefUserInfo); get_base_context(hx_target=Header(None),
+      layout=Depends(get_layout), userinfo=Depends(get_userinfo)) -> {"layout", "hx_target", "user": userinfo}
+    - DatatableColumn(title, slug, renderer_macro, *, ordering=None, renderer_macro_kwargs=None): stores them
+      (renderer_macro_kwargs defaults to {})
+    - DatatableQueryParameters(pagination, ordering, columns, params): limit, skip from pagination; ordering; columns;
+      params. is_ordered(field, way="asc"): the entry whose accessor equals field.split(".") decides (asc when not desc,
+      desc when desc); False when absent. set_pagination(*, limit, skip), toggle_field_ordering(field) (asc -> desc only,
+      desc -> no ordering, unordered -> asc only), toggle_column(column) (remove if present, else append), set_param(name,
+      value) (None removes) each return a new instance, never mutate. __str__: urlencode of {"limit", "skip", "ordering":
+      comma-joined fields with "-" for desc and "." joining accessors, **params} plus "columns" comma-joined when any
+    - DatatableQueryParametersGetter(default_columns, params=None): __call__(request, pagination=Depends(get_pagination),
+      ordering=Depends(OrderingGetter()), columns: str | None = Query(None)) -> DatatableQueryParameters(pagination,
+      ordering, columns.lower().split(",") or default_columns, {each named param present in request.query_params})
+
+apps_dashboard_forms_api_key: {defines: The admin API key creation form, contract: "- the form exactly as the interface shows"}
+apps_dashboard_forms_email_template: {defines: The email template edit form, contract: "- the form exactly as the interface shows"}
+apps_dashboard_forms_permission: {defines: The permission creation form, contract: "- the form exactly as the interface shows (labels, validators, placeholders)"}
+apps_dashboard_forms_client: {defines: The client forms, contract: "- the forms exactly as the interface shows (fields, choices, coerce, defaults, validators, min_entries)"}
+apps_dashboard_forms_role: {defines: The role forms, contract: "- the forms exactly as the interface shows"}
+apps_dashboard_forms_tenant: {defines: The tenant forms, contract: "- the forms exactly as the interface shows (fields, validators, filters, descriptions)"}
+apps_dashboard_forms_webhook: {defines: The webhook forms, contract: "- the forms exactly as the interface shows; events choices = [event.key() for event in WEBHOOK_EVENTS]"}
+apps_dashboard_forms_theme:
+  defines: The theme forms
+  contract: |
+    - the forms exactly as the interface shows; ThemePagePreviewForm subclasses plain wtforms Form (no CSRF): it only
+      selects which page the preview shows
+apps_dashboard_forms_oauth_provider:
+  defines: The OAuth provider forms
+  contract: |
+    - the fields exactly as the interface shows
+    - BaseOAuthProviderForm.__init__(formdata=None, obj=None, prefix="", data=None, meta=None, **kwargs): after the parent
+      init, delete the openid_configuration_endpoint field (del self.openid_configuration_endpoint) unless
+      self.provider.data is AvailableOAuthProvider.OPENID
+    - OAuthProviderUpdateForm.__init__ (same signature): after its parent's, del self.provider (the provider cannot change)
+apps_dashboard_forms_user:
+  defines: The user forms, with the custom user fields added per tenant configuration
+  contract: |
+    - the fields exactly as the interface shows
+    - BaseUserForm.get_form_class(user_fields) classmethod (async): a fresh wtforms Form subclass UserFormFields with one
+      attribute per field (slug -> fief.forms.get_form_field(field)), and returns a fresh subclass UserForm(cls) with
+      fields = FormField(UserFormFields) (default separator)
+apps_dashboard_forms_user_field:
+  defines: The custom user field forms, whose configuration sub-form depends on the field type
+  contract: |
+    - FormFieldValueLabelTuple(FormField): process(formdata, data=unset_value, extra_filters=None) turns a (value, label)
+      tuple into {"value", "label"} (empty dict for no data) before the parent's process; populate_obj(obj, name) sets the
+      attribute to (form.value.data, form.label.data); the data property returns that tuple
+    - SettableDict(dict) whose __setattr__ stores into the dict; FormFieldPopulateJSON(FormField).populate_obj(obj, name):
+      populate a SettableDict from the sub-form and set it as the attribute (a JSON column)
+    - the configuration forms and CONFIGURATION_FORM_CLASS_MAP exactly as the interface shows;
+      UserFieldConfigurationBase.set_dynamic_parameters() does nothing; UserFieldConfigurationChoice's sets
+      default.choices = [("", "")] + [(key, value) for (key, value) in data["choices"] if value is not None] when
+      choices is not None
+    - UserFieldCreateForm.get_form_class(request) classmethod (async): build cls(formdata (await request.form() for
+      POST/PUT/PATCH, else None), meta={"request": request}); when its data["type"] is in CONFIGURATION_FORM_CLASS_MAP
+      return a fresh subclass UserFieldForm(UserFieldCreateForm) with configuration = FormFieldPopulateJSON(that
+      configuration form), else cls. Its `type` field is declared after that method, as the interface shows
+    - UserFieldUpdateForm.get_form_class(user_field) classmethod (async): a subclass with configuration =
+      FormFieldPopulateJSON(CONFIGURATION_FORM_CLASS_MAP[user_field.type])
+
+# routers: the dashboard pattern is prepended to each router contract by the script that applies this file
+apps_dashboard_routers_permissions:
+  defines: Dashboard pages for permissions
+  contract: |
+    - columns: Name (slug name, macro name_column, ordering name), Codename (codename, codename_column, codename), Actions
+      (actions, actions_column); default columns ["name", "codename", "actions"]; list context key "permissions";
+      templates admin/permissions/list.html, list_combobox.html (HX-Combobox), delete.html
+    - get_form_helper(request, template=Depends(get_list_template), list_context, context) -> FormHelper(
+      PermissionCreateForm, template, request, context {**context, **list_context}) after awaiting get_form()
+    - GET/POST / (dashboard.permissions:list): a valid submit whose codename exists -> append "A permission already
+      exists with this codename. A codename must be unique within your server." to the codename errors and
+      get_error_response(same text, "permission_codename_already_exists"); else Permission(), form.populate_obj, create,
+      log OBJECT_CREATED, trigger PermissionCreated with schemas.permission.Permission, HXRedirectResponse(
+      url_for("dashboard.permissions:list"), 201, headers X-Fief-Object-Id); otherwise get_response()
+    - GET/DELETE /{id}/delete (dashboard.permissions:delete; also takes the form helper): DELETE -> delete, log, trigger
+      PermissionDeleted, HXRedirectResponse(list, 204); GET -> "admin/permissions/delete.html" with {**form_helper.context,
+      "permission": permission}
+apps_dashboard_routers_api_keys:
+  defines: Dashboard pages for admin API keys
+  contract: |
+    - columns: Name (name, name_column, ordering name), Created at (created_at, created_at_column, ordering created_at),
+      Actions (actions, actions_column); defaults ["name", "created_at", "actions"]; list context key "api_keys"
+    - GET / (dashboard.api_keys:list) -> "admin/api_keys/list.html"
+    - GET/POST /create (dashboard.api_keys:create): FormHelper(APIKeyCreateForm, "admin/api_keys/create.html"); valid
+      submit -> token, hash = generate_token(); AdminAPIKey(token=hash) populated from the form, created, logged
+      OBJECT_CREATED (no webhook); render "admin/api_keys/token.html" with {**context, **list_context, "api_key", "token"},
+      201, X-Fief-Object-Id (the token is shown once)
+    - GET/DELETE /{id}/delete (dashboard.api_keys:delete): DELETE -> delete, log, HXRedirectResponse(list, 204); GET ->
+      "admin/api_keys/delete.html" with "api_key"
+apps_dashboard_routers_auth:
+  defines: The dashboard's own login through fief (Fief-ception)
+  contract: |
+    - router = APIRouter() (no admin dependency on the router)
+    - GET /login (dashboard.auth:login; screen query "login"): 302 to await fief.auth_url(redirect_uri=
+      str(request.url_for("dashboard.auth:callback")), scope=["openid"], extras_params={"screen": screen})
+    - GET /callback (dashboard.auth:callback; code required): tokens, userinfo = await fief.auth_callback(code, the same
+      callback URL); fief.validate_access_token(tokens["access_token"], required_permissions=[ADMIN_PERMISSION_CODENAME]),
+      FiefAccessTokenMissingPermission -> HTTPException(403); token, hash = generate_token(); create AdminSessionToken(
+      token=hash, raw_tokens=json.dumps(tokens), raw_userinfo=json.dumps(userinfo)); 302 to "/admin/" setting cookie
+      settings.fief_admin_session_cookie_name = token (domain, secure from the fief_admin_session_cookie_ settings,
+      httponly=True)
+    - GET /profile (dashboard.auth:profile, dependency is_authenticated_admin_session): 302 to f"//{settings.fief_domain}"
+    - GET /logout (dashboard.auth:logout; session token from get_admin_session_token): delete it; 302 to
+      f"//{settings.fief_domain}/logout?redirect_uri={request.base_url}admin/" deleting the admin session cookie (same
+      domain, secure, httponly)
+apps_dashboard_routers_clients:
+  defines: Dashboard pages for OAuth2 clients
+  contract: |
+    - columns: Name (name, name_column, ordering name), Type (type, type_column, ordering client_type), Tenant (tenant,
+      tenant_column, ordering tenant.name), Client ID (client_id, client_id_column, ordering client_id); defaults ["name",
+      "type", "tenant", "client_id"]; list context key "clients"; list templates admin/clients/list.html /
+      list_combobox.html
+    - GET / (dashboard.clients:list) -> the list template
+    - GET /{id} (dashboard.clients:get) -> "admin/clients/get/general.html" with {..., "client", "tab": "general"}
+    - GET/POST /{id}/lifetimes (dashboard.clients:lifetimes): FormHelper(ClientLifetimesForm,
+      "admin/clients/get/lifetimes.html", object=client, context {..., "client", "tab": "lifetimes"}); valid submit ->
+      populate_obj(client), update, log OBJECT_UPDATED, trigger ClientUpdated, HXRedirectResponse(url_for(
+      "dashboard.clients:lifetimes", id=client.id))
+    - GET/POST /create (dashboard.clients:create): FormHelper(ClientCreateForm, "admin/clients/create.html"); valid
+      submit -> the tenant by form.data["tenant"], missing -> append "Unknown tenant." to the tenant errors and
+      get_error_response("Unknown tenant.", "unknown_tenant"); form.tenant.data = the tenant; Client() populated, created,
+      logged, ClientCreated; HXRedirectResponse(url_for("dashboard.clients:get", id=...), 201, X-Fief-Object-Id)
+    - GET/POST /{id}/edit (dashboard.clients:update): FormHelper(ClientUpdateForm, "admin/clients/edit.html",
+      object=client, context {..., "client"}); valid -> populate, update, log, ClientUpdated, HXRedirectResponse(get)
+    - POST /{id}/encryption-key (dashboard.clients:encryption_key): key = generate_jwk(secrets.token_urlsafe(), "enc");
+      encrypt_jwk = key.export_public(); update, log, ClientUpdated; render "admin/clients/encryption_key.html" with
+      {**context, "client", "key": key.export(as_dict=True)}
+    - GET/DELETE /{id}/delete (dashboard.clients:delete): the delete pattern with ClientDeleted, template
+      admin/clients/delete.html, key "client"
+apps_dashboard_routers_email_templates:
+  defines: Dashboard pages for email templates, with live preview
+  contract: |
+    - columns: Type (type, type_column, ordering type), Subject (subject, subject_column), Actions (actions,
+      actions_column); defaults ["type", "subject", "actions"]; list context key "email_templates"
+    - GET / (dashboard.email_templates:list) -> "admin/email_templates/list.html"
+    - GET/POST /{id}/edit (dashboard.email_templates:update; preview: bool query, default False; session from
+      get_main_async_session): FormHelper(EmailTemplateUpdateForm, "admin/email_templates/edit.html",
+      object=email_template, context {**context, "email_template"}) (no list context); sample_context = await
+      EMAIL_TEMPLATE_CONTEXT_CLASS_MAP[type].create_sample_context(session). On a valid submit: render subject and
+      content with EmailSubjectRenderer / EmailTemplateRenderer(repository, templates_overrides={type:
+      EmailTemplate(type, subject=form.data["subject"], content=form.data["content"])}) for EmailTemplateType[type];
+      jinja2.exceptions.TemplateError e -> get_error_response(f"The template is invalid: {e!r}", "invalid_template");
+      unless preview: populate_obj, update, log OBJECT_UPDATED, trigger EmailTemplateUpdated, HXRedirectResponse(list).
+      Otherwise (GET, or an invalid submit) render with the stored templates (renderers without overrides).
+      context["subject_preview"] and ["content_preview"] = the rendered pair; return get_response()

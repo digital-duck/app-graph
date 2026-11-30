@@ -1,0 +1,210 @@
+dependencies_branding:
+  defines: Whether pages show fief's branding
+  contract: "- async get_show_branding() -> settings.branding"
+
+dependencies_email_provider:
+  defines: The configured email provider, as a dependency
+  contract: "- async get_email_provider() -> settings.get_email_provider()"
+
+dependencies_telemetry:
+  defines: The PostHog client, as a dependency
+  contract: "- async get_posthog() -> fief.services.posthog.posthog"
+
+dependencies_fief:
+  defines: The Fief client fief's own dashboard logs in with (fief authenticating its admins against itself)
+  contract: |
+    - _is_uvicorn_ssl() -> bool: look through asyncio.all_tasks() for a coroutine whose frame's local `self` is a
+      uvicorn Server and return its config.is_ssl; RuntimeError (no running loop) or nothing found -> False
+    - at import: _is_ssl = _is_uvicorn_ssl(); _scheme "https" or "http"; logger.debug("Uvicorn server is running with
+      SSL") or "... without SSL"
+    - fief = FiefAsync(f"{_scheme}://localhost:{settings.port}" (always localhost), settings.fief_client_id,
+      settings.fief_client_secret, encryption_key=settings.fief_encryption_key, host=settings.fief_domain, verify=False)
+    - async get_fief() -> fief
+
+dependencies_client:
+  defines: FastAPI dependencies for OAuth2 clients
+  contract: |
+    - get_paginated_clients(query, tenant (Query params), ...): select(Client), name ilike f"%{query}%" when query,
+      tenant_id == tenant when tenant
+    - get_client_by_id_or_404(id): get_by_id, else HTTPException(404)
+
+dependencies_role:
+  defines: FastAPI dependencies for roles
+  contract: |
+    - get_paginated_roles(query, ...): select(Role), name ilike f"%{query}%" when given
+    - get_role_by_id_or_404(id): get_by_id, else 404
+
+dependencies_webhook:
+  defines: FastAPI dependencies for webhooks and their delivery logs
+  contract: |
+    - get_paginated_webhooks: select(Webhook)
+    - get_webhook_by_id_or_404(id): get_by_id, else 404
+    - get_paginated_webhook_logs(webhook=Depends(get_webhook_by_id_or_404), ..., ordering=Depends(OrderingGetter(
+      [(["created_at"], True)]))): select(WebhookLog) of that webhook, newest first by default
+    - get_webhook_log_by_id_and_webhook_or_404(log_id, webhook): get_by_id_and_webhook(log_id, webhook.id), else 404
+
+dependencies_email_template:
+  defines: FastAPI dependencies for email templates
+  contract: |
+    - get_paginated_email_templates: select(EmailTemplate); repository via Depends(get_repository(EmailTemplateRepository))
+    - get_email_template_by_id_or_404(id): get_by_id, else 404
+
+dependencies_oauth_provider:
+  defines: FastAPI dependencies for OAuth providers
+  contract: |
+    - get_paginated_oauth_providers(query, ...): select(OAuthProvider), or_(name ilike, provider ilike f"%{query}%") when
+      given; repository via get_repository
+    - get_oauth_provider_by_id_or_404(id): get_by_id, else 404
+    - get_oauth_providers(tenant=Depends(get_current_tenant)) -> tenant.oauth_providers
+
+dependencies_session_token:
+  defines: FastAPI dependencies for the end user's session cookie
+  contract: |
+    - get_session_token(token=Cookie(None, alias=settings.session_cookie_name), repository): get_by_token(
+      get_token_hash(token)) when a cookie is sent, else None
+    - get_session_token_or_login(request, session_token, tenant): None, or a token whose user belongs to another tenant ->
+      HTTPException(307, Location str(tenant.url_for(request, "auth:login")))
+    - get_user_from_session_token_or_login -> session_token.user
+    - get_verified_email_user_from_session_token_or_verify(request, user, tenant): a user whose email is not verified ->
+      307 to tenant.url_for(request, "auth:verify_email_request")
+
+dependencies_tenant_email_domain:
+  defines: The tenant email-domain service, as a dependency
+  contract: |
+    - get_tenant_email_domain(tenant_repository, email_domain_repository, email_provider=Depends(get_email_provider)) ->
+      TenantEmailDomain(email_provider, settings.email_provider, tenant_repository, email_domain_repository)
+
+dependencies_authentication_flow:
+  defines: The authentication flow service, as a dependency
+  contract: |
+    - get_authentication_flow(...) -> AuthenticationFlow(authorization_code_repository, login_session_repository,
+      session_token_repository, grant_repository, get_user_permissions) (injected as the interface shows)
+
+dependencies_admin_authentication:
+  defines: Guards for the dashboard (admin session) and the admin API (API key)
+  contract: |
+    - is_authenticated_admin_session(request, session_token=Depends(get_admin_session_token), user_repository,
+      get_user_permissions): the session's user (get_by_id(session_token.user_id)) missing -> HTTPException(307, Location
+      str(request.url_for("dashboard.auth:login"))); without ADMIN_PERMISSION_CODENAME among its permissions -> 403; else
+      request.state.user_id = str(session_token.user_id)
+    - is_authenticated_admin_api(admin_api_key=Depends(get_optional_admin_api_key)): None -> 401
+
+dependencies_login_hint:
+  defines: The login hint cookie - a remembered email, or the OAuth provider last used
+  contract: |
+    - LoginHint = str | OAuthProvider
+    - get_login_hint(login_hint=Cookie(None, alias=settings.login_hint_cookie_name), oauth_providers=
+      Depends(get_oauth_providers)): None without a cookie; unquote it; a valid email (validate_email(...,
+      check_deliverability=False)) -> its normalized form; else a UUID matching one of the tenant's providers -> that
+      provider; anything else -> None
+
+dependencies_theme:
+  defines: FastAPI dependencies for themes
+  contract: |
+    - get_paginated_themes(query, ...): select(Theme), name ilike f"%{query}%" when given
+    - get_theme_by_id_or_404(id): get_by_id, else 404
+    - get_theme_preview(oauth_provider_repository, user_field_repository) -> ThemePreview(those two)
+    - get_current_theme(tenant, repository): the tenant's theme (get_by_id(tenant.theme_id)) when it has one, else the
+      default theme; neither found -> Theme.build_default() (not saved)
+
+dependencies_oauth:
+  defines: FastAPI dependencies of the external-OAuth-provider login (authorize and callback)
+  contract: |
+    - _ is fief.locale.gettext_lazy; errors are OAuthException(OAuthError.get_<code>(message), ...)
+    - get_tenant_by_query(tenant_id=Query(..., alias="tenant")): get_by_id; missing -> OAuthException(
+      get_invalid_tenant(_("Unknown tenant")), fatal=True)
+    - get_optional_login_session_with_tenant_query(request, token=Cookie(None, alias=settings.login_session_cookie_name),
+      repository, tenant=Depends(get_tenant_by_query), oauth_providers=Depends(get_oauth_providers)): None without a
+      cookie; get_by_token(token, fresh=False); missing or of another tenant (login_session.client.tenant_id) ->
+      OAuthException(get_invalid_session(_("Invalid login session.")), oauth_providers=..., tenant=...); expired ->
+      HTTPException(303, Location str(login_session.regenerate_authorization_url(request))); else the session
+    - get_oauth_provider(provider: UUID4=Query(...), tenant, oauth_providers): tenant.get_oauth_provider(provider); None ->
+      OAuthException(get_invalid_provider(_("Unknown OAuth provider")), oauth_providers, tenant)
+    - get_oauth_session(code, state, error (Query params), repository): error -> OAuthException(get_oauth_error(error),
+      fatal=True); no code -> get_missing_code(_("Missing authorization code.")), fatal; the OAuthSession by token = state
+      (none when state is None) missing -> get_invalid_session(_("Invalid OAuth session.")), fatal
+    - get_optional_login_session(token cookie, repository, oauth_session=Depends(get_oauth_session)): None without a
+      cookie; get_by_token(token) (fresh) missing or whose client's tenant differs from oauth_session.tenant_id ->
+      OAuthException(get_invalid_session(_("Invalid login session.")), fatal=True)
+
+dependencies_token:
+  defines: FastAPI dependencies of the token endpoint - client authentication and grant validation
+  contract: |
+    - ClientSecretBasicScheme = HTTPBasic(scheme_name="client_secret_basic", auto_error=False)
+    - GrantRequest(TypedDict): user_id, scope, authenticated_at, acr, nonce, c_hash, client, grant_type
+    - get_grant_type(grant_type=Form(None)): None -> TokenRequestException(TokenError.get_invalid_request())
+    - authenticate_client_secret_basic(credentials, client_repository): None without credentials, else
+      get_by_client_id_and_secret(username, password)
+    - authenticate_client_secret_post(client_id=Form(None), client_secret=Form(None), ...): None unless both, else the same
+      lookup
+    - authenticate_none(client_id=Form(None), repository, grant_type=Depends(get_grant_type), code_verifier=Form(None)):
+      None without client_id; the client by id, kept only when it exists, is ClientType.PUBLIC and (for the
+      authorization_code grant) a code_verifier was sent (PKCE is mandatory for public clients)
+    - authenticate_client(basic, post, none): the first that is not None, in that order; none ->
+      TokenRequestException(get_invalid_client())
+    - validate_grant_request(code, code_verifier, redirect_uri, refresh_token_token=Form(None, alias="refresh_token"),
+      scope (all Form(None)), grant_type, client=Depends(authenticate_client), authorization_code_repository,
+      refresh_token_repository): an async generator dependency yielding one GrantRequest, then deleting what it consumed.
+      authorization_code: code and redirect_uri required (invalid_request); get_valid_by_code(get_token_hash(code)), and
+      the code must exist, belong to this client and have this redirect_uri, else invalid_grant; with a code challenge the
+      verifier must be sent and pass verify_code_verifier(verifier, challenge, method), without one no verifier may be sent
+      (invalid_grant otherwise); yield user_id, scope, authenticated_at, acr, nonce, c_hash from the code, client and
+      grant_type; then delete the authorization code. refresh_token: refresh_token required (invalid_request); get_by_token(
+      hash) (fresh) existing and of this client, else invalid_grant; scope = scope.split() when sent, else the token's,
+      which must be a subset of the token's scope (invalid_scope); yield with acr ACR.LEVEL_ZERO, nonce and c_hash None;
+      then delete the refresh token. Any other grant type -> get_unsupported_grant_type()
+    - get_user_from_grant_request(grant_request, user_manager): user_manager.get(user_id, client.tenant_id);
+      UserDoesNotExistError -> TokenRequestException(get_invalid_grant()) from it
+
+dependencies_auth:
+  defines: FastAPI dependencies of the authorize, login and consent pages - validating each authorize parameter
+  contract: |
+    - _ is fief.locale.gettext_lazy. Two error kinds: AuthorizeException(AuthorizeError...) shown on fief's page, for an
+      unknown client or redirect URI (nothing safe to redirect to); AuthorizeRedirectException(AuthorizeRedirectError...,
+      redirect_uri, response_mode, state) sent back to the client, for everything after
+    - get_authorize_client(client_id=Query(None), tenant, repository): missing -> AuthorizeException(get_invalid_client(
+      _("client_id is missing"))); get_by_client_id_and_tenant(client_id, tenant.id) none -> get_invalid_client(
+      _("Unknown client"))
+    - get_authorize_redirect_uri(redirect_uri=Query(None), client): missing -> AuthorizeException(get_invalid_redirect_uri(
+      _("redirect_uri is missing"))); not in client.redirect_uris -> get_invalid_redirect_uri(_("redirect_uri is not
+      authorized for this client"))
+    - get_authorize_state(state=Query(None)) -> state
+    - get_authorize_response_type(response_type=Query(None), redirect_uri, state): missing -> AuthorizeRedirectException(
+      get_invalid_request(_("response_type is missing")), redirect_uri, "query", state); not in ALLOWED_RESPONSE_TYPES ->
+      same with _("response_type is invalid")
+    - get_authorize_response_mode(response_type) -> DEFAULT_RESPONSE_MODE[response_type]
+    - the following take redirect_uri, response_mode and state through Depends and raise AuthorizeRedirectException(error,
+      redirect_uri, response_mode, state):
+      check_unsupported_request_parameter(request_parameter=Query(None, alias="request")): given ->
+      get_request_not_supported(_("request parameter is not supported"));
+      get_nonce(nonce=Query(None), response_type): missing for a type in NONCE_REQUIRED_RESPONSE_TYPES ->
+      get_invalid_request(_("nonce parameter is required for this response_type")); else nonce;
+      get_authorize_scope(scope=Query(None)) -> scope.split(): missing -> get_invalid_request(_("scope is missing"));
+      without "openid" -> get_invalid_scope(_('scope should contain "openid"'));
+      get_authorize_prompt(prompt=Query(None), session_token=Depends(get_session_token)): a prompt other than "none",
+      "login", "consent" -> get_invalid_request(_('prompt should either be "none", "login" or "register"')) (this exact
+      text: it is the key of fief's translations); "none" or "consent" without a session token -> get_login_required(
+      _("User is not logged in")); else prompt;
+      get_authorize_screen(screen=Query("login")): not "login"/"register" -> get_invalid_request(_('screen should either be
+      "login" or "register"'));
+      get_authorize_code_challenge(code_challenge=Query(None), code_challenge_method=Query("plain")): None without a
+      challenge; a method other than "plain"/"S256" -> get_invalid_request(_("Unsupported code_challenge_method")); else
+      (challenge, method)
+    - get_authorize_acr(acr_values=Query(None)) -> the first space-separated value that is a valid ACR, else ACR.LEVEL_ZERO
+    - has_valid_session_token(max_age=Query(None), session_token): False without a token; with max_age, whether the token
+      is younger than max_age seconds (now(UTC) - created_at); else True
+    - get_optional_login_session(request, token=Cookie(None, alias=settings.login_session_cookie_name), repository,
+      tenant): None without a cookie; get_by_token(token, fresh=False) missing or of another tenant -> LoginException(
+      LoginError.get_invalid_session(_("Invalid login session")), fatal=True); expired -> HTTPException(303, Location
+      str(login_session.regenerate_authorization_url(request)))
+    - get_login_session(login_session, tenant): None -> LoginException(get_missing_session(_("Missing login session. You
+      should return to %(tenant)s and try to login again", tenant=tenant.name)), fatal=True)
+    - get_needs_consent(login_session, session_token, grant_repository) -> bool: True without a session token; False for a
+      first-party client; else True unless a grant of (session_token.user_id, client.id) covers every scope of the login
+      session
+    - get_consent_prompt(login_session, needs_consent, tenant, authentication_flow): when consent is needed and the
+      session's prompt is "none", delete the login session (on a throwaway Response()) and raise
+      AuthorizeRedirectException(get_consent_required(_("User consent is required for this scope")), the session's
+      redirect_uri, response_mode, state, tenant); else return the session's prompt
+    - BaseContext(TypedDict): request, tenant, theme, show_branding; get_base_context(request, tenant=Depends(
+      get_current_tenant), theme=Depends(get_current_theme), show_branding=Depends(get_show_branding)) -> that dict

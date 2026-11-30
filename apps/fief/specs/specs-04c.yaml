@@ -1,0 +1,13 @@
+schemas_webhook:
+  contract: |
+    - WebhookEventType = StrEnum("WebhookEventType", [event.key() for event in WEBHOOK_EVENTS]) (from
+      fief.services.webhooks.models); `events` fields are lists of it
+    - the schemas exactly as the interface shows; WebhookCreate/WebhookUpdate subclass pydantic's own BaseModel (not
+      fief's), the read schemas fief's UUIDSchema/CreatedUpdatedAt
+schemas_oauth_provider:
+  contract: |
+    - validate_openid_provider(oauth_provider): an OPENID provider with no openid_configuration_endpoint raises
+      PydanticCustomError(OAUTH_PROVIDER_MISSING_OPENID_CONFIGURATION_ENDPOINT.value, same value); returns the object
+    - OAuthProviderCreate and OAuthProviderUpdateProvider attach it as a private class attribute:
+      `_validate_openid_provider = model_validator(mode="after")(validate_openid_provider)`
+    - the other schemas exactly as the interface shows

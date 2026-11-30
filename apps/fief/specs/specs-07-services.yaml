@@ -1,0 +1,370 @@
+services_admin:
+  defines: Names of fief's built-in administrator permission and role
+  contract: |
+    - ADMIN_PERMISSION_CODENAME = "fief:admin"; ADMIN_PERMISSION_NAME = "Fief Administrator"; ADMIN_ROLE_NAME = "Administrator"
+
+services_response_type:
+  defines: The OAuth2/OIDC response types fief supports, and their default response modes
+  contract: |
+    - HYBRID_RESPONSE_TYPES = ["code id_token", "code token", "code id_token token"]; ALLOWED_RESPONSE_TYPES = ["code"] +
+      HYBRID_RESPONSE_TYPES; NONCE_REQUIRED_RESPONSE_TYPES = HYBRID_RESPONSE_TYPES
+    - DEFAULT_RESPONSE_MODE: dict[str, Literal["query", "fragment"]]: "code" -> "query", each hybrid type -> "fragment"
+
+dependencies_request:
+  defines: The request's JSON body, failing the way FastAPI does on invalid JSON
+  contract: |
+    - async get_request_json(request) -> await request.json(); json.JSONDecodeError e becomes RequestValidationError([{
+      "type": "json_invalid", "loc": ("body", e.pos), "msg": "JSON decode error", "input": {}, "ctx": {"error": e.msg}}],
+      body=e.doc), raised from it
+
+dependencies_pagination:
+  defines: Pagination and ordering query parameters, and paginating a query
+  contract: |
+    - the aliases RawOrdering, Ordering, Pagination (limit, skip), PaginatedObjects, GetPaginatedObjects as the interface shows
+    - get_paginated_objects(statement, pagination, ordering, repository): repository.orderize(statement, ordering) then
+      repository.paginate(statement, limit, skip)
+    - get_paginated_objects_noop(...) -> ([], 0)
+    - get_paginated_objects_getter(hx_target: Header "HX-Target", not in schema): the noop when it is "aside-content"
+      (an HTMX request for the side panel needs no list), else get_paginated_objects
+    - get_pagination(limit=Query(10, ge=0), skip=Query(0, ge=0)) -> (min(limit, 100), skip)
+    - get_raw_ordering(ordering=Query(None)) -> ordering.split(",") or []
+    - OrderingGetter(default=None): __call__(raw_ordering=Depends(get_raw_ordering)) -> for each field, (field without a
+      leading "-" split on ".", whether it had the "-"); self.default (or []) when there are none
+
+services_email_template_initializer:
+  defines: Creating the default email templates
+  contract: |
+    - EmailTemplateInitializer(repository): templates_dir = Path(__file__).parent / "templates"
+    - init_templates(): for each type missing (repository.get_by_type is None), create an EmailTemplate: BASE (subject "",
+      base.html), WELCOME (subject "Welcome to {{ tenant.name }}", welcome.html), VERIFY_EMAIL ("Verify your email for your
+      {{ tenant.name }}'s account", verify_email.html), FORGOT_PASSWORD ("Reset your {{ tenant.name }}'s password",
+      forgot_password.html); _load_template(name) reads templates_dir / name. Existing templates are left untouched
+
+services_theme:
+  defines: Creating the default theme
+  contract: |
+    - async init_default_theme(repository): create Theme.build_default() when repository.get_default() is None
+
+dependencies_admin_api_key:
+  defines: FastAPI dependencies for admin API keys
+  contract: |
+    - bearer_scheme = HTTPBearer(auto_error=False)
+    - get_optional_admin_api_key: None without credentials; else repository.get_by_token(get_token_hash(credentials))
+    - get_paginated_api_keys: select(AdminAPIKey) through the injected get_paginated_objects
+    - get_api_key_by_id_or_404(id): the key with that id, else HTTPException(404)
+
+dependencies_permission:
+  defines: FastAPI dependencies for permissions
+  contract: |
+    - get_paginated_permissions(query=Query(None), ...): select(Permission), filtered when query is given by name or
+      codename ilike f"%{query}%"; through the injected get_paginated_objects
+    - get_permission_by_id_or_404(id): repository.get_by_id, else HTTPException(404)
+    - UserPermissionsGetter = Callable[[User], Coroutine[Any, Any, list[str]]]; get_user_permissions_getter(repository) ->
+      an async function returning the codenames of repository.list(get_user_permissions_statement(user.id))
+
+dependencies_repositories:
+  defines: A FastAPI dependency giving a repository bound to the request's session
+  contract: |
+    - class get_repository(Generic[REPOSITORY]) (lower-case: used as get_repository(SomeRepository)): stores
+      repository_class; async __call__(session=Depends(get_main_async_session)) -> fief.repositories.base.get_repository(
+      repository_class, session)
+
+dependencies_tenant:
+  defines: FastAPI dependencies for tenants
+  contract: |
+    - get_current_tenant(request, repository): the tenant whose slug is request.path_params["tenant_slug"], or the default
+      tenant when the path has no tenant_slug; none found -> HTTPException(400)
+    - get_paginated_tenants(query=Query(None), ...): select(Tenant), name ilike f"%{query}%" when given
+    - get_tenant_by_id_or_404(id): get_by_id with (selectinload(Tenant.theme), selectinload(Tenant.email_domain)), else 404
+    - get_tenants() -> repository.all()
+
+dependencies_admin_session:
+  defines: FastAPI dependencies for the dashboard's admin session
+  contract: |
+    - cookie_scheme = APIKeyCookie(name=settings.fief_admin_session_cookie_name, auto_error=False)
+    - get_optional_admin_session_token(token, repository=Depends(get_repository(AdminSessionTokenRepository))): None without
+      a cookie; else get_by_token(get_token_hash(token))
+    - get_admin_session_token(request, admin_session_token): None -> HTTPException(307, headers={"Location":
+      str(request.url_for("dashboard.auth:login"))})
+    - get_userinfo(session_token) -> session_token.userinfo (FiefUserInfo)
+
+apps_auth_forms_auth:
+  defines: The login and consent forms
+  contract: |
+    - LoginForm(CSRFBaseForm): email EmailField(_("Email address"), [InputRequired(), Email()]), password
+      PasswordField(_("Password"), [InputRequired()])
+    - ConsentForm(CSRFBaseForm): allow SubmitField(_("Allow")), deny SubmitField(_("Deny")); _ is fief.locale.gettext_lazy
+
+apps_auth_forms_reset:
+  defines: The forgot-password and reset-password forms
+  contract: |
+    - ForgotPasswordForm(CSRFBaseForm): email as in LoginForm
+    - ResetPasswordForm(CSRFBaseForm): password PasswordField(_("New password"), widget PasswordInput(hide_value=False),
+      [InputRequired(), PasswordValidator()]); token HiddenField([InputRequired()])
+
+apps_auth_forms_profile:
+  defines: The profile forms, the custom-field one built from the tenant's user fields
+  contract: |
+    - ChangeEmailForm(CSRFBaseForm): email as in LoginForm; current_password PasswordField(_("Confirm your password"),
+      [InputRequired()], render_kw autocomplete current-password)
+    - ProfileFormBase(CSRFBaseForm) with an annotated `fields: FormField`; PF TypeVar bound to it
+    - async get_profile_form_class(update_user_fields=Depends(get_update_user_fields)): a fresh BaseForm subclass
+      ProfileFormFields with one attribute per field (slug -> fief.forms.get_form_field(field)), and returns a fresh
+      ProfileForm(ProfileFormBase) with fields = FormField(ProfileFormFields, separator=".")
+
+apps_auth_forms_register:
+  defines: The registration form, built from the tenant's registration fields
+  contract: |
+    - RegisterFormBase(CSRFBaseForm): email as in LoginForm, annotated `fields: FormField`; RF TypeVar bound to it
+    - async get_register_form_class(registration_user_fields=Depends(get_registration_user_fields),
+      registration_session=Depends(get_optional_registration_session)): RegisterFormFields as in the profile form,
+      RegisterForm(RegisterFormBase) with fields = FormField(RegisterFormFields, separator="."), and
+      RegisterPasswordForm(RegisterForm, PasswordCreateFieldForm); returns RegisterPasswordForm when there is no
+      registration session or its flow is PASSWORD, else RegisterForm (an OAuth registration has no password)
+
+dependencies_logger:
+  defines: The audit logger for a request, naming the admin who acts
+  contract: |
+    - get_audit_logger(admin_session_token=Depends(get_optional_admin_session_token), admin_api_key=
+      Depends(get_optional_admin_api_key)) -> AuditLogger(logger, admin_user_id=token.user_id if a token,
+      admin_api_key_id=key.id if a key)
+
+services_webhooks_trigger:
+  defines: Queueing a webhook event for an object
+  contract: |
+    - trigger_webhooks(event_type, object, schema_class, *, send_task): event = WebhookEvent(type=event_type.key(),
+      data=schema_class.model_validate(object).model_dump(mode="json")); send_task(fief.tasks.trigger_webhooks (imported
+      under the name trigger_webhooks_task), event=event.model_dump_json())
+    - TriggerWebhooks(Protocol): __call__(event_type, object, schema_class) -> None (trigger_webhooks with send_task bound)
+
+dependencies_tasks:
+  defines: The FastAPI dependency giving the task sender (overridden in tests)
+  contract: |
+    - async get_send_task() -> fief.tasks.send_task
+
+dependencies_webhooks:
+  defines: The FastAPI dependency giving the webhook trigger
+  contract: |
+    - get_trigger_webhooks(send_task=Depends(get_send_task)) -> functools.partial(trigger_webhooks, send_task=send_task)
+
+services_user_roles:
+  defines: Giving roles to users and taking them away, with audit, webhooks and permissions
+  contract: |
+    - UserRolesError(Exception); UserRoleAlreadyExists and UserRoleDoesNotExist subclass it
+    - UserRolesService(user_role_repository, user_permission_repository, role_repository, audit_logger, trigger_webhooks,
+      send_task) (positional, that order); also self.user_role_permissions =
+      UserRolePermissionsService(user_permission_repository)
+    - add_role(user, role, *, run_in_worker=True): existing (get_by_role_and_user(user.id, role.id)) -> UserRoleAlreadyExists;
+      create UserRole(user_id=user.id, role=role); audit_logger.log_object_write(AuditLogMessage.OBJECT_CREATED, user_role,
+      subject_user_id=user.id, role_id=str(role.id)); trigger_webhooks(UserRoleCreated, user_role,
+      schemas.user_role.UserRole); then send_task(tasks.on_user_role_created, str(user.id), str(role.id)) when
+      run_in_worker, else await user_role_permissions.add_role_permissions(user, role); returns the user role
+    - delete_role(user, role, *, run_in_worker=True): missing -> UserRoleDoesNotExist; delete it; log OBJECT_DELETED the
+      same way; trigger UserRoleDeleted; then, exactly like add_role, send tasks.on_user_role_deleted(str(user.id),
+      str(role.id)) once when run_in_worker, else await user_role_permissions.delete_role_permissions(user, role).
+      (Intended behavior. fief's code sends the task once unconditionally and again in the worker case.)
+    - add_default_roles(user, *, run_in_worker=True): add_role for each role_repository.get_granted_by_default()
+
+services_user_manager:
+  defines: Creating, finding, authenticating and updating users, and their email-verification and password-reset flows
+  contract: |
+    - RESET_PASSWORD_TOKEN_AUDIENCE = "fief:reset"; UserManagerError(Exception) and its subclasses UserDoesNotExistError,
+      UserAlreadyExistsError, UserInactiveError, InvalidEmailVerificationCodeError, InvalidResetPasswordTokenError,
+      InvalidPasswordError(messages) (stores .messages)
+    - UserManager(*, password_helper, user_repository, email_verification_repository, user_fields, send_task, audit_logger,
+      trigger_webhooks, user_roles), all stored
+    - get(id, tenant) / get_by_email(email, tenant): the user (get_by_id_and_tenant / get_by_email_and_tenant), else
+      UserDoesNotExistError
+    - create(user_create, tenant, *, request=None): validate_password(user_create.password, user_create); an existing user
+      with that email in the tenant -> UserAlreadyExistsError; User(**user_create.model_dump(exclude={"password", "fields",
+      "tenant_id"}), hashed_password=password_helper.hash(password), tenant_id=tenant); create, then
+      user_repository.session.refresh(user); for each of self.user_fields: the value user_create.fields.get_value(slug)
+      when not None, or (AttributeError: the field is absent) user_field.get_default() when not None, appended as
+      UserFieldValue(user_field=user_field, value=...) to user.user_field_values; update; on_after_register; return user
+    - request_verify_email(user, email, *, request=None): inactive -> UserInactiveError; a different email already used in
+      the tenant -> UserAlreadyExistsError; delete_by_user(user.id) on verifications; code, code_hash =
+      generate_verify_code(); create EmailVerification(code=code_hash, email=email, user=user);
+      on_after_request_verify_email(verification, code)
+    - verify_email(user, code, *, request=None): inactive -> UserInactiveError; get_by_code_and_user(
+      get_verify_code_hash(code), user.id), none -> InvalidEmailVerificationCodeError; set user.email to its email and
+      email_verified True, update, delete the verification, return user
+    - forgot_password(user, *, request=None): inactive -> UserInactiveError; a JWT signed RS256 with
+      user.tenant.get_sign_jwk() (header kid = its "kid") with claims {"sub": str(user.id), "password_fgpt":
+      password_helper.hash(user.hashed_password), "aud": RESET_PASSWORD_TOKEN_AUDIENCE}; on_after_forgot_password(user,
+      token.serialize(), request=request)
+    - reset_password(token, password, tenant, *, request=None): decode with jwt.JWT(jwt=token, algs=["RS256"],
+      key=tenant.get_sign_jwk(), check_claims={"aud": RESET_PASSWORD_TOKEN_AUDIENCE}) and json.loads its claims (ValueError,
+      JWTExpired, JWTMissingClaim, JWTInvalidClaimValue -> InvalidResetPasswordTokenError); missing sub/password_fgpt or a
+      sub that is not a UUID -> InvalidResetPasswordTokenError; user = get(UUID(sub), tenant.id); the fingerprint must
+      verify (password_helper.verify_and_update(user.hashed_password, fingerprint)), else InvalidResetPasswordTokenError
+      (a token stops working once the password changes); inactive -> UserInactiveError; set_user_attributes(user,
+      password=password), update, on_after_reset_password, return user
+    - update(user_update, user, *, request=None): set_user_attributes(user, **user_update.model_dump(exclude_unset=True,
+      exclude={"fields"})); when user_update.fields is not None, for each user field: an existing value
+      (user.get_user_field_value(field)) takes the new non-None value (absent: unchanged); a missing one is created as in
+      create (value, or the default when absent); update; on_after_update; return user
+    - change_password(password, user, *, request=None): set_user_attributes(user, password=password), update,
+      on_after_update, return user
+    - on_after_register: audit_logger(AuditLogMessage.USER_REGISTERED, subject_user_id=user.id); trigger_webhooks(UserCreated,
+      user, schemas.user.UserRead); await user_roles.add_default_roles(user, run_in_worker=False);
+      send_task(tasks.on_after_register, str(user.id))
+    - on_after_update: audit USER_UPDATED; trigger UserUpdated with UserRead
+    - on_after_request_verify_email(verification, code): audit USER_EMAIL_VERIFY_REQUESTED with
+      subject_user_id=verification.user_id, email=verification.email; send_task(on_email_verification_requested,
+      str(verification.id), code)
+    - on_after_forgot_password(user, token, *, request): audit USER_FORGOT_PASSWORD_REQUESTED; trigger
+      UserForgotPasswordRequested with UserRead; request is required (assert); reset_url = furl(user.tenant.url_for(request,
+      "reset:reset")) with query param token; send_task(on_after_forgot_password, str(user.id), reset_url.url)
+    - on_after_reset_password: audit USER_PASSWORD_RESET; trigger UserPasswordReset with UserRead
+    - authenticate(email, password, tenant) -> User | None: an unknown email still hashes the password (timing) and returns
+      None; a wrong password -> None; when verify_and_update gives an updated hash, store it and update; return the user
+    - validate_password(password, user): PasswordValidation.validate(password, min_length=settings.password_min_length,
+      min_score=settings.password_min_score); invalid -> InvalidPasswordError(messages)
+    - set_user_attributes(user, *, email=None, password=None, **kwargs): a new email used by another user of the tenant ->
+      UserAlreadyExistsError, else set; a password is validated then hashed into hashed_password; other kwargs setattr'd;
+      returns user
+
+services_registration_flow:
+  defines: The registration session cookie and creating the user at the end of registration
+  contract: |
+    - RegistrationFlow(registration_session_repository, oauth_account_repository, user_manager, user_create_model,
+      user_fields) (positional)
+    - create_registration_session(response, flow, *, tenant, oauth_account=None): RegistrationSession(flow, email and
+      oauth_account_id from the OAuth account when given (account_email, id), tenant_id); create; set cookie
+      settings.registration_session_cookie_name = its token, domain/secure from the registration_session_cookie_ settings;
+      return response
+    - delete_registration_session(response, session): delete_cookie(name, domain=...), delete the session, return response
+    - set_login_hint(response, session): the hint is the session's email, or str(oauth_account.oauth_provider_id) when it
+      has an OAuth account; none -> response unchanged; else set cookie settings.login_hint_cookie_name =
+      urllib.parse.quote(hint), max_age settings.login_hint_cookie_lifetime_seconds, domain/secure from the login_hint_cookie_
+      settings, httponly=True
+    - create_user(data, tenant, registration_session, request=None): {**data, "tenant_id": tenant.id}, with a generated
+      password (user_manager.password_helper.generate()) when data has none; user_manager.create(user_create_model(**that),
+      tenant.id, request=request); store the user's email on the session and update it; link the session's OAuth account
+      to the user (oauth_account.user = user, update) when there is one; return the user
+
+dependencies_users:
+  defines: FastAPI dependencies for users - the user manager, the current user from an access token, listing and lookup
+  contract: |
+    - get_user_manager(...the injected repositories and services in the interface) -> UserManager(password_helper=
+      fief.crypto.password.password_helper, and each of them by name)
+    - scheme = OAuth2AuthorizationCodeBearer("/authorize", "/api/token", "/api/token", scopes={"openid": "openid"},
+      auto_error=False)
+    - current_user(*, optional=False, active=True, acr=ACR.LEVEL_ZERO) -> an async dependency (token=Depends(scheme),
+      tenant=Depends(get_current_tenant), user_manager=Depends(get_user_manager)): no token -> None if optional else 401;
+      read_access_token(tenant.get_sign_jwk(), token), user id = UUID(claims["sub"]), acr claim = ACR(claims["acr"]),
+      user_manager.get(id, tenant.id); InvalidAccessToken, KeyError or ValueError -> None if optional else 401 (raised from
+      it); an inactive user when active is required -> None if optional else 401; an acr claim below acr -> None if
+      optional else HTTPException(403, detail=APIErrorCode.ACR_TOO_LOW); else the user
+    - current_active_user = current_user(active=True); current_active_user_acr_level_1 = current_user(active=True,
+      acr=ACR.LEVEL_ONE)
+    - get_paginated_users(query, email, tenant (Query params), ...): select(User).options(joinedload(User.tenant)); query ->
+      email_lower ilike f"%{query}%"; email -> email_lower == email.lower(); tenant -> tenant_id == tenant
+    - get_user_by_id_or_404(id): get_by_id(id, (joinedload(User.tenant),)), else 404
+    - get_paginated_user_permissions / get_user_permissions, get_paginated_user_roles / get_user_roles,
+      get_paginated_user_oauth_accounts / get_user_oauth_accounts: the user (by id or 404) and its repository's
+      get_by_user_statement(user.id), paginated or listed
+    - get_user_create_admin(json=Depends(get_request_json), user_create_admin_model=...), get_user_update(json,
+      user_update_model=Depends(get_user_update_model)), get_admin_user_update(json, Depends(get_admin_user_update_model)):
+      validate the JSON as `body` of create_model("<Name>Body", body=(model, ...)) (names UserCreateAdminBody,
+      UserUpdateBody, UserUpdateAdminBody) so error locations start with "body"; ValidationError ->
+      RequestValidationError(e.errors()) raised from it; return .body
+
+dependencies_user_field:
+  defines: FastAPI dependencies for custom user fields, and the dynamic Pydantic models they shape
+  contract: |
+    - get_paginated_user_fields (select(UserField)); get_user_field_by_id_or_404 (404); get_user_fields -> all();
+      get_registration_user_fields -> get_registration_fields(); get_update_user_fields -> get_update_fields()
+    - configuration type for a field type: UserFieldConfigurationChoice for CHOICE, else
+      UserFieldConfigurationDefault[USER_FIELD_TYPE_MAP[type]] when USER_FIELD_CAN_HAVE_DEFAULT[type], else
+      UserFieldConfigurationBase
+    - get_user_field_create_internal_model(user_field_create: UserFieldCreate) -> create_model("UserFieldCreateInternal",
+      type=(Literal[that type], ...), configuration=(configuration type, ...), __base__=UserFieldCreate)
+    - get_validated_user_field_create(user_field_create, internal model): validate user_field_create.model_dump() as
+      `body` of create_model("UserFieldCreateInternalBody", body=(model, ...)); ValidationError ->
+      RequestValidationError(e.errors()); return .body
+    - get_user_field_update_internal_model(user_field=Depends(get_user_field_by_id_or_404)): as the create one, named
+      "UserFieldUpdateInternal", type from the stored field, configuration=(configuration type | None, None),
+      __base__=UserFieldUpdate
+    - get_validated_user_field_update(user_field_update, user_field, internal model): validates {"type": user_field.type,
+      **user_field_update.model_dump(exclude_unset=True)} as body of "UserFieldUpdateInternalBody", same errors
+    - _get_pydantic_specification(user_fields) -> (fields, validators={}): for each field, its type from
+      get_user_field_pydantic_type and required = field.get_required(). BOOLEAN fields (HTML checkboxes send nothing when
+      unchecked) are never required, default False, validate_default True, and a required boolean becomes TrueOnlyBoolean
+      (it must be checked, e.g. consent). FieldInfo(default=the default if not None, else ... when required else None,
+      validate_default=...); fields[slug] = (type if required else type | None, field_info)
+    - get_user_create_model(registration_user_fields) -> UserCreate[create_model("UserFields", **fields,
+      __validators__=validators, __base__=UserFields)]; get_user_create_admin_model(all user fields) -> UserCreateAdmin[...];
+      get_user_update_model(update fields) -> UserUpdate[...]; get_admin_user_update_model(all fields) -> UserUpdateAdmin[...]
+
+services_tenant_email_domain:
+  defines: Authenticating and verifying a tenant's sending domain with the email provider
+  contract: |
+    - email_domain_dataclass_to_model(data, email_provider): EmailDomain(email_provider=..., **asdict(data) without
+      "records"), then .records = the records (dicts); email_domain_model_to_dataclass(model) -> EmailDomainData(domain_id,
+      domain, records=[EmailDomainDNSRecordData(**record.model_dump()) ...]) (the dataclasses from fief.services.email.base)
+    - TenantEmailDomainError(Exception)(message) stores .message; TenantHasNoFromEmailAddressError ("Tenant doesn't have a
+      from email address specified."), TenantHasNoEmailDomainError ("Tenant has no associated email domain to verify."),
+      DomainAuthenticationNotImplementedError ("This EmailProvider doesn't support domain authentication") subclass it
+    - TenantEmailDomain(email_provider, current_email_provider, tenant_repository, email_domain_repository)
+    - authenticate_domain(tenant): provider without DOMAIN_AUTHENTICATION -> DomainAuthenticationNotImplementedError;
+      tenant.email_from_email None -> TenantHasNoFromEmailAddressError; domain = email_validator.validate_email(
+      from_email, check_deliverability=False).domain; reuse the EmailDomain with that domain, else
+      email_provider.create_domain(domain) converted to a model (CreateDomainError -> TenantEmailDomainError(e.message));
+      tenant.email_domain = it, tenant_repository.update(tenant), return tenant
+    - verify_domain(tenant): same provider check; no tenant.email_domain -> TenantHasNoEmailDomainError;
+      email_provider.verify_domain(model as dataclass) (VerifyDomainError -> TenantEmailDomainError(e.message)); store the
+      returned records on the email domain, email_domain_repository.update, return tenant
+
+services_initializer:
+  defines: Initializing a fresh fief database, and the admin-creation commands
+  contract: |
+    - InitializerError(Exception); DefaultTenantDoesNotExist, AdminAPIKeyAlreadyExists, UserDoesNotExist subclass it
+    - Initializer(engine, settings): sessionmaker = create_main_async_session_maker(engine); Settings only under TYPE_CHECKING
+    - init_all(): in one session, _init_default_tenant, _init_admin_role, _init_default_theme, _init_email_templates
+    - create_admin(email, password=None): in a session, _init_admin_role; the default tenant (none ->
+      DefaultTenantDoesNotExist); build the services by hand (audit_logger = await get_audit_logger(None, None);
+      trigger = functools.partial(trigger_webhooks, send_task=send_task); UserRolesService(UserRole, UserPermission, Role
+      repositories, audit_logger, trigger, send_task); user_manager = await get_user_manager(user repo, email verification
+      repo, all user fields, send_task, audit_logger, trigger, user_roles_service)); password defaults to
+      password_helper.generate(); user_manager.create(UserCreateAdmin(email, password, email_verified=True,
+      tenant_id=tenant.id), tenant.id); add the ADMIN_ROLE_NAME role (when it exists) with run_in_worker=False; return user
+    - create_admin_api_key(token): an AdminAPIKey with that token hash exists -> AdminAPIKeyAlreadyExists; else create
+      AdminAPIKey(name="Environment variable key", token=get_token_hash(token)) and return it
+    - grant_admin_role(email): as create_admin up to the services; the user by email in the default tenant (none ->
+      UserDoesNotExist); add the admin role (when it exists) with run_in_worker=False; return user
+    - _init_default_tenant(session): the default tenant, or a new Tenant(name="Default", slug=get_available_slug("Default"),
+      default=True); then _init_default_client(session, tenant); return the tenant
+    - _init_default_client(session, tenant): redirect URIs http and https f"://{fief_domain}/admin/auth/callback" and
+      f"://{fief_domain}/docs/oauth2-redirect"; an existing client with settings.fief_client_id gets the union of its URIs
+      and these (update, return); else Client(name=f"{tenant.name}'s client", first_party=True, tenant, redirect_uris) with
+      client_id = settings.fief_client_id, client_secret = settings.fief_client_secret, encrypt_jwk =
+      settings.fief_encryption_key when set; create and return
+    - _init_admin_role(session): when no permission has codename ADMIN_PERMISSION_CODENAME, create Permission(name=
+      ADMIN_PERMISSION_NAME, codename=ADMIN_PERMISSION_CODENAME) and Role(name=ADMIN_ROLE_NAME, permissions=[it],
+      user_permissions=[])
+    - _init_default_theme(session): create Theme.build_default() when there is no default theme
+    - _init_email_templates(session): EmailTemplateInitializer(EmailTemplateRepository(session)).init_templates()
+
+dependencies_register:
+  defines: FastAPI dependencies for the registration flow
+  contract: |
+    - get_registration_flow(...) -> RegistrationFlow(registration_session_repository, oauth_account_repository,
+      user_manager, user_create_model, user_fields) (injected as the interface shows)
+    - get_optional_registration_session(token=Cookie(None, alias=settings.registration_session_cookie_name), repository,
+      tenant=Depends(get_current_tenant)): None without a token, when get_by_token finds nothing, or when the session
+      belongs to another tenant; else the session
+
+services_theme_preview:
+  defines: Rendering the auth pages with a theme for the dashboard's theme editor
+  contract: |
+    - ThemePreview(oauth_provider_repository, user_field_repository)
+    - preview(page, theme, *, tenant, user, request) -> str: dispatch on page "login", "register", "forgot_password",
+      "reset_password", "profile" to preview_<page>(theme, tenant=, user=, request=)
+    - every form is built with meta={"request": request, "csrf": False}; every page renders templates.get_template(...)
+      with a context holding request, form, tenant and theme:
+      login -> "auth/login.html" with LoginForm and oauth_providers (all); register -> "auth/register.html" with the class
+      from get_register_form_class(registration fields, None), finalize False and oauth_providers; forgot_password ->
+      "auth/forgot_password.html" with ForgotPasswordForm; reset_password -> "auth/reset_password.html" with
+      ResetPasswordForm; profile -> "auth/dashboard/index.html" with the class from get_profile_form_class(update fields),
+      user and current_route "auth.dashboard:profile"

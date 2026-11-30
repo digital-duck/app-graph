@@ -1,0 +1,249 @@
+models_generics:
+  contract: "- GUID(TypeDecorator): platform-independent UUID; nested class UUIDChar(CHAR) with python_type = UUID4; impl\
+    \ = UUIDChar;\n  cache_ok = True. load_dialect_impl: postgresql -> dialect.type_descriptor(postgresql UUID()), else CHAR(36).\n\
+    \  process_bind_param: None stays None; postgresql -> str(value); otherwise str(uuid.UUID(value)) unless value is already\
+    \ a\n  uuid.UUID (then str(value)). process_result_value: None stays None; non-UUID values become uuid.UUID(value)\n-\
+    \ BaseModel: empty marker class. UUIDModel(BaseModel): id = mapped_column(GUID, primary_key=True, default=uuid.uuid4)\n\
+    - now_utc() -> datetime.now(UTC)\n- TIMESTAMPAware(TypeDecorator): impl = TIMESTAMP, cache_ok = True; process_result_value\
+    \ gives non-postgresql values\n  tzinfo=UTC (MySQL/SQLite return naive datetimes), postgresql values unchanged\n- CreatedUpdatedAt(BaseModel):\
+    \ created_at and updated_at, TIMESTAMPAware(timezone=True), nullable=False, index=True,\n  default=now_utc, server_default=func.now();\
+    \ updated_at also onupdate=now_utc\n- ExpiresAt(BaseModel): expires_at is a @declared_attr: when the class defines __lifetime_seconds__,\
+    \ its default is\n  functools.partial(_get_default_expires_at, timedelta_seconds=that) where _get_default_expires_at(n)\
+    \ = now(UTC) +\n  timedelta(seconds=n); without it, no default. Column TIMESTAMPAware(timezone=True), nullable=False,\
+    \ index=True.\n  is_expired is a hybrid_property: expires_at < datetime.now(UTC), with the same comparison as its SQL\
+    \ expression\n  (is_expired.inplace.expression classmethod)\n- PydanticUrlString(sa_type) returns a TypeDecorator class\
+    \ whose impl is sa_type, cache_ok = True, and whose\n  process_bind_param turns a pydantic AnyUrl into str(value), other\
+    \ values unchanged\n- TypeVars M (bound BaseModel), M_UUID (bound UUIDModel), M_EXPIRES_AT (bound ExpiresAt)"
+  defines: Shared SQLAlchemy column types and model mixins for fief's models
+models_base:
+  contract: "- TABLE_PREFIX_PLACEHOLDER = \"__FIEF__\"; GENERATE_MIGRATION = os.environ.get(\"GENERATE_MIGRATION\") == \"\
+    1\";\n  TABLE_PREFIX = the placeholder when generating a migration, else settings.database_table_prefix\n- get_prefixed_tablename(name)\
+    \ -> f\"{TABLE_PREFIX}{name}\"\n- Base(DeclarativeBase): metadata = MetaData(naming_convention={\"ix\": \"ix_%(column_0_label)s\"\
+    , \"uq\":\n  \"%(table_name)s_%(column_0_N_name)s_key\", \"ck\": \"ck_%(table_name)s_`%(constraint_name)s`\", \"fk\":\n\
+    \  \"fk_%(table_name)s_%(column_0_name)s_%(referred_table_name)s\", \"pk\": \"pk_%(table_name)s\"}) (the migrations use\
+    \ these\n  constraint names); __init_subclass__ replaces cls.__tablename__ with get_prefixed_tablename(it) before calling\
+    \ super()"
+  defines: The declarative base for fief's models, with prefixed table names and naming conventions
+services_acr:
+  contract: "- ACR(StrEnum): LEVEL_ZERO = \"0\" (no authentication performed, a previous session was used), LEVEL_ONE = \"\
+    1\" (password\n  authentication performed)\n- ordered by declaration order: __lt__, __le__, __gt__, __ge__ compare two\
+    \ ACR members by their position in the enum\n  (LEVEL_ZERO < LEVEL_ONE); comparing with a non-ACR returns NotImplemented"
+  defines: Authentication Context Class Reference levels, ordered
+services_email_template_types:
+  contract: "- EmailTemplateType(StrEnum): BASE, WELCOME, VERIFY_EMAIL, FORGOT_PASSWORD (values equal to the names);\n  get_display_name():\
+    \ \"Base\", \"Welcome\", \"Verify email\", \"Forgot password\""
+  defines: The kinds of email template
+services_oauth_provider:
+  contract: "- AvailableOAuthProvider(StrEnum): DISCORD, FACEBOOK, GITHUB, GOOGLE, LINKEDIN, MICROSOFT, REDDIT, OPENID (values\
+    \ equal to\n  the names). get_display_name(): \"OpenID Connect\" for OPENID, else the provider class's display_name attribute\
+    \ (\"\" if\n  none). choices() -> [(value, display name)] for every member; coerce(item) as for fief's other enums\n-\
+    \ OAUTH_PROVIDERS maps each member to its httpx_oauth client class: DiscordOAuth2, FacebookOAuth2, GitHubOAuth2,\n  GoogleOAuth2,\
+    \ LinkedInOAuth2, MicrosoftGraphOAuth2, RedditOAuth2, OpenID\n- OAuthProvider (the model) is imported only under TYPE_CHECKING\
+    \ and used as a string annotation (a runtime import would cycle)\n- get_oauth_provider_branding(oauth_provider) -> (display_name,\
+    \ logo_svg): display_name from the class's display_name,\n  else oauth_provider.name or \"\"; logo_svg from the class's\
+    \ logo_svg (None if absent), base64-encoded (utf-8) when present\n- get_oauth_provider_service(oauth_provider) -> an instance\
+    \ of its class with client_id and client_secret, plus\n  openid_configuration_endpoint for OPENID"
+  defines: The OAuth2 identity providers fief can delegate login to, and their clients
+crypto_jwk:
+  contract: "- AuthException(Exception); InvalidAccessToken(AuthException)\n- generate_jwk(kid, use: Literal[\"sig\", \"enc\"\
+    ]) -> jwcrypto JWK.generate(kty=\"RSA\", size=settings.generated_jwk_size,\n  use=use, kid=kid)\n- load_jwk(json: str)\
+    \ -> jwk.JWK.from_json(json)\n- generate_signature_jwk_string() -> generate_jwk(secrets.token_urlsafe(), \"sig\").export()"
+  defines: Generating and loading JSON Web Keys
+models_client:
+  contract: "- declare the model exactly as the interface shows: table name, every column (type, nullable, default,\n  server_default,\
+    \ index, unique, ForeignKey with its ondelete), relationships (target, lazy, cascade, back_populates,\n  foreign_keys)\
+    \ and __table_args__; the database comes from fief's alembic migrations, which name every one of them\n- Base prefixes\
+    \ the table name; never prefix it again here\n- get_default_redirect_uris() -> [\"http://localhost:8000/docs/oauth2-redirect\"\
+    ]\n- ClientType(StrEnum): PUBLIC = \"public\", CONFIDENTIAL = \"confidential\"; display names \"Public\", \"Confidential\"\
+    ;\n  choices() and coerce() as for fief's other enums\n- __repr__: \"Client(id=..., name=..., client_id=...)\"\n- get_encrypt_jwk():\
+    \ None when encrypt_jwk is None, else load_jwk(encrypt_jwk)\n- get_authorization_code_expires_at(), get_access_id_token_expires_at(),\
+    \ get_refresh_token_expires_at(): now(UTC) +\n  the matching *_lifetime_seconds column"
+  defines: An OAuth2 client of a tenant
+models_tenant:
+  contract: "- declare the model exactly as the interface shows: table name, every column (type, nullable, default,\n  server_default,\
+    \ index, unique, ForeignKey with its ondelete), relationships (target, lazy, cascade, back_populates,\n  foreign_keys)\
+    \ and __table_args__; the database comes from fief's alembic migrations, which name every one of them\n- Base prefixes\
+    \ the table name; never prefix it again here\n- get_sign_jwk() -> load_jwk(sign_jwk)\n- get_host(): \"https://\" + settings.fief_domain,\
+    \ plus \"/<slug>\" unless the tenant is the default one\n- url_for(request, name, **path_params) and url_path_for(...):\
+    \ add path_params[\"tenant_slug\"] = slug unless default; then\n  request.url_for(name, ...) or request.scope[\"router\"\
+    ].url_path_for(name, ...)\n- get_oauth_provider(id): the tenant's oauth_providers entry with that id, else None\n- get_email_sender()\
+    \ -> (from_email, from_name): email_from_email when set and (there is no email_domain or it\n  is_verified()), else settings.default_from_email;\
+    \ email_from_name when set, else settings.default_from_name"
+  defines: 'A tenant: an isolated set of users, clients and settings, with its own signing key'
+models_user:
+  contract: "- declare the model exactly as the interface shows: table name, every column (type, nullable, default,\n  server_default,\
+    \ index, unique, ForeignKey with its ondelete), relationships (target, lazy, cascade, back_populates,\n  foreign_keys)\
+    \ and __table_args__; the database comes from fief's alembic migrations, which name every one of them\n- Base prefixes\
+    \ the table name; never prefix it again here\n- the email/email_lower pair: a SQLAlchemy \"set\" event listener on User.email\
+    \ (update_email_lower) sets\n  target.email_lower = value.lower() whenever email is set to a non-None value\n- __repr__:\
+    \ \"User(id=..., email=...)\"\n- fields (property): {slug: value} from each user_field_value's get_slug_and_value()\n\
+    - get_user_field_value(user_field): the user's UserFieldValue for that field's id, else None\n- get_claims() -> {\"sub\"\
+    : str(id), \"email\", \"email_verified\", \"is_active\", \"tenant_id\": str(tenant_id), \"fields\": the\n  values from\
+    \ get_slug_and_value(json_serializable=True)}\n- create_sample(tenant) classmethod -> User(email=\"anne@bretagne.duchy\"\
+    , tenant_id=tenant.id)\n- UserFieldValue is referenced by string / TYPE_CHECKING only (it imports User)"
+  defines: A user of a tenant
+models_user_field:
+  contract: "- declare the model exactly as the interface shows: table name, every column (type, nullable, default,\n  server_default,\
+    \ index, unique, ForeignKey with its ondelete), relationships (target, lazy, cascade, back_populates,\n  foreign_keys)\
+    \ and __table_args__; the database comes from fief's alembic migrations, which name every one of them\n- Base prefixes\
+    \ the table name; never prefix it again here\n- UserFieldType(StrEnum): STRING, INTEGER, BOOLEAN, DATE, DATETIME, CHOICE,\
+    \ PHONE_NUMBER, ADDRESS, TIMEZONE (values equal\n  to the names); display names \"String\", \"Integer\", \"Boolean\",\
+    \ \"Date\", \"Date & Time\", \"Choice\", \"Phone number\",\n  \"Address\", \"Timezone\"; choices() and coerce() as usual\n\
+    - UserFieldNotChoice and UserFieldChoiceNotExistingValue exceptions\n- get_required() -> configuration[\"required\"];\
+    \ get_default() -> configuration.get(\"default\");\n  get_type_display_name() -> UserFieldType[type].get_display_name()\n\
+    - get_choice_label(value): UserFieldNotChoice unless type is CHOICE; the label of the (value, label) pair in\n  configuration[\"\
+    choices\"] whose value equals the argument; UserFieldChoiceNotExistingValue when none does"
+  defines: A custom field users of a tenant can carry, and its type
+models_user_field_value:
+  contract: "- declare the model exactly as the interface shows: table name, every column (type, nullable, default,\n  server_default,\
+    \ index, unique, ForeignKey with its ondelete), relationships (target, lazy, cascade, back_populates,\n  foreign_keys)\
+    \ and __table_args__; the database comes from fief's alembic migrations, which name every one of them\n- Base prefixes\
+    \ the table name; never prefix it again here\n- the stored column depends on the field's type: INTEGER -> value_integer,\
+    \ BOOLEAN -> value_boolean, DATE -> value_date,\n  DATETIME -> value_datetime, ADDRESS -> value_json, anything else ->\
+    \ value_string\n- value: a property reading that column, with a setter writing it\n- get_slug_and_value(*, json_serializable=False)\
+    \ -> (user_field.slug, value), a date or datetime value as isoformat()\n  when json_serializable"
+  defines: The value of one custom field for one user
+models_admin_session_token:
+  contract: "- declare the model exactly as the interface shows: table name, every column (type, nullable, default,\n  server_default,\
+    \ index, unique, ForeignKey with its ondelete), relationships (target, lazy, cascade, back_populates,\n  foreign_keys)\
+    \ and __table_args__; the database comes from fief's alembic migrations, which name every one of them\n- Base prefixes\
+    \ the table name; never prefix it again here\n- __repr__: \"AdminSessionToken(id=...)\"\n- tokens (property) -> json.loads(raw_tokens);\
+    \ userinfo (property) -> json.loads(raw_userinfo);\n  user_id (property) -> uuid.UUID(userinfo[\"sub\"])"
+  defines: A dashboard admin's session, with the tokens and user info fief's own client returned
+models_authorization_code:
+  contract: "- declare the model exactly as the interface shows: table name, every column (type, nullable, default,\n  server_default,\
+    \ index, unique, ForeignKey with its ondelete), relationships (target, lazy, cascade, back_populates,\n  foreign_keys)\
+    \ and __table_args__; the database comes from fief's alembic migrations, which name every one of them\n- Base prefixes\
+    \ the table name; never prefix it again here\n- get_code_challenge_tuple() -> (code_challenge, code_challenge_method)\
+    \ when code_challenge is set, else None"
+  defines: An OAuth2 authorization code
+models_login_session:
+  contract: "- declare the model exactly as the interface shows: table name, every column (type, nullable, default,\n  server_default,\
+    \ index, unique, ForeignKey with its ondelete), relationships (target, lazy, cascade, back_populates,\n  foreign_keys)\
+    \ and __table_args__; the database comes from fief's alembic migrations, which name every one of them\n- Base prefixes\
+    \ the table name; never prefix it again here\n- __lifetime_seconds__ = settings.login_session_lifetime_seconds (ExpiresAt's\
+    \ default)\n- get_code_challenge_tuple() as AuthorizationCode's\n- regenerate_authorization_url(request) -> the client's\
+    \ tenant.url_for(request, \"auth:authorize\") with query parameters\n  response_type, client_id (the client's client_id),\
+    \ redirect_uri, response_mode, scope (\" \".join), prompt,\n  code_challenge_method, code_challenge, nonce, state, acr_values\
+    \ (acr.value), omitting those that are None"
+  defines: 'An in-progress login: the authorization request being served'
+models_email_domain:
+  contract: "- declare the model exactly as the interface shows: table name, every column (type, nullable, default,\n  server_default,\
+    \ index, unique, ForeignKey with its ondelete), relationships (target, lazy, cascade, back_populates,\n  foreign_keys)\
+    \ and __table_args__; the database comes from fief's alembic migrations, which name every one of them\n- Base prefixes\
+    \ the table name; never prefix it again here\n- records: a property over the JSON column _records: a list of EmailDomainDNSRecord(**record);\
+    \ its setter stores the list\n  of dicts as given\n- is_verified(): True when every record is verified"
+  defines: A sending domain registered with the email provider, and its DNS records
+models_email_template:
+  contract: "- declare the model exactly as the interface shows: table name, every column (type, nullable, default,\n  server_default,\
+    \ index, unique, ForeignKey with its ondelete), relationships (target, lazy, cascade, back_populates,\n  foreign_keys)\
+    \ and __table_args__; the database comes from fief's alembic migrations, which name every one of them\n- Base prefixes\
+    \ the table name; never prefix it again here\n- get_type_display_name() -> EmailTemplateType[type].get_display_name()"
+  defines: An editable email template of a given type
+models_oauth_account:
+  contract: "- declare the model exactly as the interface shows: table name, every column (type, nullable, default,\n  server_default,\
+    \ index, unique, ForeignKey with its ondelete), relationships (target, lazy, cascade, back_populates,\n  foreign_keys)\
+    \ and __table_args__; the database comes from fief's alembic migrations, which name every one of them\n- Base prefixes\
+    \ the table name; never prefix it again here\n- is_expired(): expires_at is not None and expires_at < now(UTC)"
+  defines: A user's account at an external OAuth provider
+models_oauth_provider:
+  contract: "- declare the model exactly as the interface shows: table name, every column (type, nullable, default,\n  server_default,\
+    \ index, unique, ForeignKey with its ondelete), relationships (target, lazy, cascade, back_populates,\n  foreign_keys)\
+    \ and __table_args__; the database comes from fief's alembic migrations, which name every one of them\n- Base prefixes\
+    \ the table name; never prefix it again here\n- get_provider_display_name() -> AvailableOAuthProvider[provider].get_display_name()\n\
+    - display_name (property): the provider's display name, followed by \" (name)\" when name is set"
+  defines: An OAuth provider configured for a tenant
+models_permission:
+  contract: "- declare the model exactly as the interface shows: table name, every column (type, nullable, default,\n  server_default,\
+    \ index, unique, ForeignKey with its ondelete), relationships (target, lazy, cascade, back_populates,\n  foreign_keys)\
+    \ and __table_args__; the database comes from fief's alembic migrations, which name every one of them\n- Base prefixes\
+    \ the table name; never prefix it again here\n- __repr__: \"Permission(id=..., name=..., codename=...)\""
+  defines: A permission a role or user can be granted
+models_role:
+  contract: "- declare the model exactly as the interface shows: table name, every column (type, nullable, default,\n  server_default,\
+    \ index, unique, ForeignKey with its ondelete), relationships (target, lazy, cascade, back_populates,\n  foreign_keys)\
+    \ and __table_args__; the database comes from fief's alembic migrations, which name every one of them\n- Base prefixes\
+    \ the table name; never prefix it again here\n- __repr__: \"Role(id=..., name=..., granted_by_default=...\""
+  defines: 'A role: a named set of permissions'
+models_user_permission:
+  contract: "- declare the model exactly as the interface shows: table name, every column (type, nullable, default,\n  server_default,\
+    \ index, unique, ForeignKey with its ondelete), relationships (target, lazy, cascade, back_populates,\n  foreign_keys)\
+    \ and __table_args__; the database comes from fief's alembic migrations, which name every one of them\n- Base prefixes\
+    \ the table name; never prefix it again here\n- __repr__: \"UserPermission(id=..., user_id=..., permission_id=...), from_role_id=...\""
+  defines: A permission granted to a user, directly or through a role
+models_user_role:
+  contract: "- declare the model exactly as the interface shows: table name, every column (type, nullable, default,\n  server_default,\
+    \ index, unique, ForeignKey with its ondelete), relationships (target, lazy, cascade, back_populates,\n  foreign_keys)\
+    \ and __table_args__; the database comes from fief's alembic migrations, which name every one of them\n- Base prefixes\
+    \ the table name; never prefix it again here\n- __repr__: \"UserRole(id=..., user_id=..., role_id=...)\""
+  defines: A role granted to a user
+models_theme:
+  contract: "- declare the model exactly as the interface shows: table name, every column (type, nullable, default,\n  server_default,\
+    \ index, unique, ForeignKey with its ondelete), relationships (target, lazy, cascade, back_populates,\n  foreign_keys)\
+    \ and __table_args__; the database comes from fief's alembic migrations, which name every one of them\n- Base prefixes\
+    \ the table name; never prefix it again here\n- build_default() classmethod -> Theme(name=\"Default\", default=True, primary_color=\"\
+    #f43f5e\", primary_color_hover=\"#e11d48\",\n  primary_color_light=\"#fda4af\", input_color=\"#1e293b\", input_color_background=\"\
+    #ffffff\", light_color=\"#e2e8f0\",\n  light_color_hover=\"#cbd5e1\", text_color=\"#475569\", accent_color=\"#1e293b\"\
+    , background_color=\"#ffffff\", font_size=16,\n  font_family=\"'Inter', sans-serif\")"
+  defines: A visual theme for the auth pages
+models_webhook:
+  contract: "- declare the model exactly as the interface shows: table name, every column (type, nullable, default,\n  server_default,\
+    \ index, unique, ForeignKey with its ondelete), relationships (target, lazy, cascade, back_populates,\n  foreign_keys)\
+    \ and __table_args__; the database comes from fief's alembic migrations, which name every one of them\n- Base prefixes\
+    \ the table name; never prefix it again here\n- regenerate_secret(): sets secret = secrets.token_urlsafe() and returns\
+    \ it"
+  defines: A webhook endpoint and the events it receives
+models_webhook_log:
+  contract: "- declare the model exactly as the interface shows: table name, every column (type, nullable, default,\n  server_default,\
+    \ index, unique, ForeignKey with its ondelete), relationships (target, lazy, cascade, back_populates,\n  foreign_keys)\
+    \ and __table_args__; the database comes from fief's alembic migrations, which name every one of them\n- Base prefixes\
+    \ the table name; never prefix it again here\n- payload_dict() -> json.loads(payload)"
+  defines: One delivery attempt of a webhook
+models_email_verification:
+  contract: "- declare the model exactly as the interface shows: table name, every column (type, nullable, default,\n  server_default,\
+    \ index, unique, ForeignKey with its ondelete), relationships (target, lazy, cascade, back_populates,\n  foreign_keys)\
+    \ and __table_args__; the database comes from fief's alembic migrations, which name every one of them\n- Base prefixes\
+    \ the table name; never prefix it again here\n- __lifetime_seconds__ = settings.email_verification_lifetime_seconds"
+  defines: A pending email-address verification code
+models_oauth_session:
+  contract: "- declare the model exactly as the interface shows: table name, every column (type, nullable, default,\n  server_default,\
+    \ index, unique, ForeignKey with its ondelete), relationships (target, lazy, cascade, back_populates,\n  foreign_keys)\
+    \ and __table_args__; the database comes from fief's alembic migrations, which name every one of them\n- Base prefixes\
+    \ the table name; never prefix it again here\n- __lifetime_seconds__ = settings.oauth_session_lifetime_seconds"
+  defines: An in-progress login through an external OAuth provider
+models_registration_session:
+  contract: "- declare the model exactly as the interface shows: table name, every column (type, nullable, default,\n  server_default,\
+    \ index, unique, ForeignKey with its ondelete), relationships (target, lazy, cascade, back_populates,\n  foreign_keys)\
+    \ and __table_args__; the database comes from fief's alembic migrations, which name every one of them\n- Base prefixes\
+    \ the table name; never prefix it again here\n- __lifetime_seconds__ = settings.registration_session_lifetime_seconds"
+  defines: An in-progress registration
+models_session_token:
+  contract: "- declare the model exactly as the interface shows: table name, every column (type, nullable, default,\n  server_default,\
+    \ index, unique, ForeignKey with its ondelete), relationships (target, lazy, cascade, back_populates,\n  foreign_keys)\
+    \ and __table_args__; the database comes from fief's alembic migrations, which name every one of them\n- Base prefixes\
+    \ the table name; never prefix it again here\n- __lifetime_seconds__ = settings.session_lifetime_seconds"
+  defines: A user's login session
+models_admin_api_key:
+  contract: "- declare the model exactly as the interface shows: table name, every column (type, nullable, default,\n  server_default,\
+    \ index, unique, ForeignKey with its ondelete), relationships (target, lazy, cascade, back_populates,\n  foreign_keys)\
+    \ and __table_args__; the database comes from fief's alembic migrations, which name every one of them\n- Base prefixes\
+    \ the table name; never prefix it again here"
+models_audit_log:
+  contract: "- declare the model exactly as the interface shows: table name, every column (type, nullable, default,\n  server_default,\
+    \ index, unique, ForeignKey with its ondelete), relationships (target, lazy, cascade, back_populates,\n  foreign_keys)\
+    \ and __table_args__; the database comes from fief's alembic migrations, which name every one of them\n- Base prefixes\
+    \ the table name; never prefix it again here"
+models_grant:
+  contract: "- declare the model exactly as the interface shows: table name, every column (type, nullable, default,\n  server_default,\
+    \ index, unique, ForeignKey with its ondelete), relationships (target, lazy, cascade, back_populates,\n  foreign_keys)\
+    \ and __table_args__; the database comes from fief's alembic migrations, which name every one of them\n- Base prefixes\
+    \ the table name; never prefix it again here"
+models_refresh_token:
+  contract: "- declare the model exactly as the interface shows: table name, every column (type, nullable, default,\n  server_default,\
+    \ index, unique, ForeignKey with its ondelete), relationships (target, lazy, cascade, back_populates,\n  foreign_keys)\
+    \ and __table_args__; the database comes from fief's alembic migrations, which name every one of them\n- Base prefixes\
+    \ the table name; never prefix it again here"
+models_init:
+  contract: "- imports every model module's public classes and lists them in __all__ exactly as the interface shows; other\
+    \ modules\n  write `from fief.models import User, Client`\n- importing it registers every model on Base.metadata"
+  defines: 'The fief.models package: every model, importable from one place'

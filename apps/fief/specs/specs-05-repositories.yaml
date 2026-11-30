@@ -1,0 +1,136 @@
+repositories_admin_api_key:
+  defines: Queries on admin API keys
+  contract: "- the class and its bases exactly as the interface shows, with model = the model it queries; every query below\
+    \ is a\n  select of that model through the base class's get_one_or_none / list / _count / _execute_statement\n- get_by_token(token):\
+    \ match token"
+repositories_admin_session_token:
+  defines: Queries on dashboard admin sessions
+  contract: "- the class and its bases exactly as the interface shows, with model = the model it queries; every query below\
+    \ is a\n  select of that model through the base class's get_one_or_none / list / _count / _execute_statement\n- get_by_token(token):\
+    \ match token"
+repositories_audit_log:
+  defines: Queries on the audit log
+  contract: "- the class and its bases exactly as the interface shows, with model = the model it queries; every query below\
+    \ is a\n  select of that model through the base class's get_one_or_none / list / _count / _execute_statement\n- get_latest():\
+    \ the entry with the latest timestamp (order desc, limit 1)"
+repositories_authorization_code:
+  defines: Queries on authorization codes
+  contract: "- the class and its bases exactly as the interface shows, with model = the model it queries; every query below\
+    \ is a\n  select of that model through the base class's get_one_or_none / list / _count / _execute_statement\n- get_valid_by_code(code):\
+    \ match code and expires_at > now(UTC)\n- get_by_code(code): match code"
+repositories_client:
+  defines: Queries on clients
+  contract: "- the class and its bases exactly as the interface shows, with model = the model it queries; every query below\
+    \ is a\n  select of that model through the base class's get_one_or_none / list / _count / _execute_statement\n- get_by_client_id(client_id);\
+    \ get_by_client_id_and_tenant(client_id, tenant) (tenant is the tenant id);\n  get_by_client_id_and_secret(client_id,\
+    \ client_secret); count_by_tenant(tenant)"
+repositories_email_domain:
+  defines: Queries on email domains
+  contract: "- the class and its bases exactly as the interface shows, with model = the model it queries; every query below\
+    \ is a\n  select of that model through the base class's get_one_or_none / list / _count / _execute_statement\n- get_by_domain(domain)"
+repositories_email_template:
+  defines: Queries on email templates
+  contract: "- the class and its bases exactly as the interface shows, with model = the model it queries; every query below\
+    \ is a\n  select of that model through the base class's get_one_or_none / list / _count / _execute_statement\n- get_by_type(type:\
+    \ EmailTemplateType): match type == type.value"
+repositories_email_verification:
+  defines: Queries on email verifications
+  contract: "- the class and its bases exactly as the interface shows, with model = the model it queries; every query below\
+    \ is a\n  select of that model through the base class's get_one_or_none / list / _count / _execute_statement\n- get_by_code_and_user(code,\
+    \ user); delete_by_user(user) (a delete statement); get_by_user(user) -> list"
+repositories_grant:
+  defines: Queries on grants
+  contract: "- the class and its bases exactly as the interface shows, with model = the model it queries; every query below\
+    \ is a\n  select of that model through the base class's get_one_or_none / list / _count / _execute_statement\n- get_by_user_and_client(user_id,\
+    \ client_id)"
+repositories_login_session:
+  defines: Queries on login sessions
+  contract: "- the class and its bases exactly as the interface shows, with model = the model it queries; every query below\
+    \ is a\n  select of that model through the base class's get_one_or_none / list / _count / _execute_statement\n- get_by_token(token,\
+    \ *, fresh=True): match token; when fresh also is_expired.is_(False)"
+repositories_oauth_account:
+  defines: Queries on users' OAuth accounts
+  contract: "- the class and its bases exactly as the interface shows, with model = the model it queries; every query below\
+    \ is a\n  select of that model through the base class's get_one_or_none / list / _count / _execute_statement\n- get_by_provider_and_account_id(provider_id,\
+    \ account_id) (oauth_provider_id, account_id);\n  get_by_provider_and_user(provider_id, user)\n- get_by_user_statement(user)\
+    \ -> the Select (not executed), for pagination"
+repositories_oauth_provider:
+  defines: Queries on OAuth providers
+  contract: "- the class and its bases exactly as the interface shows, with model = the model it queries; every query below\
+    \ is a\n  select of that model through the base class's get_one_or_none / list / _count / _execute_statement\n- all_by_name_and_provider():\
+    \ every provider ordered by name, then provider"
+repositories_oauth_session:
+  defines: Queries on OAuth sessions
+  contract: "- the class and its bases exactly as the interface shows, with model = the model it queries; every query below\
+    \ is a\n  select of that model through the base class's get_one_or_none / list / _count / _execute_statement\n- get_by_token(token,\
+    \ *, fresh=True): match token; when fresh also is_expired.is_(False)"
+repositories_permission:
+  defines: Queries on permissions
+  contract: "- the class and its bases exactly as the interface shows, with model = the model it queries; every query below\
+    \ is a\n  select of that model through the base class's get_one_or_none / list / _count / _execute_statement\n- get_by_codename(codename)\n\
+    - get_user_permissions_statement(user) -> Select of Permission joined to UserPermission\n  (UserPermission.permission_id\
+    \ == Permission.id) where UserPermission.user_id == user (not executed)"
+repositories_refresh_token:
+  defines: Queries on refresh tokens
+  contract: "- the class and its bases exactly as the interface shows, with model = the model it queries; every query below\
+    \ is a\n  select of that model through the base class's get_one_or_none / list / _count / _execute_statement\n- get_by_token(token,\
+    \ *, fresh=True): match token; when fresh also is_expired.is_(False)"
+repositories_registration_session:
+  defines: Queries on registration sessions
+  contract: "- the class and its bases exactly as the interface shows, with model = the model it queries; every query below\
+    \ is a\n  select of that model through the base class's get_one_or_none / list / _count / _execute_statement\n- get_by_token(token,\
+    \ *, fresh=True): match token; when fresh also is_expired.is_(False)"
+repositories_role:
+  defines: Queries on roles
+  contract: "- the class and its bases exactly as the interface shows, with model = the model it queries; every query below\
+    \ is a\n  select of that model through the base class's get_one_or_none / list / _count / _execute_statement\n- get_granted_by_default():\
+    \ roles with granted_by_default true; get_by_name(name)"
+repositories_session_token:
+  defines: Queries on session tokens
+  contract: "- the class and its bases exactly as the interface shows, with model = the model it queries; every query below\
+    \ is a\n  select of that model through the base class's get_one_or_none / list / _count / _execute_statement\n- get_by_token(token,\
+    \ *, fresh=True): match token; when fresh also is_expired.is_(False)"
+repositories_tenant:
+  defines: Queries on tenants
+  contract: "- the class and its bases exactly as the interface shows, with model = the model it queries; every query below\
+    \ is a\n  select of that model through the base class's get_one_or_none / list / _count / _execute_statement\n- get_default():\
+    \ the tenant with default true; get_by_slug(slug)\n- get_available_slug(name): slugify(name) (python-slugify) when no\
+    \ tenant has it, else that slug + \"-\" + 6 characters\n  drawn with random.choices from ascii_lowercase + digits"
+repositories_theme:
+  defines: Queries on themes
+  contract: "- the class and its bases exactly as the interface shows, with model = the model it queries; every query below\
+    \ is a\n  select of that model through the base class's get_one_or_none / list / _count / _execute_statement\n- get_default():\
+    \ the theme with default true"
+repositories_user_field:
+  defines: Queries on custom user fields
+  contract: "- the class and its bases exactly as the interface shows, with model = the model it queries; every query below\
+    \ is a\n  select of that model through the base class's get_one_or_none / list / _count / _execute_statement\n- get_by_slug(slug)\n\
+    - get_registration_fields(): every field whose configuration[\"at_registration\"] is true (filtered in Python, after\n\
+    \  listing all); get_update_fields(): the same with configuration[\"at_update\"]"
+repositories_user_permission:
+  defines: Queries on users' permissions
+  contract: "- the class and its bases exactly as the interface shows, with model = the model it queries; every query below\
+    \ is a\n  select of that model through the base class's get_one_or_none / list / _count / _execute_statement\n- get_by_user_statement(user,\
+    \ *, direct_only=False) -> Select of UserPermission for the user with\n  joinedload(permission) and joinedload(from_role);\
+    \ direct_only adds from_role == None (not executed)\n- get_by_permission_and_user(user, permission, *, direct_only=False):\
+    \ same options and filter, one result\n- delete_by_user_and_role(user, from_role); delete_by_permission_and_role(permission,\
+    \ from_role);\n  delete_by_role(from_role): delete statements on from_role_id (and user_id / permission_id)"
+repositories_user_role:
+  defines: Queries on users' roles
+  contract: "- the class and its bases exactly as the interface shows, with model = the model it queries; every query below\
+    \ is a\n  select of that model through the base class's get_one_or_none / list / _count / _execute_statement\n- get_by_user_statement(user)\
+    \ -> Select of UserRole for the user with joinedload(role) (not executed)\n- get_by_role_and_user(user, role): one, with\
+    \ joinedload(role); get_by_role(role) -> list"
+repositories_webhook:
+  defines: Queries on webhooks
+  contract: "- the class and its bases exactly as the interface shows, with model = the model it queries; every query below\
+    \ is a\n  select of that model through the base class's get_one_or_none / list / _count / _execute_statement\n- no methods\
+    \ of its own"
+repositories_webhook_log:
+  defines: Queries on webhook delivery logs
+  contract: "- the class and its bases exactly as the interface shows, with model = the model it queries; every query below\
+    \ is a\n  select of that model through the base class's get_one_or_none / list / _count / _execute_statement\n- get_by_id_and_webhook(id,\
+    \ webhook)"
+repositories_init:
+  defines: 'The fief.repositories package: every repository, importable from one place'
+  contract: '- imports each repository class and get_repository, and lists exactly the names in the interface''s __all__'
