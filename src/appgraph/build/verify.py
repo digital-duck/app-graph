@@ -22,12 +22,106 @@ def verify_node(graph_yaml: str | Path, node: str, code: str, tech_profile: str)
     text = clean(code, is_doc=doc)
     if not text:
         return "fail: generated code is empty"
-    if not doc and tech_profile == "python_fastapi":
+    if not doc and tech_profile in ("python_fastapi", "python_package"):
         try:
             compile(text, "<generated>", "exec")
         except SyntaxError as e:
             return f"fail: syntax error — {e}"
+    if not doc and tech_profile == "python_package":
+        if problems := package_import_problems(graph_yaml, node, text):
+            return "fail: imports that do not exist in this package — " + "; ".join(problems)
     return "ok"
+
+
+def _module_of(rel: str) -> str:
+    mod = rel[:-3] if rel.endswith(".py") else rel
+    mod = mod.replace("/", ".")
+    return mod[: -len(".__init__")] if mod.endswith(".__init__") else mod
+
+
+def package_import_problems(graph_yaml: str | Path, node: str, code: str) -> list[str]:
+    """For a python_package component (fief): every absolute import of the package's own modules must name a module
+    some node builds (or a folder holding some), and each imported name must be a submodule or appear in that module's
+    spec. A model that invents `fief.tasks.utils` or `schemas.oauth_provider.OAuthProviderRead` fails here, per node,
+    with feedback it can act on; uncaught, one such import failed 730 of fief's dashboard tests at collection."""
+    import ast
+
+    files = blueprint._node_files(graph_yaml)
+    own = files.get(node)
+    if not own or "/" not in own:
+        return []
+    package = own.split("/", 1)[0]
+    modules = {_module_of(rel): n for n, rel in files.items() if rel.endswith(".py")}
+    folders = {m.rsplit(".", i)[0] for m in modules for i in range(1, m.count(".") + 1)}
+    try:
+        tree = ast.parse(code)
+    except SyntaxError:
+        return []
+    problems: list[str] = []
+    for st in ast.walk(tree):
+        if not isinstance(st, ast.ImportFrom) or st.level or not st.module:
+            continue
+        mod = st.module
+        if mod != package and not mod.startswith(package + "."):
+            continue
+        if mod not in modules and mod not in folders:
+            problems.append(f"no module {mod}")
+            continue
+        spec = blueprint.node_spec(graph_yaml, modules[mod]) if mod in modules else ""
+        for alias in st.names:
+            name = alias.name
+            if name == "*" or f"{mod}.{name}" in modules or f"{mod}.{name}" in folders:
+                continue
+            if not re.search(rf"\b{re.escape(name)}\b", spec):
+                problems.append(f"{mod} has no {name}")
+    problems += _attribute_problems(graph_yaml, tree, package, modules, folders)
+    return problems
+
+
+def _attribute_problems(graph_yaml, tree, package: str, modules: dict[str, str], folders: set[str]) -> list[str]:
+    """Attribute access through a package module (`from fief import schemas` then `schemas.role.RoleRead`, or
+    `import fief.schemas.role` then `fief.schemas.role.RoleRead`): the attribute after the deepest module must be in that
+    module's spec. A model wrote `schemas.role.RoleRead` three times in one router; it fails only when the line runs."""
+    import ast
+
+    bound: dict[str, str] = {}
+    for st in ast.walk(tree):
+        if isinstance(st, ast.ImportFrom) and not st.level and st.module and (st.module == package or st.module.startswith(package + ".")):
+            for a in st.names:
+                full = f"{st.module}.{a.name}"
+                if full in modules or full in folders:
+                    bound[a.asname or a.name] = full
+        elif isinstance(st, ast.Import):
+            for a in st.names:
+                if a.name == package or a.name.startswith(package + "."):
+                    bound[a.asname] = a.name if a.asname else None
+                    if not a.asname:
+                        bound[package] = package
+    bound = {k: v for k, v in bound.items() if k and v}
+    problems: list[str] = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Attribute) or isinstance(getattr(node, "_parent", None), ast.Attribute):
+            continue
+        chain, cur = [], node
+        while isinstance(cur, ast.Attribute):
+            chain.append(cur.attr)
+            cur = cur.value
+        if not isinstance(cur, ast.Name) or cur.id not in bound:
+            continue
+        chain.reverse()
+        mod = bound[cur.id]
+        for attr in chain:
+            nxt = f"{mod}.{attr}"
+            if nxt in modules or nxt in folders:
+                mod = nxt
+                continue
+            if mod in modules:
+                if not re.search(rf"\b{re.escape(attr)}\b", blueprint.node_spec(graph_yaml, modules[mod])):
+                    problems.append(f"{mod} has no {attr}")
+            elif mod in folders:
+                problems.append(f"no module {nxt}")
+            break
+    return sorted(set(problems), key=problems.index)
 
 
 # Node ids reused across apps with different content: checked before DEP_SYMBOLS (todo2A's api_client exports only
