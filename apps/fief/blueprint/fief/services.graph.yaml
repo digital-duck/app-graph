@@ -104,7 +104,7 @@ form:
             client.access_id_token_lifetime_seconds) and token_type "bearer"; for "code id_token" and "code id_token token" add
             id_token = generate_id_token(sign jwk, host, client, authenticated_at, acr, user, lifetime, nonce=session nonce,
             c_hash=c_hash, access_token=that access token or None, encryption_key=client.get_encrypt_jwk()). Put params on
-            furl(redirect_uri): query for response_mode "query", fragment args for "fragment"
+            furl(redirect_uri): parsed.query.add(params) for response_mode "query", parsed.fragment.add(args=params) for "fragment"
           - get_authorization_code_error_redirect(redirect_uri, response_mode, error, *, error_description=None, error_uri=None,
             state=None) classmethod -> 302 redirect with {"error"} plus each given optional, in query or fragment as above
       source_lines: 267
