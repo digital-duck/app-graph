@@ -18,7 +18,7 @@ form:
     tasks_init:
       kind: module
       file: fief/tasks/__init__.py
-      defines: 'TODO: what fief.tasks is for'
+      defines: The fief.tasks package, exposing every actor
       composed_of:
       - python
       depends_on:
@@ -35,12 +35,14 @@ form:
       spec:
         interface: |
           __all__ = ['send_task', 'SendTask', 'cleanup', 'heartbeat', 'on_after_forgot_password', 'on_after_register', 'on_email_verification_requested', 'on_role_updated', 'on_user_role_created', 'on_user_role_deleted', 'deliver_webhook', 'trigger_webhooks', 'write_audit_log']
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - imports and re-exports exactly the names in the interface's __all__ (send_task, SendTask and each actor) from
+            their modules
       source_lines: 26
     tasks_audit_log:
       kind: module
       file: fief/tasks/audit_log.py
-      defines: 'TODO: what fief.tasks.audit_log is for'
+      defines: Writing an audit-log record to the database
       composed_of:
       - python
       depends_on:
@@ -53,12 +55,17 @@ form:
               __name__ = 'write_audit_log'
               async def run(self, record: str)
           write_audit_log = dramatiq.actor(WriteAuditLog())
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - WriteAuditLog(TaskBase), __name__ "write_audit_log"; async run(record: str): parse the JSON (as AuditLogSink
+            sends it); from its "extra" pop "audit", and pop (default None) subject_user_id, object_id, object_class,
+            admin_user_id, admin_api_key_id; create AuditLog(timestamp=datetime.fromisoformat(record["time"]), level, message,
+            those five, extra=the rest of extra) through AuditLogRepository in a session from get_main_session()
+          - write_audit_log = dramatiq.actor(WriteAuditLog())
       source_lines: 41
     tasks_base:
       kind: module
       file: fief/tasks/base.py
-      defines: 'TODO: what fief.tasks.base is for'
+      defines: The Dramatiq broker and the base class of fief's background tasks
       composed_of:
       - python
       depends_on:
@@ -87,12 +94,30 @@ form:
               __name__: ClassVar[str]
               def __init__(self, get_main_session: Callable[..., contextlib.AbstractAsyncContextManager[AsyncSession]]=get_single_main_async_session, email_provider: EmailProvider=emai...) -> None
               def __call__(self, *args, **kwargs)
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - at import: redis_parameters = urlparse(settings.redis_url); redis_broker = RedisBroker(host, port, username,
+            password from it, ssl=scheme == "rediss", ssl_cert_reqs=None); add the CurrentMessage() middleware;
+            dramatiq.set_broker(redis_broker). (Creating the broker does not connect.)
+          - SendTask = Callable[..., None]; send_task(task, *args, **kwargs): logger.debug("Send task",
+            task=task.actor_name), then task.send(*args, **kwargs)
+          - email_provider = settings.get_email_provider() (module level)
+          - TaskError(Exception); ObjectDoesNotExistTaskError(TaskError)(object_type, id): message
+            f"{object_type.__name__} with id {id} does not exist."
+          - TaskBase(get_main_session=get_single_main_async_session, email_provider=email_provider, send_task=send_task):
+            stores the three; jinja_env = jinja2.Environment(loader=FileSystemLoader(EMAIL_TEMPLATES_DIRECTORY),
+            autoescape=True) with the "jinja2.ext.i18n" extension. `__name__: ClassVar[str]` names each task
+          - __call__(*args, **kwargs) (what Dramatiq runs): in an asyncio.Runner, BabelMiddleware(app=None,
+            **get_babel_middleware_kwargs()) (sets up translations), logger.info("Start task", task=self.__name__), run
+            self.run(*args, **kwargs) to completion, logger.info("Done task", ...), return the result
+          - _get_user(user_id) / _get_tenant(tenant_id): in a session from get_main_session(), get_by_id (the tenant with
+            options (selectinload(Tenant.email_domain),)); None raises TaskError()
+          - _get_email_template_renderer() / _get_email_subject_renderer(): async context managers yielding
+            EmailTemplateRenderer / EmailSubjectRenderer over an EmailTemplateRepository in a session from get_main_session()
       source_lines: 127
     tasks_cleanup:
       kind: module
       file: fief/tasks/cleanup.py
-      defines: 'TODO: what fief.tasks.cleanup is for'
+      defines: Deleting expired tokens and sessions
       composed_of:
       - python
       depends_on:
@@ -106,12 +131,17 @@ form:
               __name__ = 'cleanup'
               async def run(self)
           cleanup = dramatiq.actor(CleanupTask())
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - repository_classes: AuthorizationCode, EmailVerification, LoginSession, OAuthSession, RefreshToken,
+            RegistrationSession and SessionToken repositories (typed list[type[ExpiresAtRepositoryProtocol]])
+          - CleanupTask(TaskBase), __name__ "cleanup": run() calls delete_expired() on each, all in one session from
+            get_main_session()
+          - cleanup = dramatiq.actor(CleanupTask())
       source_lines: 36
     tasks_email_verification:
       kind: module
       file: fief/tasks/email_verification.py
-      defines: 'TODO: what fief.tasks.email_verification is for'
+      defines: Emailing a user the code that verifies their email address
       composed_of:
       - python
       depends_on:
@@ -130,12 +160,21 @@ form:
               __name__ = 'on_email_verification_requested'
               async def run(self, email_verification_id: str, code: str)
           on_email_verification_requested = dramatiq.actor(OnEmailVerificationRequestedTask())
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - OnEmailVerificationRequestedTask(TaskBase), __name__ "on_email_verification_requested": run(email_verification_id,
+            code): load the EmailVerification by id (missing -> ObjectDoesNotExistTaskError(EmailVerification, id)); user =
+            its user; tenant = await self._get_tenant(user.tenant_id); context = VerifyEmailContext(
+            tenant=schemas.tenant.Tenant.model_validate(tenant), user=schemas.user.UserEmailContext.model_validate(user),
+            code=code); render the VERIFY_EMAIL subject and body with the two renderers; email_provider.send_email(
+            sender=tenant.get_email_sender(), recipient=(email_verification.email, None), subject, html); when the provider
+            is the Null one (fief.services.email.Null), also logger.warning("Email verification requested with NULL email
+            provider", email_verification_id=..., code=...)
+          - on_email_verification_requested = dramatiq.actor(OnEmailVerificationRequestedTask())
       source_lines: 64
     tasks_forgot_password:
       kind: module
       file: fief/tasks/forgot_password.py
-      defines: 'TODO: what fief.tasks.forgot_password is for'
+      defines: Emailing a user the link that resets their password
       composed_of:
       - python
       depends_on:
@@ -150,12 +189,17 @@ form:
               __name__ = 'on_after_forgot_password'
               async def run(self, user_id: str, reset_url: str)
           on_after_forgot_password = dramatiq.actor(OnAfterForgotPasswordTask())
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - OnAfterForgotPasswordTask(TaskBase), __name__ "on_after_forgot_password": run(user_id, reset_url): user via
+            _get_user(UUID), tenant via _get_tenant(user.tenant_id); ForgotPasswordContext(tenant, user validated as in
+            tasks_email_verification, reset_url); render the FORGOT_PASSWORD subject and body; send to (user.email, None) from
+            tenant.get_email_sender()
+          - on_after_forgot_password = dramatiq.actor(OnAfterForgotPasswordTask())
       source_lines: 42
     tasks_heartbeat:
       kind: module
       file: fief/tasks/heartbeat.py
-      defines: 'TODO: what fief.tasks.heartbeat is for'
+      defines: Sending the anonymous telemetry heartbeat
       composed_of:
       - python
       depends_on:
@@ -169,12 +213,17 @@ form:
               __name__ = 'heartbeat'
               async def run(self)
           heartbeat = dramatiq.actor(HeartbeatTask())
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - HeartbeatTask(TaskBase), __name__ "heartbeat": run() returns after logger.debug("Telemetry is disabled") when
+            settings.telemetry_enabled is false; else, in a session, posthog.group_identify("server", get_server_id(),
+            properties=await get_server_properties(session)) and logger.debug("Heartbeat sent to Posthog", server_id=...,
+            server_properties=...)
+          - heartbeat = dramatiq.actor(HeartbeatTask())
       source_lines: 28
     tasks_register:
       kind: module
       file: fief/tasks/register.py
-      defines: 'TODO: what fief.tasks.register is for'
+      defines: Emailing a new user the welcome message
       composed_of:
       - python
       depends_on:
@@ -189,12 +238,15 @@ form:
               __name__ = 'on_after_register'
               async def run(self, user_id: str)
           on_after_register = dramatiq.actor(OnAfterRegisterTask())
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - OnAfterRegisterTask(TaskBase), __name__ "on_after_register": run(user_id): as tasks_forgot_password with
+            WelcomeContext(tenant, user) and EmailTemplateType.WELCOME
+          - on_after_register = dramatiq.actor(OnAfterRegisterTask())
       source_lines: 41
     tasks_roles:
       kind: module
       file: fief/tasks/roles.py
-      defines: 'TODO: what fief.tasks.roles is for'
+      defines: Propagating a role's permission changes to the users who have the role
       composed_of:
       - python
       depends_on:
@@ -207,12 +259,18 @@ form:
               __name__ = 'on_role_updated'
               async def run(self, role_id: str, added_permissions: list[str], deleted_permissions: list[str])
           on_role_updated = dramatiq.actor(OnRoleUpdated())
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - OnRoleUpdated(TaskBase), __name__ "on_role_updated": run(role_id, added_permissions: list[str],
+            deleted_permissions: list[str]) (ids as strings): the role by uuid.UUID(role_id), missing ->
+            ObjectDoesNotExistTaskError(Role, role_id); for every UserRole of the role (get_by_role) and every added permission
+            a UserPermission(user_id=user_role.user_id, permission_id=UUID(added), from_role_id=role.id), saved with one
+            create_many; then delete_by_permission_and_role(UUID(deleted), role.id) for each deleted permission
+          - on_role_updated = dramatiq.actor(OnRoleUpdated())
       source_lines: 51
     tasks_user_roles:
       kind: module
       file: fief/tasks/user_roles.py
-      defines: 'TODO: what fief.tasks.user_roles is for'
+      defines: Granting or revoking a role's permissions when a role is given to or taken from a user
       composed_of:
       - python
       depends_on:
@@ -230,12 +288,17 @@ form:
               async def run(self, user_id: str, role_id: str)
           on_user_role_created = dramatiq.actor(OnUserRoleCreated())
           on_user_role_deleted = dramatiq.actor(OnUserRoleDeleted())
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - OnUserRoleCreated(TaskBase), __name__ "on_user_role_created", run(user_id, role_id): load the role then the user
+            by id (missing -> ObjectDoesNotExistTaskError(Role, role_id) / (User, user_id)), then
+            UserRolePermissionsService(UserPermissionRepository(session)).add_role_permissions(user, role)
+          - OnUserRoleDeleted: the same, __name__ "on_user_role_deleted", calling delete_role_permissions
+          - on_user_role_created / on_user_role_deleted = dramatiq.actor of each
       source_lines: 58
     tasks_webhooks:
       kind: module
       file: fief/tasks/webhooks.py
-      defines: 'TODO: what fief.tasks.webhooks is for'
+      defines: Fanning an event out to the webhooks that subscribe to it, and delivering each with retries
       composed_of:
       - python
       depends_on:
@@ -256,7 +319,18 @@ form:
               __name__ = 'trigger_webhooks'
               async def run(self, event: str)
           trigger_webhooks = dramatiq.actor(TriggerWebhooksTask())
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - DeliverWebhookTask(TaskBase), __name__ "deliver_webhook": run(webhook_id, event: str): the webhook by id (missing ->
+            ObjectDoesNotExistTaskError(Webhook, webhook_id)); retries = CurrentMessage.get_current_message().options.get(
+            "retries", 0) when there is a current message, else 0; WebhookDelivery(WebhookLogRepository(session)).deliver(
+            webhook, WebhookEvent.model_validate_json(event), attempt=retries + 1)
+          - should_retry_deliver_webhook(retries_so_far, exception) -> retries_so_far < settings.webhooks_max_attempts and the
+            exception is a WebhookDeliveryError
+          - deliver_webhook = dramatiq.actor(DeliverWebhookTask(), retry_when=should_retry_deliver_webhook)
+          - TriggerWebhooksTask(TaskBase), __name__ "trigger_webhooks": run(event: str): for every webhook (repository.all())
+            whose events contain the parsed event's type, self.send_task(deliver_webhook, webhook_id=str(webhook.id),
+            event=event) (the raw string)
+          - trigger_webhooks = dramatiq.actor(TriggerWebhooksTask())
       source_lines: 61
 verification:
 - node: tasks_cleanup
