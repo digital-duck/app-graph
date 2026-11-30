@@ -13,15 +13,14 @@ Translations = support.Translations
 
 
 async def select_locale(request: Request) -> str | None:
-    cookie_value = request.cookies.get(settings.user_locale_cookie_name)
-    if cookie_value is not None:
+    user_locale = request.cookies.get(settings.user_locale_cookie_name)
+    if user_locale is not None:
         try:
-            Locale.parse(cookie_value, sep="-")
+            Locale.parse(user_locale, sep="-")
         except (ValueError, UnknownLocaleError):
             pass
         else:
-            return cookie_value
-
+            return user_locale
     return await asgi_babel.select_locale_by_request(request)
 
 
@@ -32,6 +31,4 @@ class BabelMiddleware(asgi_babel.BabelMiddleware):
 
 
 def get_babel_middleware_kwargs() -> Mapping[str, Any]:
-    return dict(
-        locales_dirs=[LOCALE_DIRECTORY, messages_path()],
-    )
+    return dict(locales_dirs=[LOCALE_DIRECTORY, messages_path()])

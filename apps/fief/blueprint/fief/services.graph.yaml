@@ -256,7 +256,7 @@ form:
     services_email_template_contexts:
       kind: module
       file: fief/services/email_template/contexts.py
-      defines: 'TODO: what fief.services.email_template.contexts is for'
+      defines: The variables each email template is rendered with, and sample values for previews
       composed_of:
       - python
       depends_on:
@@ -278,7 +278,17 @@ form:
           class ForgotPasswordContext(EmailContext)
               reset_url: str
           EMAIL_TEMPLATE_CONTEXT_CLASS_MAP: dict[EmailTemplateType, type[EmailContext]] = {EmailTemplateType.BASE: EmailContext, EmailTemplateType.WELCOME: WelcomeContext, EmailTemplateType.VERIFY_EMAIL: VerifyEmailContext, EmailTemplateType.FORGOT_PASSWORD: ForgotPasswordContext}
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - EmailContext(pydantic BaseModel, from_attributes): tenant: fief.schemas.tenant.Tenant, user:
+            fief.schemas.user.UserEmailContext
+          - create_sample_context(session) classmethod (async) -> cls(**await cls._get_sample_context_kwargs(session))
+          - _get_sample_context_kwargs(session) classmethod (async): tenant = TenantRepository(session).get_default() (asserted
+            not None); user = UserRepository(session).get_one_by_tenant(tenant.id), or UserEmailContext.create_sample(tenant)
+            when the tenant has none; returns {"tenant", "user"}
+          - WelcomeContext(EmailContext): nothing more; VerifyEmailContext adds code: str (sample "ABC123");
+            ForgotPasswordContext adds reset_url: str (sample "https://example.fief.dev/reset"); each sample extends super()'s
+          - EMAIL_TEMPLATE_CONTEXT_CLASS_MAP: BASE -> EmailContext, WELCOME -> WelcomeContext, VERIFY_EMAIL ->
+            VerifyEmailContext, FORGOT_PASSWORD -> ForgotPasswordContext
       source_lines: 69
     services_email_template_initializer:
       kind: module
@@ -300,7 +310,7 @@ form:
     services_email_template_renderers:
       kind: module
       file: fief/services/email_template/renderers.py
-      defines: 'TODO: what fief.services.email_template.renderers is for'
+      defines: Rendering email bodies and subjects from the templates stored in the database
       composed_of:
       - python
       depends_on:
@@ -326,7 +336,18 @@ form:
               @overload async def render(self, type: Literal[EmailTemplateType.FORGOT_PASSWORD], context: 'ForgotPasswordContext') -> str
               async def render(self, type, context: 'EmailContext') -> str
           # imports under TYPE_CHECKING or inside a function (not build order): fief.models, fief.repositories, fief.services.email_template.contexts
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - _templates_list_to_map(templates) -> {template.type: template}
+          - EmailTemplateLoader(templates, *, templates_overrides=None): templates_map from the list, then each override
+            (type -> template) replacing its entry; __call__(name) -> templates_map[name].content
+          - EmailSubjectLoader: the same, __call__ returning .subject
+          - EmailTemplateRenderer(repository, *, templates_overrides=None) and EmailSubjectRenderer(same): async render(type,
+            context) -> the template named type.value from a lazily built, cached environment, rendered with
+            context.model_dump(). The environment (built once, on first render): templates = await repository.all();
+            jinja2.FunctionLoader(the matching Loader(templates, templates_overrides=...)); ImmutableSandboxedEnvironment(
+            loader=..., autoescape=True). Keep the typing overloads of render (WELCOME/WelcomeContext, VERIFY_EMAIL/
+            VerifyEmailContext, FORGOT_PASSWORD/ForgotPasswordContext)
+          - EmailTemplate, EmailTemplateRepository and the contexts are imported only under TYPE_CHECKING
       source_lines: 152
     services_email_template_types:
       kind: module
@@ -642,7 +663,7 @@ form:
     services_user_role_permissions:
       kind: module
       file: fief/services/user_role_permissions.py
-      defines: 'TODO: what fief.services.user_role_permissions is for'
+      defines: Granting and revoking the permissions a user gets through a role
       composed_of:
       - python
       depends_on:
@@ -654,7 +675,11 @@ form:
               def __init__(self, user_permission_repository: UserPermissionRepository) -> None
               async def add_role_permissions(self, user: User, role: Role) -> None
               async def delete_role_permissions(self, user: User, role: Role) -> None
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - UserRolePermissionsService(user_permission_repository)
+          - add_role_permissions(user, role): one UserPermission(user_id=user.id, permission_id=permission.id,
+            from_role_id=role.id) per permission of role.permissions, saved with create_many
+          - delete_role_permissions(user, role): delete_by_user_and_role(user.id, role.id)
       source_lines: 22
     services_user_roles:
       kind: module
@@ -687,7 +712,7 @@ form:
     services_webhooks_delivery:
       kind: module
       file: fief/services/webhooks/delivery.py
-      defines: 'TODO: what fief.services.webhooks.delivery is for'
+      defines: Sending one webhook event to one webhook, signed, and logging the attempt
       composed_of:
       - python
       depends_on:
@@ -702,7 +727,17 @@ form:
           class WebhookDelivery
               def __init__(self, webhook_log_repository: WebhookLogRepository) -> None
               async def deliver(self, webhook: Webhook, event: WebhookEvent, attempt: int=1)
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - WebhookDeliveryError(Exception)(message)
+          - WebhookDelivery(webhook_log_repository); async deliver(webhook, event, attempt=1): payload = event.model_dump_json();
+            signature, ts = _get_signature(payload, webhook.secret); a WebhookLog(webhook_id, event=event.type, attempt,
+            payload, success=False); POST webhook.url with httpx.AsyncClient, content=payload, follow_redirects=False, headers
+            User-Agent f"fief-server-webhooks/{fief.__version__}", Content-Type application/json, X-Fief-Webhook-Signature
+            signature, X-Fief-Webhook-Timestamp str(ts); log.response = response.text; raise_for_status(); success = True.
+            An httpx.HTTPError sets log.error_type = type(e).__name__ and error_message = str(e), then raises
+            WebhookDeliveryError(str(e)) from it. The log is saved (repository.create) in every case (finally)
+          - _get_signature(payload, secret) -> (HMAC-SHA256 hexdigest of f"{ts}.{payload}" keyed by secret, ts), ts =
+            int(time.time())
       source_lines: 67
     services_webhooks_models:
       kind: module

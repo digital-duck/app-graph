@@ -1,4 +1,3 @@
-# fief/db/main.py
 import contextlib
 from collections.abc import AsyncGenerator
 
@@ -6,12 +5,6 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from fief.db.engine import create_async_session_maker, create_engine
 from fief.settings import settings
-
-__all__ = [
-    "create_main_engine",
-    "create_main_async_session_maker",
-    "get_single_main_async_session",
-]
 
 
 def create_main_engine() -> AsyncEngine:
@@ -31,3 +24,10 @@ async def get_single_main_async_session() -> AsyncGenerator[AsyncSession, None]:
             yield session
     finally:
         await engine.dispose()
+
+
+__all__ = [
+    "create_main_engine",
+    "create_main_async_session_maker",
+    "get_single_main_async_session",
+]

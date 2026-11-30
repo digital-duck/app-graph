@@ -24,7 +24,7 @@ def no_tests(message, returncode):
 
 
 def parse_test_output(out, returncode):
-    passed = failed = 0
+    passed = failed = errors = 0
     for line in out.splitlines():
         m = re.search(r"(\d+) passed", line)
         if m:
@@ -32,6 +32,11 @@ def parse_test_output(out, returncode):
         m = re.search(r"(\d+) failed", line)
         if m:
             failed = int(m.group(1))
+        # a fixture that fails at setup or teardown is an error, not a failure: count it, or "71 passed, 0 failed"
+        # exits 1 with nothing for the repair loop to see
+        if re.search(r"\bin [\d.]+s\b", line) and (e := re.search(r"(\d+) errors?\b", line)):
+            errors = int(e.group(1))
+    failed += errors
     collected = passed + failed
     import_error = any(tok in out for tok in ("ImportError", "ModuleNotFoundError"))
     absent = collected == 0 and returncode in (4, 5) and not import_error

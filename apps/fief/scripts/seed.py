@@ -139,7 +139,7 @@ def main() -> None:
         rel = p.relative_to(args.repo)
         if p.suffix == ".py" and not p.read_text().strip():
             n += copy_new(p, args.out / rel)                       # empty __init__.py
-        elif p.suffix != ".py" and not any(str(rel).startswith(a) for a in ASSETS):
+        elif p.suffix != ".py" and not any(rel == Path(a) or Path(a) in rel.parents for a in ASSETS):
             n += copy_new(p, args.out / rel)                       # e.g. services/email_template/*.html
     n += write_new(args.out / "requirements-test.txt", REQUIREMENTS)
     n += write_new(args.out / ".env", ENV)

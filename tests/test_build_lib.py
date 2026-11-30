@@ -290,11 +290,18 @@ class TestVerify:
     def test_parse_and_status(self, out, rc, status):
         assert verify.test_status(verify.parse_test_output(out, rc)) == status
 
+    def test_setup_errors_count_as_failures(self):
+        """A fixture failing at setup is pytest's "error": without counting it the build said "71 passed, 0 failed"."""
+        r = verify.parse_test_output("E....\n71 passed, 1 error in 2.10s", 1)
+        assert (r["passed"], r["failed"]) == (71, 1)
+        assert verify.parse_test_output("2 passed in 1.0s\nValueError: 5 errors found", 0)["failed"] == 0
+
     def test_container_runner_counts_the_same_way(self):
         spec = importlib.util.spec_from_file_location("run_tests", RUN_TESTS)
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
-        for out, rc in [("22 passed", 0), ("1 failed, 2 passed", 1), ("", 5), ("ModuleNotFoundError: x", 4)]:
+        for out, rc in [("22 passed", 0), ("1 failed, 2 passed", 1), ("", 5), ("ModuleNotFoundError: x", 4),
+                        ("71 passed, 1 error in 2.10s", 1)]:
             assert mod.parse_test_output(out, rc) == verify.parse_test_output(out, rc)
 
     def test_missing_suite_is_no_tests(self, tmp_path):
