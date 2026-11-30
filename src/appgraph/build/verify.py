@@ -1,0 +1,178 @@
+"""Checks on generated code: node level, edge level, and the component's test suite (moved from spl/tools.py and from
+build_component.spl's inline TOOL_API block, which is the version that ran and is the one kept here)."""
+from __future__ import annotations
+
+import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
+
+from . import blueprint
+from .text import clean
+
+PY_PROFILES = ("python_fastapi", "python_library", "curriculum")
+
+
+def verify_node(graph_yaml: str | Path, node: str, code: str, tech_profile: str) -> str:
+    """'ok' or 'fail: ...': not empty, and for python_fastapi code nodes it compiles. Doc nodes are prose."""
+    doc = blueprint.is_doc(graph_yaml, node)
+    text = clean(code, is_doc=doc)
+    if not text:
+        return "fail: generated code is empty"
+    if not doc and tech_profile == "python_fastapi":
+        try:
+            compile(text, "<generated>", "exec")
+        except SyntaxError as e:
+            return f"fail: syntax error — {e}"
+    return "ok"
+
+
+# Node ids reused across apps with different content: checked before DEP_SYMBOLS (todo2A's api_client exports only
+# `apiClient`; the shared entry made refine_node rewrite a correct file into a todo API, 2026-08-17).
+APP_SCOPED_DEP_SYMBOLS: dict[str, dict[str, list[str]]] = {"todo2A": {"api_client": ["apiClient"]}}
+
+# A dependency counts as referenced when one of its symbols appears in the code. Shared ids (data_schema, orm_model,
+# crud_operations, api_client) merge every app's names; the default is the node id itself, which is wrong when a node
+# names a concept rather than a symbol (position_event defines PositionUpdate, 2026-08-13).
+DEP_SYMBOLS: dict[str, list[str]] = {
+    "reference_crud": ["create_priority", "create_severity", "create_incident_type", "get_priority", "get_severity",
+                       "get_incident_type", "list_priorities", "list_severities", "list_incident_types"],
+    "incident_crud": ["create_incident", "get_incident", "list_incidents", "update_incident", "delete_incident"],
+    "data_schema": ["TodoCreate", "Todo", "ToggleRequest", "ExpenseCreate", "Expense", "ExpenseSummary", "CategorySummary",
+                    "KanbanStatus", "CardCreate", "Card", "MoveRequest", "BoardView", "PriorityCreate", "PriorityRead",
+                    "SeverityCreate", "SeverityRead", "IncidentTypeCreate", "IncidentTypeRead", "IncidentCreate",
+                    "IncidentRead", "IncidentStatus", "ItemCreate", "ItemUpdate", "ItemPublic", "ItemBase", "UserPublic",
+                    "UserCreate", "Token", "Message", "UserRegister", "UserLogin", "UserResponse", "ProfileResponse",
+                    "ArticleCreate", "ArticleUpdate", "ArticleResponse", "ArticleListResponse", "CommentCreate",
+                    "CommentResponse", "CommentListResponse", "TagListResponse"],
+    "db_connection": ["get_db", "Base", "SessionLocal", "Session"],
+    "orm_model": ["TodoModel", "ExpenseModel", "CardModel", "IncidentPriority", "IncidentSeverity", "IncidentType",
+                  "Incident", "Item", "User"],
+    "crud_operations": ["get_todos", "create_todo", "toggle_todo", "delete_todo", "get_expenses", "create_expense",
+                        "delete_expense", "get_cards", "create_card", "move_card", "delete_card"],
+    "report_aggregator": ["get_summary"],
+    "board_view": ["get_board"],
+    "api_client": ["getTodos", "createTodo", "toggleTodo", "deleteTodo", "getExpenses", "createExpense", "deleteExpense",
+                   "getSummary", "getBoard", "getCards", "createCard", "moveCard", "deleteCard"],
+    "todo_item_component": ["TodoItem"], "todo_list_component": ["TodoList"],
+    "ExpenseForm": ["ExpenseForm"], "ExpenseItem": ["ExpenseItem"], "CategoryFilter": ["CategoryFilter"],
+    "ExpenseList": ["ExpenseList"], "SummaryView": ["SummaryView"], "ExpenseDashboard": ["ExpenseDashboard"],
+    "CardForm": ["CardForm"], "KanbanCard": ["KanbanCard"], "StatusSelect": ["StatusSelect"],
+    "KanbanColumn": ["KanbanColumn"], "KanbanBoard": ["KanbanBoard"],
+    "user_orm_model": ["UserModel", "follows"],
+    "article_orm_model": ["ArticleModel", "CommentModel", "articles_to_tags", "favorites"],
+    "user_crud": ["register_user", "login_user", "get_current_user_response", "update_user", "get_profile",
+                  "follow_user", "unfollow_user"],
+    "article_crud": ["create_article", "get_article", "list_articles", "get_feed", "update_article", "delete_article",
+                     "favorite_article", "unfavorite_article", "get_comments", "add_comment", "delete_comment", "get_all_tags"],
+    "security_module": ["create_access_token", "verify_password", "get_password_hash", "generate_password_reset_token",
+                        "verify_password_reset_token", "get_username_from_token"],
+    "auth_deps": ["get_current_user", "get_current_active_superuser", "CurrentUser", "get_current_user_optional", "OptionalUser"],
+    "auth_store": ["useAuth", "isLoggedIn", "login", "logout"],
+    "LoginForm": ["LoginForm"], "ItemForm": ["ItemForm"], "ItemList": ["ItemList"], "ItemDashboard": ["ItemDashboard"],
+    "organizer_schema": ["RecipeTag", "RecipeCategory", "RecipeTool", "TagSave", "CategorySave"],
+    "recipe_schema": ["CreateRecipe", "RecipeSummary", "Recipe", "RecipeIngredient", "RecipeStep", "PaginationBase"],
+    "organizer_orm_models": ["TagModel", "CategoryModel", "ToolModel", "recipes_to_tags", "recipes_to_categories", "recipes_to_tools"],
+    "recipe_orm_model": ["RecipeModel", "RecipeIngredientModel", "RecipeInstructionModel"],
+    "organizer_crud": ["get_tags", "create_tag", "get_categories", "create_category", "get_tools", "create_tool"],
+    "recipe_crud": ["get_recipes", "get_recipe", "create_recipe", "update_recipe", "delete_recipe"],
+    "recipe_api_client": ["getRecipes", "getRecipe", "createRecipe", "updateRecipe", "deleteRecipe", "getTags", "getCategories"],
+    "RecipeCard": ["RecipeCard"], "OrganizerFilter": ["OrganizerFilter"], "RecipeIngredientList": ["RecipeIngredientList"],
+    "RecipeForm": ["RecipeForm"], "RecipeDetailView": ["RecipeDetailView"], "RecipeList": ["RecipeList"],
+    "RecipeDashboard": ["RecipeDashboard"], "App_vue": ["App"],
+    "jwt_schemas": ["TokenPayload"],
+    "position_event": ["PositionUpdate"], "velocity_calculator": ["VelocityCalculator", "calculate"],
+}
+
+
+def verify_edges(graph_yaml: str | Path, node: str, code: str) -> str:
+    """'ok' or 'fail: missing references to dependencies: ...'. Doc nodes do not import their dependencies."""
+    if blueprint.is_doc(graph_yaml, node):
+        return "ok"
+    graph = blueprint.load(graph_yaml)
+    overrides = APP_SCOPED_DEP_SYMBOLS.get(blueprint.app_name(graph_yaml), {})
+    missing = []
+    for dep in blueprint.node_deps(graph, node):
+        if dep in graph.primitives:
+            continue
+        symbols = overrides.get(dep) or DEP_SYMBOLS.get(dep, [dep])
+        if not any(s in code for s in symbols):
+            missing.append(f"{dep} (expected one of: {symbols})")
+    return f"fail: missing references to dependencies: {', '.join(missing)}" if missing else "ok"
+
+
+# ── the component test suite ───────────────────────────────────────────────────────────────────────────────────────────
+
+def test_command(tech_profile: str, project_dir: str | Path, python: str = sys.executable) -> tuple[list[str] | None, dict | None]:
+    """The test command for a profile, or (None, result) when the suite is absent or the profile unknown."""
+    workdir = Path(project_dir)
+    if tech_profile in PY_PROFILES:
+        if not (workdir / "tests").is_dir():
+            return None, no_tests(f"No tests/ directory under {workdir} — nothing to verify.", 4)
+        return [python, "-m", "pytest", "tests/", "--tb=short", "-q"], None
+    if tech_profile == "vue_typescript":
+        # npm without package.json fails with ENOENT (254) before any test: a missing scaffold, not a broken component.
+        if not (workdir / "package.json").is_file():
+            return None, no_tests(f"No package.json under {workdir} — nothing to verify.", 254)
+        return ["npm", "test"], None
+    return None, {"passed": 0, "failed": 0, "returncode": -1, "collected": 0, "no_tests": True, "output": f"Unknown profile: {tech_profile}"}
+
+
+def no_tests(message: str, returncode: int) -> dict:
+    return {"passed": 0, "failed": 0, "returncode": returncode, "collected": 0, "no_tests": True, "output": message}
+
+
+def parse_test_output(out: str, returncode: int) -> dict[str, Any]:
+    """pytest/vitest summary counts. Exit 4/5 with nothing collected is an absent suite, unless the output shows an
+    ImportError: then the suite exists and cannot load, a real failure the repair loop can fix."""
+    passed = failed = 0
+    for line in out.splitlines():
+        if m := re.search(r"(\d+) passed", line):
+            passed = int(m.group(1))
+        if m := re.search(r"(\d+) failed", line):
+            failed = int(m.group(1))
+    collected = passed + failed
+    import_error = any(tok in out for tok in ("ImportError", "ModuleNotFoundError"))
+    absent = collected == 0 and returncode in (4, 5) and not import_error
+    return {"passed": passed, "failed": failed, "returncode": returncode, "collected": collected,
+            "no_tests": absent, "output": out[-3000:]}
+
+
+def run_component_tests(project_dir: str | Path, tech_profile: str, timeout: float = 120) -> dict[str, Any]:
+    """Run the suite on this machine (absolute cwd; this interpreter, never a PATH python). The recipes run it in a
+    container instead (appgraph/recipes/*/tools/run_tests.py); this is for the CLI and tests."""
+    workdir = Path(project_dir).resolve()
+    cmd, early = test_command(tech_profile, workdir)
+    if early is not None or cmd is None:
+        return early or no_tests('no test command', -1)
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, cwd=workdir, timeout=timeout, env=os.environ.copy())
+    except Exception as e:  # noqa: BLE001 - a crashed run is reported, not raised
+        return {"passed": 0, "failed": 0, "returncode": -1, "collected": 0, "no_tests": False, "output": f"Test run errored: {e}"}
+    return parse_test_output(proc.stdout + proc.stderr, proc.returncode)
+
+
+def test_status(result: dict) -> str:
+    """'passed', 'no_tests' or 'failed'."""
+    if result.get("no_tests"):
+        return "no_tests"
+    if result.get("returncode", 1) == 0 and result.get("failed", 1) == 0 and result.get("passed", 0) > 0:
+        return "passed"
+    return "failed"
+
+
+def test_summary(result: dict) -> str:
+    return f"{result.get('passed', 0)} passed, {result.get('failed', 0)} failed (exit {result.get('returncode', 1)})"
+
+
+def as_result(value: str | dict) -> dict:
+    """Accept the JSON text the .spl tools passed around, or a dict."""
+    if isinstance(value, dict):
+        return value
+    try:
+        return json.loads(value)
+    except (TypeError, ValueError):
+        return {"passed": 0, "failed": 0, "returncode": 1, "output": str(value)}

@@ -1,0 +1,95 @@
+graph: counter_backend
+version: "2.1"
+domain_type: software
+domain: software/backend/fastapi
+target_languages: [python]
+description: |
+  FastAPI backend: in-memory counter with GET /count and POST /increment endpoints.
+capstone: counter_routes
+
+blueprint:
+  id: counter_backend
+  schema_version: "2.2"
+  domain_type: software
+  provenance: authored
+  parent_blueprint: null
+  lineage: []
+
+form:
+  primitives:
+    python:
+      defines: "Python 3.x runtime and standard library"
+      tier: 0
+      kind: config
+    fastapi:
+      defines: "FastAPI web framework"
+      tier: 0
+      kind: config
+
+  nodes:
+    counter_store:
+      kind: module
+      defines: "In-memory counter state with get and increment operations"
+      composed_of: [python]
+      tier: 1
+      spec:
+        interface: |
+          get_count() -> int
+          increment() -> int
+        contract: |
+          Counter starts at 0. get_count() returns the current value without
+          modifying it. increment() adds exactly 1 and returns the new value.
+      verification:
+        node: |
+          - get_count() returns 0 before any increment calls
+          - increment() returns 1 on first call, 2 on second, etc.
+          - get_count() after N increments returns N
+      docs: |
+        - Pure in-memory state; no persistence across process restarts
+
+    counter_routes:
+      kind: module
+      defines: "FastAPI router exposing the counter over HTTP"
+      composed_of: [fastapi, counter_store]
+      tier: 2
+      ports:
+        get_count:
+          signature: "GET /count -> int"
+          kind: call
+          direction: out
+        increment:
+          signature: "POST /increment -> int"
+          kind: call
+          direction: out
+      spec:
+        interface: |
+          GET  /count       -> int   (200 OK, body: current count)
+          POST /increment   -> int   (200 OK, body: new count after increment)
+        contract: |
+          Both handlers delegate entirely to counter_store; no state is held
+          or manipulated directly in route handlers. Response body is a plain
+          JSON integer.
+      verification:
+        node: |
+          - GET /count returns 0 initially
+          - POST /increment returns 1 on first call
+          - GET /count after one POST /increment returns 1
+          - Repeated POST /increment calls increase the value monotonically
+      docs: |
+        - Public HTTP surface of the counter service
+
+function:
+  exports:
+    - name: get_count
+      kind: port
+      from: counter_routes.get_count
+      signature: "GET /count -> int"
+    - name: increment
+      kind: port
+      from: counter_routes.increment
+      signature: "POST /increment -> int"
+
+verification:
+  - node: counter_routes
+    backend: pytest
+    tests: tests/test_routes.py
