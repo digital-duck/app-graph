@@ -18,7 +18,7 @@ form:
     schemas_init:
       kind: module
       file: fief/schemas/__init__.py
-      defines: 'TODO: what fief.schemas is for'
+      defines: The fief.schemas package, re-exporting each schema module
       composed_of:
       - python
       depends_on:
@@ -40,13 +40,15 @@ form:
       - schemas_well_known
       spec:
         interface: |
-          __all__ = ['auth', 'client', 'email_template', 'generics', 'oauth_account', 'oauth_provider', 'permission',...
-        contract: 'TODO: the behavior, written from the source before this part is built'
+          __all__ = ['auth', 'client', 'email_template', 'generics', 'oauth_account', 'oauth_provider', 'permission', 'role', 'tenant', 'user', 'user_field', 'user_permission', 'user_role', 'webhook', 'webhook_log', 'well_known']
+        contract: |
+          - imports each schema module by name and lists them in __all__, exactly as the interface shows (callers write
+            `from fief import schemas` then `schemas.user.UserRead`)
       source_lines: 37
     schemas_auth:
       kind: module
       file: fief/schemas/auth.py
-      defines: 'TODO: what fief.schemas.auth is for'
+      defines: OAuth2/OpenID error and response schemas of the authorization and token endpoints
       composed_of:
       - python
       spec:
@@ -58,7 +60,7 @@ form:
               @classmethod def get_invalid_redirect_uri(cls, error_description: Any | None=None)
               @classmethod def get_invalid_client(cls, error_description: Any | None=None)
           class AuthorizeRedirectError(BaseModel)
-              error: str = Field(..., pattern='invalid_request|unauthorized_client|access_denied|unsuppo...
+              error: str = Field(..., pattern='invalid_request|unauthorized_client|access_denied|unsupported_response_type|invalid_scope|server_error|temporarily_unavailable|interaction_required|login_required|account_selection_required|consent_required|invalid_request_uri|invalid_request_object|request_not_supported|request_uri_not_supported|registration_not_supported')
               error_description: Any | None = None
               error_uri: str | None = None
               @classmethod def get_invalid_request(cls, error_description: Any | None=None)
@@ -80,7 +82,7 @@ form:
               expires_in: int
               refresh_token: str | None = None
           class TokenError(BaseModel)
-              error: str = Field(..., pattern='invalid_request|invalid_client|invalid_grant|unauthorized...
+              error: str = Field(..., pattern='invalid_request|invalid_client|invalid_grant|unauthorized_client|unsupported_grant_type|invalid_scope')
               error_description: Any | None = None
               error_uri: str | None = None
               @classmethod def get_invalid_request(cls)
@@ -93,12 +95,17 @@ form:
               error_description: Any | None = None
               error_uri: str | None = None
               @classmethod def get_invalid_request(cls, error_description: Any | None=None)
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - the schemas, Literal error types and fields exactly as the interface shows
+          - each error class's classmethods build an instance with the matching error code, e.g.
+            AuthorizeError.get_invalid_redirect_uri(error_description=None) -> cls(error="invalid_redirect_uri",
+            error_description=...); the token error's constructors take no description (TokenError.get_invalid_grant() ->
+            cls(error="invalid_grant")); the method name after get_ is the error code
       source_lines: 113
     schemas_client:
       kind: module
       file: fief/schemas/client.py
-      defines: 'TODO: what fief.schemas.client is for'
+      defines: API schemas of OAuth2 clients
       composed_of:
       - python
       depends_on:
@@ -143,12 +150,16 @@ form:
           class Client(BaseClient)
               tenant: TenantEmbedded
               encrypt_jwk: SecretStr | None
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - validate_redirect_uri(url: AnyUrl): when settings.client_redirect_uri_ssl_required and the scheme is "http" and the
+            host is missing or not is_localhost(host), raise PydanticCustomError(CLIENT_HTTPS_REQUIRED_ON_REDIRECT_URIS.value,
+            the same value); else return url. RedirectURI is the AnyUrl annotated with it, as the interface shows
+          - the create/update/read schemas exactly as the interface shows
       source_lines: 66
     schemas_email_template:
       kind: module
       file: fief/schemas/email_template.py
-      defines: 'TODO: what fief.schemas.email_template is for'
+      defines: API schemas of email templates
       composed_of:
       - python
       depends_on:
@@ -164,12 +175,13 @@ form:
               subject: str
               content: str
           class EmailTemplate(EmailTemplateBase)
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - the schemas exactly as the interface shows
       source_lines: 17
     schemas_generics:
       kind: module
       file: fief/schemas/generics.py
-      defines: 'TODO: what fief.schemas.generics is for'
+      defines: Shared Pydantic types for fief's API schemas
       composed_of:
       - python
       spec:
@@ -205,18 +217,35 @@ form:
           class TimezoneSchema
               @classmethod def __get_pydantic_json_schema__(cls, core_schema, handler)
           Timezone = Annotated[str, TimezoneSchema, AfterValidator(validate_timezone)]
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - BaseModel: pydantic BaseModel with model_config = ConfigDict(from_attributes=True), the base of every fief schema
+          - UUIDSchema (id), CreatedUpdatedAt (created_at, updated_at), PaginatedResults[PM] (count, results)
+          - NonEmptyString = Annotated[str, StringConstraints(min_length=1)]
+          - true_only_boolean(v): raises PydanticCustomError("boolean.must_be_true", "value must be true") when v is False;
+            TrueOnlyBoolean = Annotated[bool, AfterValidator(true_only_boolean)]
+          - validate_phone_number(v): phonenumbers.parse(v) (NumberParseException -> PydanticCustomError(
+            "phone_number.missing_region", "value is missing the country code")); not is_valid_number ->
+            PydanticCustomError("phone_number.invalid", "value is not a valid phone number"); returns the E164 format.
+            PhoneNumber = Annotated[str, AfterValidator(validate_phone_number)]
+          - validate_country_code(v): pycountry.countries.get(alpha_2=v), None -> PydanticCustomError("country_code.invalid",
+            "value is not a valid country code"); returns its alpha_2. CountryCodeSchema.__get_pydantic_json_schema__ adds
+            enum = the alpha_2 codes of every country sorted by name. CountryCode = Annotated[str, CountryCodeSchema,
+            AfterValidator(validate_country_code)]
+          - Address: line1, postal_code, city required non-empty; line2, state optional non-empty; country: CountryCode
+          - validate_timezone(v): pytz.timezone(v) (UnknownTimeZoneError -> PydanticCustomError("timezone.invalid", "value is
+            not a valid timezone")), returns str(timezone). TimezoneSchema's JSON schema: enum = sorted(pytz.common_timezones),
+            title "timezone". Timezone = Annotated[str, TimezoneSchema, AfterValidator(validate_timezone)]
       source_lines: 113
     schemas_oauth:
       kind: module
       file: fief/schemas/oauth.py
-      defines: 'TODO: what fief.schemas.oauth is for'
+      defines: Error schema of fief's external-OAuth-provider login flow
       composed_of:
       - python
       spec:
         interface: |
           class OAuthError(BaseModel)
-              error: str = Field(..., pattern='invalid_tenant|invalid_provider|oauth_error|invalid_sessi...
+              error: str = Field(..., pattern='invalid_tenant|invalid_provider|oauth_error|invalid_session|missing_code|access_token_error|id_email_error|inactive_user|user_already_exists')
               error_description: Any | None = None
               error_uri: str | None = None
               @classmethod def get_invalid_tenant(cls, error_description: Any | None=None)
@@ -228,12 +257,14 @@ form:
               @classmethod def get_id_email_error(cls, error_description: Any | None=None)
               @classmethod def get_inactive_user(cls, error_description: Any | None=None)
               @classmethod def get_user_already_exists(cls, error_description: Any | None=None)
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - OAuthError with error: the Literal of codes in the interface and error_description; one classmethod per code,
+            get_<code>(error_description=None) -> cls(error="<code>", error_description=...)
       source_lines: 49
     schemas_oauth_account:
       kind: module
       file: fief/schemas/oauth_account.py
-      defines: 'TODO: what fief.schemas.oauth_account is for'
+      defines: API schemas of a user's OAuth accounts
       composed_of:
       - python
       depends_on:
@@ -249,12 +280,13 @@ form:
               account_id: str
               access_token: str
               expires_at: datetime | None = None
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - the schemas exactly as the interface shows
       source_lines: 18
     schemas_oauth_provider:
       kind: module
       file: fief/schemas/oauth_provider.py
-      defines: 'TODO: what fief.schemas.oauth_provider is for'
+      defines: API schemas of OAuth providers
       composed_of:
       - python
       depends_on:
@@ -290,12 +322,17 @@ form:
               openid_configuration_endpoint: HttpUrl | None = None
           class OAuthProvider(BaseOAuthProvider)
           class OAuthProviderEmbedded(BaseOAuthProvider)
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - validate_openid_provider(oauth_provider): an OPENID provider with no openid_configuration_endpoint raises
+            PydanticCustomError(OAUTH_PROVIDER_MISSING_OPENID_CONFIGURATION_ENDPOINT.value, same value); returns the object
+          - OAuthProviderCreate and OAuthProviderUpdateProvider attach it as a private class attribute:
+            `_validate_openid_provider = model_validator(mode="after")(validate_openid_provider)`
+          - the other schemas exactly as the interface shows
       source_lines: 60
     schemas_permission:
       kind: module
       file: fief/schemas/permission.py
-      defines: 'TODO: what fief.schemas.permission is for'
+      defines: API schemas of permissions
       composed_of:
       - python
       depends_on:
@@ -313,12 +350,13 @@ form:
               codename: str
           class Permission(BasePermission)
           class PermissionEmbedded(BasePermission)
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - the schemas exactly as the interface shows
       source_lines: 26
     schemas_role:
       kind: module
       file: fief/schemas/role.py
-      defines: 'TODO: what fief.schemas.role is for'
+      defines: API schemas of roles
       composed_of:
       - python
       depends_on:
@@ -340,12 +378,13 @@ form:
           class Role(BaseRole)
               permissions: list[PermissionEmbedded]
           class RoleEmbedded(BaseRole)
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - the schemas exactly as the interface shows
       source_lines: 29
     schemas_tenant:
       kind: module
       file: fief/schemas/tenant.py
-      defines: 'TODO: what fief.schemas.tenant is for'
+      defines: API schemas of tenants
       composed_of:
       - python
       depends_on:
@@ -379,12 +418,13 @@ form:
               oauth_providers: list[OAuthProviderEmbedded]
           class TenantEmbedded(BaseTenant)
           class TenantEmailContext(BaseTenant)
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - the schemas exactly as the interface shows
       source_lines: 44
     schemas_user:
       kind: module
       file: fief/schemas/user.py
-      defines: 'TODO: what fief.schemas.user is for'
+      defines: API schemas of users, generic over their custom fields
       composed_of:
       - python
       depends_on:
@@ -438,12 +478,17 @@ form:
               model_config = ConfigDict(from_attributes=True)
               @classmethod def create_sample(cls, tenant: 'Tenant') -> 'UserEmailContext'
           # imports under TYPE_CHECKING or inside a function (not build order): fief.models.tenant
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - the schemas, generics and fields exactly as the interface shows (UserCreate[UF], UserUpdate[UF] and their Admin
+            variants, UserRead with from_attributes)
+          - UserFields.get_value(field): the attribute, model_dump()'d when it is a pydantic BaseModel
+          - UserEmailContext.create_sample(tenant) -> an instance with id=uuid4(), email="anne@bretagne.duchy", created_at and
+            updated_at = now(UTC), tenant_id=tenant.id, fields={"first_name": "Anne", "last_name": "De Bretagne"}
       source_lines: 106
     schemas_user_field:
       kind: module
       file: fief/schemas/user_field.py
-      defines: 'TODO: what fief.schemas.user_field is for'
+      defines: API schemas of custom user fields, and the Pydantic type of each field type
       composed_of:
       - python
       depends_on:
@@ -451,8 +496,8 @@ form:
       - schemas_generics
       spec:
         interface: |
-          USER_FIELD_TYPE_MAP: Mapping[UserFieldType, type[Any]] = {UserFieldType.STRING: NonEmptyString, UserFieldType.INTEGER: int, UserFieldT...
-          USER_FIELD_CAN_HAVE_DEFAULT: Mapping[UserFieldType, bool] = {UserFieldType.STRING: True, UserFieldType.INTEGER: True, UserFieldType.BOOLE...
+          USER_FIELD_TYPE_MAP: Mapping[UserFieldType, type[Any]] = {UserFieldType.STRING: NonEmptyString, UserFieldType.INTEGER: int, UserFieldType.BOOLEAN: bool, UserFieldType.DATE: date, UserFieldType.DATETIME: datetime, UserFieldType.CHOICE: str, UserFieldType.PHONE_NUMBER: PhoneNumber, UserFieldType.ADDRESS: Address, UserFieldType.TIMEZONE: Timezone}
+          USER_FIELD_CAN_HAVE_DEFAULT: Mapping[UserFieldType, bool] = {UserFieldType.STRING: True, UserFieldType.INTEGER: True, UserFieldType.BOOLEAN: True, UserFieldType.DATE: False, UserFieldType.DATETIME: False, UserFieldType.CHOICE: True, UserFieldType.PHONE_NUMBER: False, UserFieldType.ADDRESS: False, UserFieldType.TIMEZONE: True}
           D = TypeVar('D', Timezone, bool, int, str)
           UFT = TypeVar('UFT', bound=UserFieldType)
           def get_user_field_pydantic_type(field: UserFieldModel) -> type[Any]
@@ -483,12 +528,17 @@ form:
               type: UserFieldType
               configuration: UserFieldConfiguration
           class UserField(BaseUserField)
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - the configuration schemas and create/update/read schemas exactly as the interface shows
+          - USER_FIELD_TYPE_MAP: the Pydantic type for each UserFieldType, as the interface shows
+          - get_user_field_pydantic_type(field): for CHOICE, a str Enum named f"{slug.capitalize()}Enum" whose members are
+            (value, value) for each (value, label) in configuration["choices"] (none -> no members); otherwise
+            USER_FIELD_TYPE_MAP[field.type]
       source_lines: 104
     schemas_user_permission:
       kind: module
       file: fief/schemas/user_permission.py
-      defines: 'TODO: what fief.schemas.user_permission is for'
+      defines: API schemas of a user's permissions
       composed_of:
       - python
       depends_on:
@@ -506,12 +556,13 @@ form:
           class UserPermission(BaseUserPermission)
               permission: PermissionEmbedded
               from_role: RoleEmbedded | None
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - the schemas exactly as the interface shows
       source_lines: 20
     schemas_user_role:
       kind: module
       file: fief/schemas/user_role.py
-      defines: 'TODO: what fief.schemas.user_role is for'
+      defines: API schemas of a user's roles
       composed_of:
       - python
       depends_on:
@@ -526,12 +577,13 @@ form:
               role_id: UUID4
           class UserRole(BaseUserRole)
               role: RoleEmbedded
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - the schemas exactly as the interface shows
       source_lines: 17
     schemas_webhook:
       kind: module
       file: fief/schemas/webhook.py
-      defines: 'TODO: what fief.schemas.webhook is for'
+      defines: API schemas of webhooks
       composed_of:
       - python
       depends_on:
@@ -552,12 +604,16 @@ form:
           class Webhook(BaseWebhook)
           class WebhookSecret(BaseWebhook)
               secret: str
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - WebhookEventType = StrEnum("WebhookEventType", [event.key() for event in WEBHOOK_EVENTS]) (from
+            fief.services.webhooks.models); `events` fields are lists of it
+          - the schemas exactly as the interface shows; WebhookCreate/WebhookUpdate subclass pydantic's own BaseModel (not
+            fief's), the read schemas fief's UUIDSchema/CreatedUpdatedAt
       source_lines: 34
     schemas_webhook_log:
       kind: module
       file: fief/schemas/webhook_log.py
-      defines: 'TODO: what fief.schemas.webhook_log is for'
+      defines: API schemas of webhook delivery logs
       composed_of:
       - python
       depends_on:
@@ -575,12 +631,13 @@ form:
               error_type: str | None = None
               error_message: str | None = None
           class WebhookLog(BaseWebhookLog)
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - the schemas exactly as the interface shows
       source_lines: 19
     schemas_well_known:
       kind: module
       file: fief/schemas/well_known.py
-      defines: 'TODO: what fief.schemas.well_known is for'
+      defines: The OpenID Connect discovery document schema
       composed_of:
       - python
       depends_on:
@@ -633,7 +690,8 @@ form:
               request_parameter_supported: bool | None = None
               request_uri_parameter_supported: bool | None = None
               require_request_uri_registration: bool | None = None
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - the schema exactly as the interface shows
       source_lines: 65
 verification:
 - node: schemas_generics

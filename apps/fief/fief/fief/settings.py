@@ -7,8 +7,9 @@ if TYPE_CHECKING:
 
 def _get_settings() -> "Settings":
     try:
-        module = importlib.import_module("fief_stronghold.settings_class")
-        settings_class = getattr(module, "Settings")
+        settings_class = getattr(
+            importlib.import_module("fief_stronghold.settings_class"), "Settings"
+        )
     except (ImportError, AttributeError):
         settings_class = importlib.import_module("fief.settings_class").Settings
     return settings_class()

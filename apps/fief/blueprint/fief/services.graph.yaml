@@ -98,8 +98,8 @@ form:
               POSTMARK = 'POSTMARK'
               SMTP = 'SMTP'
               SENDGRID = 'SENDGRID'
-          EMAIL_PROVIDERS: dict[AvailableEmailProvider, type[EmailProvider]] = {AvailableEmailProvider.NULL: Null, AvailableEmailProvider.POSTMARK: Postmark...
-          __all__ = ['AvailableEmailProvider', 'EMAIL_PROVIDERS', 'EmailError', 'EmailProvider', 'EmailDomain', 'Emai...
+          EMAIL_PROVIDERS: dict[AvailableEmailProvider, type[EmailProvider]] = {AvailableEmailProvider.NULL: Null, AvailableEmailProvider.POSTMARK: Postmark, AvailableEmailProvider.SMTP: SMTP, AvailableEmailProvider.SENDGRID: Sendgrid}
+          __all__ = ['AvailableEmailProvider', 'EMAIL_PROVIDERS', 'EmailError', 'EmailProvider', 'EmailDomain', 'EmailDomainDNSRecord', 'SendEmailError', 'CreateDomainError', 'VerifyDomainError']
         contract: |
           - re-exports from .base: CreateDomainError, EmailDomain, EmailDomainDNSRecord, EmailError, EmailProvider,
             SendEmailError, VerifyDomainError; imports Null, Postmark, Sendgrid, SMTP from their modules
@@ -277,7 +277,7 @@ form:
               code: str
           class ForgotPasswordContext(EmailContext)
               reset_url: str
-          EMAIL_TEMPLATE_CONTEXT_CLASS_MAP: dict[EmailTemplateType, type[EmailContext]] = {EmailTemplateType.BASE: EmailContext, EmailTemplateType.WELCOME: WelcomeCont...
+          EMAIL_TEMPLATE_CONTEXT_CLASS_MAP: dict[EmailTemplateType, type[EmailContext]] = {EmailTemplateType.BASE: EmailContext, EmailTemplateType.WELCOME: WelcomeContext, EmailTemplateType.VERIFY_EMAIL: VerifyEmailContext, EmailTemplateType.FORGOT_PASSWORD: ForgotPasswordContext}
         contract: 'TODO: the behavior, written from the source before this part is built'
       source_lines: 69
     services_email_template_initializer:
@@ -384,7 +384,7 @@ form:
     services_localhost:
       kind: module
       file: fief/services/localhost.py
-      defines: 'TODO: what fief.services.localhost is for'
+      defines: Telling whether a host is local
       composed_of:
       - python
       spec:
@@ -392,7 +392,10 @@ form:
           LOCALHOST_HOST_PATTERN = re.compile('([^\\.]+\\.)?localhost(\\d+)?', flags=re.IGNORECASE)
           def is_localhost(host: str) -> bool
           __all__ = ['is_localhost']
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - LOCALHOST_HOST_PATTERN = re.compile(r"([^\.]+\.)?localhost(\d+)?", flags=re.IGNORECASE)
+          - is_localhost(host): ipaddress.IPv4Address(host).is_private when host parses as an IPv4 address; otherwise whether the
+            pattern matches (re.match, from the start); __all__ = ["is_localhost"]
       source_lines: 14
     services_oauth_provider:
       kind: module
@@ -414,7 +417,7 @@ form:
               def get_display_name(self) -> str
               @classmethod def choices(cls) -> list[tuple[str, str]]
               @classmethod def coerce(cls, item)
-          OAUTH_PROVIDERS: dict[AvailableOAuthProvider, type[BaseOAuth2]] = {AvailableOAuthProvider.DISCORD: DiscordOAuth2, AvailableOAuthProvider.FACEBO...
+          OAUTH_PROVIDERS: dict[AvailableOAuthProvider, type[BaseOAuth2]] = {AvailableOAuthProvider.DISCORD: DiscordOAuth2, AvailableOAuthProvider.FACEBOOK: FacebookOAuth2, AvailableOAuthProvider.GITHUB: GitHubOAuth2, AvailableOAuthProvider.GOOGLE: GoogleOAuth2, AvailableOAuthProvider.LINKEDIN: LinkedInOAuth2, AvailableOAuthProvider.MICROSOFT: MicrosoftGraphOAuth2, AvailableOAuthProvider.REDDIT: RedditOAuth2, AvailableOAuthProvider.OPENID: OpenID}
           def get_oauth_provider_branding(oauth_provider: 'OAuthProvider') -> tuple[str, str | None]
           def get_oauth_provider_service(oauth_provider: 'OAuthProvider') -> BaseOAuth2
           # imports under TYPE_CHECKING or inside a function (not build order): fief.models
@@ -433,7 +436,7 @@ form:
     services_password:
       kind: module
       file: fief/services/password.py
-      defines: 'TODO: what fief.services.password is for'
+      defines: Checking a new password's length and strength
       composed_of:
       - python
       depends_on:
@@ -444,12 +447,19 @@ form:
           class PasswordValidation
               def __init__(self, valid: bool, score: int, messages: list[str]) -> None
               @classmethod def validate(cls, password: str, *, min_length: int, min_score: int) -> Self
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - MAX_PASSWORD_LENGTH = 128
+          - PasswordValidation(valid, score, messages): stores them (messages or [])
+          - validate(password, *, min_length, min_score) classmethod: shorter than min_length -> invalid with
+            _("Password must be at least %(min)d characters long.", min=min_length); else longer than 128 -> invalid with
+            _("Password must be at most %(max)d characters long.", max=128); zxcvbn_rs_py.zxcvbn(password[:128]).score below
+            min_score -> invalid with _("Password is not strong enough."); returns cls(valid, score, messages). _ is
+            fief.locale.gettext_lazy
       source_lines: 43
     services_posthog:
       kind: module
       file: fief/services/posthog.py
-      defines: 'TODO: what fief.services.posthog is for'
+      defines: Anonymous usage telemetry (PostHog)
       composed_of:
       - python
       depends_on:
@@ -461,10 +471,16 @@ form:
       spec:
         interface: |
           POSTHOG_API_KEY = '__POSTHOG_API_KEY__'
-          posthog = Posthog(POSTHOG_API_KEY, host='https://eu.posthog.com', disabled=not settings.telemetry_enabled, ...
+          posthog = Posthog(POSTHOG_API_KEY, host='https://eu.posthog.com', disabled=not settings.telemetry_enabled, sync_mode=True)
           @functools.cache def get_server_id() -> str
           async def get_server_properties(session: AsyncSession) -> dict[str, Any]
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - POSTHOG_API_KEY = "__POSTHOG_API_KEY__" (replaced at release); posthog = Posthog(POSTHOG_API_KEY,
+            host="https://eu.posthog.com", disabled=not settings.telemetry_enabled, sync_mode=True)
+          - get_server_id(): functools.cache'd SHA-256 hexdigest of settings.fief_domain then the secret (utf-8)
+          - async get_server_properties(session) -> {"version": fief.__version__, "is_localhost":
+            is_localhost(settings.fief_domain), "database_type": settings.database_type, "users_count":
+            await UserRepository(session).count_all()}
       source_lines: 40
     services_registration_flow:
       kind: module
@@ -500,7 +516,7 @@ form:
           HYBRID_RESPONSE_TYPES = ['code id_token', 'code token', 'code id_token token']
           ALLOWED_RESPONSE_TYPES = ['code'] + HYBRID_RESPONSE_TYPES
           NONCE_REQUIRED_RESPONSE_TYPES = HYBRID_RESPONSE_TYPES
-          DEFAULT_RESPONSE_MODE: dict[str, Literal['query', 'fragment']] = {'code': 'query', 'code id_token': 'fragment', 'code token': 'fragment', 'cod...
+          DEFAULT_RESPONSE_MODE: dict[str, Literal['query', 'fragment']] = {'code': 'query', 'code id_token': 'fragment', 'code token': 'fragment', 'code id_token token': 'fragment'}
         contract: 'TODO: the behavior, written from the source before this part is built'
       source_lines: 12
     services_tenant_email_domain:
@@ -691,7 +707,7 @@ form:
     services_webhooks_models:
       kind: module
       file: fief/services/webhooks/models.py
-      defines: 'TODO: what fief.services.webhooks.models is for'
+      defines: The webhook event types fief emits, and the registry of them
       composed_of:
       - python
       spec:
@@ -786,11 +802,20 @@ form:
           class UserRoleDeleted(WebhookEventType)
               object = 'user_role'
               event = 'deleted'
-          WEBHOOK_EVENTS: list[type[WebhookEventType]] = [ClientCreated, ClientUpdated, ClientDeleted, EmailTemplateUpdated, OAuthProv...
+          WEBHOOK_EVENTS: list[type[WebhookEventType]] = [ClientCreated, ClientUpdated, ClientDeleted, EmailTemplateUpdated, OAuthProviderCreated, OAuthProviderUpdated, OAuthProviderDeleted, PermissionCreated, PermissionUpdated, PermissionDeleted, RoleCreated, RoleUpdated, RoleDeleted, TenantCreated, TenantUpdated, TenantDeleted, UserCreated, UserUpdated, UserDeleted, UserForgotPasswordRequested, UserPasswordReset, UserFieldCreated, UserFieldUpdated, UserFieldDeleted, UserPermissionCreated, UserPermissionDeleted, UserRoleCreated, UserRoleDeleted]
           class WebhookEvent(BaseModel)
               type: str
               data: dict[str, Any]
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - WebhookEventType ("Base webhook event type."): a namespace never instantiated (__new__ raises
+            TypeError("WebhookEventType can't be instantiated.")); class attributes object and event; key() classmethod ->
+            f"{object}.{event}"; description() classmethod -> the class docstring
+          - one subclass per event with the object/event pairs in the interface, each with a docstring "Occurs whenever a/an
+            <Object> is <created|updated|deleted>." (Client, Email Template, OAuth Provider, Permission, Role, Tenant, User, User
+            Field, User Permission, User Role); UserForgotPasswordRequested: "Occurs whenever a User requested to reset their
+            password."; UserPasswordReset: "Occurs whenever a User successfully reset their password."
+          - WEBHOOK_EVENTS: list[type[WebhookEventType]] of every event class, in declaration order
+          - WebhookEvent(pydantic BaseModel): type: str, data: dict[str, Any]
       source_lines: 254
     services_webhooks_trigger:
       kind: module

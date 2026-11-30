@@ -170,7 +170,7 @@ form:
     dependencies_db:
       kind: module
       file: fief/dependencies/db.py
-      defines: 'TODO: what fief.dependencies.db is for'
+      defines: The FastAPI dependency giving a request its database session
       composed_of:
       - python
       depends_on:
@@ -179,7 +179,10 @@ form:
       spec:
         interface: |
           async def get_main_async_session(request: Request) -> AsyncGenerator[AsyncSession, None]
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - async generator get_main_async_session(request): async with request.state.main_async_session_maker() as session,
+            yield it; ConnectionRefusedError becomes HTTPException(503, detail=APIErrorCode.SERVER_DATABASE_NOT_AVAILABLE),
+            raised from it
       source_lines: 19
     dependencies_email_provider:
       kind: module
@@ -223,7 +226,7 @@ form:
       - settings
       spec:
         interface: |
-          fief = FiefAsync(f'{_scheme}://localhost:{settings.port}', settings.fief_client_id, settings.fief_client...
+          fief = FiefAsync(f'{_scheme}://localhost:{settings.port}', settings.fief_client_id, settings.fief_client_secret, encryption_key=settings.fief_encryption_key, host=settings.fief_domain, verify=False)
           async def get_fief() -> FiefAsync
         contract: 'TODO: the behavior, written from the source before this part is built'
       source_lines: 53
@@ -316,7 +319,7 @@ form:
           Ordering = list[tuple[list[str], bool]]
           Pagination = tuple[int, int]
           PaginatedObjects = tuple[list[M], int]
-          GetPaginatedObjects = Callable[[Select, Pagination, Ordering, BaseRepository[M]], Coroutine[None, None, PaginatedObject...
+          GetPaginatedObjects = Callable[[Select, Pagination, Ordering, BaseRepository[M]], Coroutine[None, None, PaginatedObjects[M]]]
           async def get_paginated_objects(statement: Select, pagination: Pagination, ordering: Ordering, repository: BaseRepository[M]) -> PaginatedObjects[M]
           async def get_paginated_objects_noop(statement: Select, pagination: Pagination, ordering: Ordering, repository: BaseRepository[M]) -> PaginatedObjects[M]
           async def get_paginated_objects_getter(hx_target: str | None=Header(None, include_in_schema=False)) -> GetPaginatedObjects[M]
@@ -636,7 +639,7 @@ form:
       spec:
         interface: |
           async def get_user_manager(user_repository: UserRepository=Depends(UserRepository), email_verification_repository: EmailVerificationRepository=Depends(get_repository(EmailVerificationR...)
-          scheme = OAuth2AuthorizationCodeBearer('/authorize', '/api/token', '/api/token', scopes={'openid': 'openid...
+          scheme = OAuth2AuthorizationCodeBearer('/authorize', '/api/token', '/api/token', scopes={'openid': 'openid'}, auto_error=False)
           def current_user(*, optional: bool=False, active: bool=True, acr: ACR=ACR.LEVEL_ZERO)
           current_active_user = current_user(active=True)
           current_active_user_acr_level_1 = current_user(active=True, acr=ACR.LEVEL_ONE)

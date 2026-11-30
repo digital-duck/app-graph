@@ -37,7 +37,7 @@ form:
       - settings
       spec:
         interface: |
-          app = FastAPI(title='Fief Administration API', version=__version__, contact={'name': 'Fief', 'url': 'ht...
+          app = FastAPI(title='Fief Administration API', version=__version__, contact={'name': 'Fief', 'url': 'https://docs.fief.dev', 'email': 'contact@fief.dev'}, license_info={'name': 'Elastic License 2.0 (ELv2)', 'url': 'https://github.com/fief-dev/fief/blob/main/LICENSE.md'}, servers=[{'url': '{scheme}://{host}/admin/api', 'variables': {'scheme': {'enum': ['http', 'https'], 'default': 'http' if is_localhost(settings.fief_domain) else 'https'}, 'host': {'default': settings.fief_domain, 'description': 'Your Fief server hostname'}}}])
           __all__ = ['app']
         contract: 'TODO: the behavior, written from the source before this part is built'
       source_lines: 72

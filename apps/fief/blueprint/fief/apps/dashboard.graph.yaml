@@ -125,15 +125,15 @@ form:
           class BaseClientForm(CSRFBaseForm)
               name = StringField('Name', validators=[validators.InputRequired()])
               first_party = BooleanField('First-party')
-              client_type = SelectField('Type', choices=ClientType.choices(), coerce=ClientType.coerce, d...
-              redirect_uris = FieldList(StringField(validators=[validators.InputRequired(), RedirectURLVali...
+              client_type = SelectField('Type', choices=ClientType.choices(), coerce=ClientType.coerce, default=ClientType.CONFIDENTIAL.value, validators=[validators.InputRequired()])
+              redirect_uris = FieldList(StringField(validators=[validators.InputRequired(), RedirectURLValidator()]), label='Redirect URIs', min_entries=1)
           class ClientCreateForm(BaseClientForm)
-              tenant = ComboboxSelectField('Tenant', query_endpoint_path='/admin/tenants/', validato...
+              tenant = ComboboxSelectField('Tenant', query_endpoint_path='/admin/tenants/', validators=[validators.InputRequired(), validators.UUID()])
           class ClientUpdateForm(BaseClientForm)
           class ClientLifetimesForm(CSRFBaseForm)
-              authorization_code_lifetime_seconds = IntegerField('Authorization code', description='In seconds', validators=[vali...
-              access_id_token_lifetime_seconds = IntegerField('Access and ID Token', description='In seconds', validators=[val...
-              refresh_token_lifetime_seconds = IntegerField('Refresh Token', description='In seconds', validators=[validator...
+              authorization_code_lifetime_seconds = IntegerField('Authorization code', description='In seconds', validators=[validators.InputRequired(), validators.NumberRange(min=0)])
+              access_id_token_lifetime_seconds = IntegerField('Access and ID Token', description='In seconds', validators=[validators.InputRequired(), validators.NumberRange(min=0)])
+              refresh_token_lifetime_seconds = IntegerField('Refresh Token', description='In seconds', validators=[validators.InputRequired(), validators.NumberRange(min=0)])
         contract: 'TODO: the behavior, written from the source before this part is built'
       source_lines: 59
     apps_dashboard_forms_email_template:
@@ -163,12 +163,12 @@ form:
       spec:
         interface: |
           class BaseOAuthProviderForm(CSRFBaseForm)
-              provider = SelectField('Provider', choices=AvailableOAuthProvider.choices(), coerce=Avai...
+              provider = SelectField('Provider', choices=AvailableOAuthProvider.choices(), coerce=AvailableOAuthProvider.coerce, validators=[validators.InputRequired()])
               name = StringField('Name')
-              openid_configuration_endpoint = StringField('OpenID configuration endpoint', validators=[validators.InputRequ...
+              openid_configuration_endpoint = StringField('OpenID configuration endpoint', validators=[validators.InputRequired(), validators.URL()])
               client_id = StringField('Client ID', validators=[validators.InputRequired()])
               client_secret = StringField('Client Secret', validators=[validators.InputRequired()])
-              scopes = FieldList(StringField(validators=[validators.InputRequired()]), label='Scopes...
+              scopes = FieldList(StringField(validators=[validators.InputRequired()]), label='Scopes', default=[''])
               def __init__(self, formdata=None, obj=None, prefix='', data=None, meta=None, **kwargs)
           class OAuthProviderCreateForm(BaseOAuthProviderForm)
           class OAuthProviderUpdateForm(BaseOAuthProviderForm)
@@ -186,8 +186,8 @@ form:
       spec:
         interface: |
           class PermissionCreateForm(CSRFBaseForm)
-              name = StringField('Name', validators=[validators.InputRequired()], render_kw={'plac...
-              codename = StringField('Codename', validators=[validators.InputRequired()], render_kw={'...
+              name = StringField('Name', validators=[validators.InputRequired()], render_kw={'placeholder': 'Create Castle'})
+              codename = StringField('Codename', validators=[validators.InputRequired()], render_kw={'placeholder': 'castles:create'})
         contract: 'TODO: the behavior, written from the source before this part is built'
       source_lines: 16
     apps_dashboard_forms_role:
@@ -202,8 +202,8 @@ form:
         interface: |
           class BaseRoleForm(CSRFBaseForm)
               name = StringField('Name', validators=[validators.InputRequired()])
-              granted_by_default = BooleanField('Granted by default', description='When enabled, the role will a...
-              permissions = ComboboxSelectMultipleField('Permissions', query_endpoint_path='/admin/access...
+              granted_by_default = BooleanField('Granted by default', description='When enabled, the role will automatically be assigned to users when they register.')
+              permissions = ComboboxSelectMultipleField('Permissions', query_endpoint_path='/admin/access-control/permissions/', label_attr='codename', validators=[validators.InputRequired()], choices=[], validate_choice=False)
           class RoleCreateForm(BaseRoleForm)
           class RoleUpdateForm(BaseRoleForm)
         contract: 'TODO: the behavior, written from the source before this part is built'
@@ -221,15 +221,15 @@ form:
           class BaseTenantForm(CSRFBaseForm)
               name = StringField('Name', validators=[validators.InputRequired()])
               registration_allowed = BooleanField('Registration allowed', default=True)
-              logo_url = URLField('Logo URL', validators=[validators.Optional(), validators.URL(requir...
-              application_url = URLField('Application URL', validators=[validators.Optional(), validators.URL...
-              theme = ComboboxSelectField('UI Theme', query_endpoint_path='/admin/customization/the...
-              oauth_providers = ComboboxSelectMultipleField('OAuth Providers', query_endpoint_path='/admin/oa...
+              logo_url = URLField('Logo URL', validators=[validators.Optional(), validators.URL(require_tld=False)], filters=[empty_string_to_none], description='It will be shown on the top left of authentication pages.')
+              application_url = URLField('Application URL', validators=[validators.Optional(), validators.URL(require_tld=False)], filters=[empty_string_to_none], description='URL to your application. Used to show a link going back to your application on the user dashboard.')
+              theme = ComboboxSelectField('UI Theme', query_endpoint_path='/admin/customization/themes/', validators=[validators.Optional(), validators.UUID()], filters=[empty_string_to_none], description='If left empty, the default theme will be used.')
+              oauth_providers = ComboboxSelectMultipleField('OAuth Providers', query_endpoint_path='/admin/oauth-providers/', label_attr='display_name', choices=[], validate_choice=False, description='OAuth Providers users should be allowed to use to login.')
           class TenantCreateForm(BaseTenantForm)
           class TenantUpdateForm(BaseTenantForm)
           class TenantEmailForm(CSRFBaseForm)
-              email_from_name = StringField('From name', description='Name of the transactional emails sender...
-              email_from_email = EmailField('From email', description='Email address of the transactional emai...
+              email_from_name = StringField('From name', description='Name of the transactional emails sender.', validators=[], filters=[empty_string_to_none])
+              email_from_email = EmailField('From email', description='Email address of the transactional emails sender.', validators=[validators.Email()], filters=[empty_string_to_none])
         contract: 'TODO: the behavior, written from the source before this part is built'
       source_lines: 63
     apps_dashboard_forms_theme:
@@ -245,22 +245,22 @@ form:
           class ThemeCreateForm(CSRFBaseForm)
               name = StringField('Name', validators=[validators.InputRequired()])
           class ThemePagePreviewForm(Form)
-              page = SelectField(choices=[('login', 'Sign in'), ('register', 'Sign up'), ('forgot_...
+              page = SelectField(choices=[('login', 'Sign in'), ('register', 'Sign up'), ('forgot_password', 'Forgot password'), ('reset_password', 'Reset password'), ('profile', 'Profile')])
           class ThemeUpdateForm(CSRFBaseForm)
               name = StringField("Theme's name", validators=[validators.InputRequired()])
-              primary_color = StringField('Primary color', render_kw={'type': 'color'}, validators=[validat...
-              primary_color_hover = StringField('Hover primary color', render_kw={'type': 'color'}, validators=[v...
-              primary_color_light = StringField('Light primary color', render_kw={'type': 'color'}, validators=[v...
-              input_color = StringField('Form input text color', render_kw={'type': 'color'}, validators=...
-              input_color_background = StringField('Form input background color', render_kw={'type': 'color'}, valid...
-              light_color = StringField('Light color', render_kw={'type': 'color'}, validators=[validator...
-              light_color_hover = StringField('Hover light color', render_kw={'type': 'color'}, validators=[val...
-              text_color = StringField('Text color', render_kw={'type': 'color'}, validators=[validators...
-              accent_color = StringField('Accent text color', render_kw={'type': 'color'}, validators=[val...
-              background_color = StringField('Background color', render_kw={'type': 'color'}, validators=[vali...
+              primary_color = StringField('Primary color', render_kw={'type': 'color'}, validators=[validators.InputRequired()])
+              primary_color_hover = StringField('Hover primary color', render_kw={'type': 'color'}, validators=[validators.InputRequired()])
+              primary_color_light = StringField('Light primary color', render_kw={'type': 'color'}, validators=[validators.InputRequired()])
+              input_color = StringField('Form input text color', render_kw={'type': 'color'}, validators=[validators.InputRequired()])
+              input_color_background = StringField('Form input background color', render_kw={'type': 'color'}, validators=[validators.InputRequired()])
+              light_color = StringField('Light color', render_kw={'type': 'color'}, validators=[validators.InputRequired()])
+              light_color_hover = StringField('Hover light color', render_kw={'type': 'color'}, validators=[validators.InputRequired()])
+              text_color = StringField('Text color', render_kw={'type': 'color'}, validators=[validators.InputRequired()])
+              accent_color = StringField('Accent text color', render_kw={'type': 'color'}, validators=[validators.InputRequired()])
+              background_color = StringField('Background color', render_kw={'type': 'color'}, validators=[validators.InputRequired()])
               font_size = IntegerField('Base font size', validators=[validators.InputRequired()])
               font_family = StringField('Font family', validators=[validators.InputRequired()])
-              font_css_url = URLField('CSS font URL', validators=[validators.Optional(), validators.URL(re...
+              font_css_url = URLField('CSS font URL', validators=[validators.Optional(), validators.URL(require_tld=False)])
         contract: 'TODO: the behavior, written from the source before this part is built'
       source_lines: 85
     apps_dashboard_forms_user:
@@ -275,21 +275,21 @@ form:
       spec:
         interface: |
           class BaseUserForm(CSRFBaseForm)
-              email = EmailField('Email address', validators=[validators.InputRequired(), validator...
-              email_verified = BooleanField('Email verified', description='You can force the email address t...
+              email = EmailField('Email address', validators=[validators.InputRequired(), validators.Email()])
+              email_verified = BooleanField('Email verified', description='You can force the email address to be verified, but make sure it actually belongs to the user.')
               @classmethod async def get_form_class(cls, user_fields: list[UserField]) -> type['UserCreateForm']
           class UserCreateForm(BaseUserForm)
-              password = PasswordField('Password', validators=[validators.InputRequired()], widget=wid...
-              tenant = ComboboxSelectField('Tenant', query_endpoint_path='/admin/tenants/', validato...
+              password = PasswordField('Password', validators=[validators.InputRequired()], widget=widgets.PasswordInput(hide_value=False))
+              tenant = ComboboxSelectField('Tenant', query_endpoint_path='/admin/tenants/', validators=[validators.InputRequired(), validators.UUID()])
           class UserUpdateForm(BaseUserForm)
-              password = PasswordField('Password', filters=(empty_string_to_none,), widget=widgets.Pas...
+              password = PasswordField('Password', filters=(empty_string_to_none,), widget=widgets.PasswordInput(hide_value=False))
           class UserAccessTokenForm(CSRFBaseForm)
-              client = ComboboxSelectField('Client', description='The access token will be tied to t...
-              scopes = FieldList(StringField(validators=[validators.InputRequired()]), label='Scopes...
+              client = ComboboxSelectField('Client', description='The access token will be tied to this client.', query_endpoint_path='/admin/clients/', validators=[validators.InputRequired(), validators.UUID()])
+              scopes = FieldList(StringField(validators=[validators.InputRequired()]), label='Scopes', default=['openid'])
           class CreateUserPermissionForm(CSRFBaseForm)
-              permission = ComboboxSelectField('Add new permission', query_endpoint_path='/admin/access-...
+              permission = ComboboxSelectField('Add new permission', query_endpoint_path='/admin/access-control/permissions/', validators=[validators.InputRequired(), validators.UUID()])
           class CreateUserRoleForm(CSRFBaseForm)
-              role = ComboboxSelectField('Add new role', query_endpoint_path='/admin/access-contro...
+              role = ComboboxSelectField('Add new role', query_endpoint_path='/admin/access-control/roles/', validators=[validators.InputRequired(), validators.UUID()])
         contract: 'TODO: the behavior, written from the source before this part is built'
       source_lines: 95
     apps_dashboard_forms_user_field:
@@ -328,20 +328,20 @@ form:
               value = StringField(render_kw={'placeholder': 'Value'})
               label = StringField(render_kw={'placeholder': 'Label'})
           class UserFieldConfigurationChoice(UserFieldConfigurationBase)
-              choices = FieldList(FormFieldValueLabelTuple(UserFieldConfigurationChoiceItem), 'Choice...
+              choices = FieldList(FormFieldValueLabelTuple(UserFieldConfigurationChoiceItem), 'Choices', min_entries=1)
               default = SelectField('Default value')
               def set_dynamic_parameters(self)
           class UserFieldConfigurationPhoneNumber(UserFieldConfigurationBase)
           class UserFieldConfigurationAddress(UserFieldConfigurationBase)
           class UserFieldConfigurationTimezone(UserFieldConfigurationBase)
               default = TimezoneField('Default value')
-          CONFIGURATION_FORM_CLASS_MAP: dict[UserFieldType, type[Form]] = {UserFieldType.STRING: UserFieldConfigurationString, UserFieldType.INTEGER: U...
+          CONFIGURATION_FORM_CLASS_MAP: dict[UserFieldType, type[Form]] = {UserFieldType.STRING: UserFieldConfigurationString, UserFieldType.INTEGER: UserFieldConfigurationInteger, UserFieldType.BOOLEAN: UserFieldConfigurationBoolean, UserFieldType.DATE: UserFieldConfigurationDate, UserFieldType.DATETIME: UserFieldConfigurationDateTime, UserFieldType.CHOICE: UserFieldConfigurationChoice, UserFieldType.PHONE_NUMBER: UserFieldConfigurationPhoneNumber, UserFieldType.ADDRESS: UserFieldConfigurationAddress, UserFieldType.TIMEZONE: UserFieldConfigurationTimezone}
           class BaseUserFieldForm(CSRFBaseForm)
               name = StringField('Name', validators=[validators.InputRequired()])
               slug = StringField('Slug', validators=[validators.InputRequired()])
           class UserFieldCreateForm(BaseUserFieldForm)
               @classmethod async def get_form_class(cls, request: Request) -> type['UserFieldCreateForm']
-              type = SelectField('Type', choices=UserFieldType.choices(), coerce=UserFieldType.coe...
+              type = SelectField('Type', choices=UserFieldType.choices(), coerce=UserFieldType.coerce, default=UserFieldType.STRING.value, validators=[validators.InputRequired()])
           class UserFieldUpdateForm(BaseUserFieldForm)
               @classmethod async def get_form_class(cls, user_field: UserField) -> type['UserFieldUpdateForm']
         contract: 'TODO: the behavior, written from the source before this part is built'
@@ -358,8 +358,8 @@ form:
       spec:
         interface: |
           class BaseWebhookForm(CSRFBaseForm)
-              url = URLField('URL', validators=[validators.InputRequired(), validators.URL(requir...
-              events = SelectMultipleFieldCheckbox('Events to notify', choices=[event.key() for even...
+              url = URLField('URL', validators=[validators.InputRequired(), validators.URL(require_tld=False)])
+              events = SelectMultipleFieldCheckbox('Events to notify', choices=[event.key() for event in WEBHOOK_EVENTS])
           class WebhookCreateForm(BaseWebhookForm)
           class WebhookUpdateForm(BaseWebhookForm)
         contract: 'TODO: the behavior, written from the source before this part is built'

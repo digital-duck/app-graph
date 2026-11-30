@@ -1,11 +1,10 @@
-import uuid
 from typing import TYPE_CHECKING
 
 from sqlalchemy import Boolean, Column, ForeignKey, String, Table
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from fief.models.base import Base, get_prefixed_tablename
-from fief.models.generics import CreatedUpdatedAt, GUID, UUIDModel
+from fief.models.generics import CreatedUpdatedAt, UUIDModel
 from fief.models.permission import Permission
 
 if TYPE_CHECKING:
@@ -18,13 +17,11 @@ RolePermission = Table(
         "role_id",
         ForeignKey(f"{get_prefixed_tablename('roles')}.id", ondelete="CASCADE"),
         primary_key=True,
-        nullable=False,
     ),
     Column(
         "permission_id",
         ForeignKey(f"{get_prefixed_tablename('permissions')}.id", ondelete="CASCADE"),
         primary_key=True,
-        nullable=False,
     ),
 )
 

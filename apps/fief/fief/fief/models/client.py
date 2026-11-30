@@ -63,6 +63,7 @@ class Client(UUIDModel, CreatedUpdatedAt, Base):
         JSON, nullable=False, default=get_default_redirect_uris
     )
     encrypt_jwk: Mapped[str] = mapped_column(Text, nullable=True)
+
     authorization_code_lifetime_seconds: Mapped[int] = mapped_column(
         Integer,
         nullable=False,

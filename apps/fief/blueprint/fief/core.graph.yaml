@@ -18,18 +18,19 @@ form:
     fief_init:
       kind: module
       file: fief/__init__.py
-      defines: 'TODO: what fief is for'
+      defines: The fief package, and its version
       composed_of:
       - python
       spec:
         interface: |
           __version__ = '0.30.0'
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - __version__ = "0.30.0"; nothing else
       source_lines: 1
     errors:
       kind: module
       file: fief/errors.py
-      defines: 'TODO: what fief.errors is for'
+      defines: The machine-readable error codes of fief's admin API
       composed_of:
       - python
       spec:
@@ -64,12 +65,13 @@ form:
               USER_ROLE_CREATE_NOT_EXISTING_ROLE = 'USER_ROLE_CREATE_NOT_EXISTING_ROLE'
               USER_ROLE_CREATE_ALREADY_ADDED_ROLE = 'USER_ROLE_CREATE_ALREADY_ADDED_ROLE'
               EMAIL_TEMPLATE_INVALID_TEMPLATE = 'EMAIL_TEMPLATE_INVALID_TEMPLATE'
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - APIErrorCode(StrEnum) with exactly the members in the interface, each value equal to its name
       source_lines: 64
     exceptions:
       kind: module
       file: fief/exceptions.py
-      defines: 'TODO: what fief.exceptions is for'
+      defines: Exceptions the auth flows raise, carrying the error schema and the tenant
       composed_of:
       - python
       depends_on:
@@ -90,12 +92,16 @@ form:
               def __init__(self, error: TokenError) -> None
           class LogoutException(Exception)
               def __init__(self, error: LogoutError, tenant: Tenant | None=None) -> None
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - each class stores its constructor arguments as attributes of the same names: AuthorizeException(error, tenant=None);
+            AuthorizeRedirectException(error, redirect_uri, response_mode, state, tenant=None); LoginException(error,
+            oauth_providers=None, tenant=None, *, fatal=False); OAuthException(same as LoginException);
+            TokenRequestException(error); LogoutException(error, tenant=None)
       source_lines: 72
     forms:
       kind: module
       file: fief/forms.py
-      defines: 'TODO: what fief.forms is for'
+      defines: fief's WTForms base classes, CSRF via cookie, and the custom fields its forms use
       composed_of:
       - python
       depends_on:
@@ -142,12 +148,12 @@ form:
               def __init__(self, *args, **kwargs)
           class AddressForm(BaseForm)
               def __init__(self, *args, required: bool=True, **kwargs)
-              line1 = StringField(_('Address line 1'), validators=[validators.DataRequired()], rend...
-              line2 = StringField(_('Address line 2'), validators=[validators.Optional()], filters=...
-              postal_code = StringField(_('Postal code'), validators=[validators.DataRequired()], render_...
-              city = StringField(_('City'), validators=[validators.DataRequired()], render_kw={'au...
-              state = StringField(_('State'), validators=[validators.Optional()], filters=[empty_st...
-              country = CountryField(_('Country'), validators=[validators.DataRequired()], render_kw=...
+              line1 = StringField(_('Address line 1'), validators=[validators.DataRequired()], render_kw={'autocomplete': 'address-line1'})
+              line2 = StringField(_('Address line 2'), validators=[validators.Optional()], filters=[empty_string_to_none], render_kw={'autocomplete': 'address-line2'})
+              postal_code = StringField(_('Postal code'), validators=[validators.DataRequired()], render_kw={'autocomplete': 'postal-code'})
+              city = StringField(_('City'), validators=[validators.DataRequired()], render_kw={'autocomplete': 'address-level2'})
+              state = StringField(_('State'), validators=[validators.Optional()], filters=[empty_string_to_none], render_kw={'autocomplete': 'address-level1'})
+              country = CountryField(_('Country'), validators=[validators.DataRequired()], render_kw={'autocomplete': 'country'})
               def validate(self, extra_validators=None)
               @property def data(self)
           class AddressFormField(FormField)
@@ -156,15 +162,57 @@ form:
               def __init__(self) -> None
               def __call__(self, form: Form, field: Field) -> Any
           class PasswordCreateFieldForm(BaseForm)
-              password = PasswordField(_('Password'), widget=widgets.PasswordInput(hide_value=False), ...
-          USER_FIELD_FORM_FIELD_MAP: Mapping[UserFieldType, type[Field]] = {UserFieldType.STRING: StringField, UserFieldType.INTEGER: IntegerField, User...
+              password = PasswordField(_('Password'), widget=widgets.PasswordInput(hide_value=False), validators=[validators.InputRequired(), PasswordValidator()], render_kw={'autocomplete': 'new-password'})
+          USER_FIELD_FORM_FIELD_MAP: Mapping[UserFieldType, type[Field]] = {UserFieldType.STRING: StringField, UserFieldType.INTEGER: IntegerField, UserFieldType.BOOLEAN: BooleanField, UserFieldType.DATE: DateField, UserFieldType.DATETIME: DateTimeLocalField, UserFieldType.CHOICE: SelectField, UserFieldType.PHONE_NUMBER: PhoneNumberField, UserFieldType.ADDRESS: AddressFormField, UserFieldType.TIMEZONE: TimezoneField}
           def get_form_field(user_field: UserField) -> Field
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - CSRFCookieMissingRequest(TypeError) with message "Must provide a Request object for CSRF to work."
+          - CSRFCookie(wtforms CSRF): setup_form stores form.meta as self.form_meta; generate_csrf_token returns the cookie
+            token (get_challenge_csrf_token: request.cookies.get(form_meta.csrf_cookie_name)) or, without one, a new
+            secrets.token_urlsafe() also stored in request.scope[CSRF_ATTRIBUTE_NAME] (the middleware sets the cookie);
+            validate_csrf_token raises ValidationError(field.gettext("CSRF failed.")) when the field data or the cookie token
+            is missing or they differ (secrets.compare_digest); request property: form_meta.request, AttributeError ->
+            CSRFCookieMissingRequest
+          - BaseForm(Form) whose Meta.get_translations returns get_translations(domain="wtforms"); CSRFBaseForm(BaseForm) with
+            Meta csrf = settings.csrf_check_enabled, csrf_class = CSRFCookie, csrf_cookie_name = settings.csrf_cookie_name
+          - FormHelper[F](form_class, template, *, request, object=None, data=None, context=None): get_form() builds the form
+            once (formdata = await request.form() for POST/PUT/PATCH, obj, data, meta={"request": request}) and puts it in
+            context["form"]; is_submitted_and_valid() validates on POST/PUT/PATCH (remembering the result), False otherwise;
+            get_response() renders the template with status 200, or 400 after a failed validation; get_error_response(error,
+            error_code, *, fatal=False, status_code=400) adds error and fatal_error to the context and renders with header
+            X-Fief-Error: error_code
+          - ComboboxSelectField(HiddenField) and ComboboxSelectMultipleField(SelectMultipleField) take keyword-only
+            query_endpoint_path, query_parameter_name="query", value_attr="id", label_attr="name" and store them; the single one's
+            _value() is getattr(data, value_attr) or ""; the multiple one yields (value, label, selected, {}) with selected
+            when value is among the value_attr of its data items, accepts choices as pairs or plain values, and
+            process_data(value) sets data = list(value) (None on ValueError/TypeError)
+          - SelectMultipleFieldCheckbox: widget ListWidget, option_widget CheckboxInput
+          - TimezoneField(SelectField): choices [""] + sorted(pytz.common_timezones)
+          - empty_string_to_none(value): None or "" -> None, else value
+          - PhoneNumberField(TelField): process_data and process_formdata parse with phonenumbers (None/unset -> None; empty
+            valuelist -> unchanged); NumberParseException -> ValueError(_("The country code is missing.")); invalid ->
+            ValueError(_("This phone number is invalid.")); stores the E164 format
+          - CountryField(SelectField): choices [("", "")] + (alpha_2, name) of every pycountry country sorted by name
+          - AddressForm(BaseForm)(*args, required=True): line1, postal_code, city, country required (DataRequired); line2 and
+            state Optional with empty_string_to_none; labels and autocomplete attributes as in the interface; validate() returns
+            True when not required and data is None; data is None when every value is empty
+          - AddressFormField(FormField)(*args, required=True): functools.partial(AddressForm, required=required), separator "."
+          - PasswordValidator: field_flags {"password_validator": True}, min_length/min_score from settings; for a non-empty
+            value runs PasswordValidation.validate, sets field.flags.password_strength_score, and on failure appends each
+            message to field.errors and raises ValidationError()
+          - PasswordCreateFieldForm: password PasswordField (label _("Password"), PasswordInput(hide_value=False),
+            InputRequired and PasswordValidator, autocomplete new-password)
+          - USER_FIELD_FORM_FIELD_MAP: STRING StringField, INTEGER IntegerField, BOOLEAN BooleanField, DATE DateField, DATETIME
+            DateTimeLocalField, CHOICE SelectField, PHONE_NUMBER PhoneNumberField, ADDRESS AddressFormField, TIMEZONE TimezoneField
+          - get_form_field(user_field): InputRequired when required else Optional; kwargs label=name, validators, default=
+            configuration.get("default"); STRING adds filters [empty_string_to_none]; CHOICE adds choices from configuration;
+            PHONE_NUMBER adds render_kw {"placeholder": "+42102030405", "autocomplete": "tel"}; ADDRESS passes required and no
+            validators; returns the mapped field class called with those kwargs
       source_lines: 408
     locale:
       kind: module
       file: fief/locale.py
-      defines: 'TODO: what fief.locale is for'
+      defines: Loading and caching Babel translations, and gettext helpers
       composed_of:
       - python
       spec:
@@ -173,12 +221,22 @@ form:
           def get_translations(domain: str | None=None, locale: Locale | None=None) -> support.NullTranslations
           def gettext(string: str, domain: str | None=None, **variables)
           def gettext_lazy(string: str, domain: str | None=None, **variables)
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - Translations = babel.support.Translations
+          - get_translations(domain=None, locale=None) -> NullTranslations | Translations, patched from asgi_babel's: import BABEL
+            and current_locale from asgi_babel inside the function; NullTranslations() when BABEL is None or there is no locale
+            (argument, else current_locale.get()); domain defaults to BABEL.domain; cached in BABEL.translations keyed by
+            (domain, str(locale)): on a miss, load support.Translations.load(path, locales=locale_code, domain=domain) for each
+            path in reversed(BABEL.locales_dirs), merging each later catalog into the first real (non-Null) one
+            (translations._catalog.update), a Null first load being replaced rather than merged into
+          - gettext(string, domain=None, **variables) -> get_translations(domain).ugettext(string) % variables
+          - gettext_lazy(string, domain=None, **variables) -> babel.support.LazyProxy(gettext, string, domain, **variables,
+            enable_cache=False)
       source_lines: 45
     logger:
       kind: module
       file: fief/logger.py
-      defines: 'TODO: what fief.logger is for'
+      defines: fief's logging - loguru to stdout, audit records to a background task
       composed_of:
       - python
       depends_on:
@@ -201,7 +259,26 @@ form:
           def init_logger()
           __all__ = ['init_logger', 'logger']
           # imports under TYPE_CHECKING or inside a function (not build order): fief.tasks
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - LOG_LEVEL = settings.log_level; `logger` is loguru's logger; __all__ = ["init_logger", "logger"]
+          - stdout_format(record): sets record["extra"]["extra_json"] = json.dumps(record["extra"]) and returns the format
+            string "<green>{time:YYYY-MM-DD HH:mm:ss.SSS}</green> | <level>{level: <8}</level> |
+            <cyan>{name}</cyan>:<cyan>{function}</cyan>:<cyan>{line}</cyan> - <level>{message}</level> - {extra[extra_json]}"
+            followed by "\n{exception}"
+          - AuditLogger(logger, *, admin_user_id=None, admin_api_key_id=None): self.logger = logger.bind(audit=True);
+            __call__(message, *, level="INFO", subject_user_id=None, **kwargs) logs at level with subject_user_id,
+            admin_user_id, admin_api_key_id and kwargs as extra; log_object_write(operation, object, subject_user_id=None,
+            **kwargs) calls self(operation, object_id=str(object.id), object_class=type(object).__name__, ...)
+          - AuditLogSink(task): async __call__(message) sends task.send(json.dumps({"time": record time in UTC isoformat,
+            "level": level name, "message", "extra"}, cls=AuditLogSink.Encoder)); Encoder turns uuid.UUID into str
+          - InterceptHandler(logging.Handler).emit: map the record to loguru's level name (else its number), find the caller
+            frame outside the logging module starting from sys._getframe(6), and log it with loguru at that depth with exc_info
+          - init_logger(): import write_audit_log from fief.tasks inside the function (a top-level import would cycle); remove
+            loguru's handlers; add stdout with LOG_LEVEL, stdout_format and a filter excluding records with "audit" in extra; add
+            AuditLogSink(write_audit_log) for records whose extra audit is True; logging.basicConfig(handlers=[InterceptHandler()],
+            level=LOG_LEVEL, force=True); "uvicorn" and "uvicorn.error" loggers get LOG_LEVEL and no handlers; "uvicorn.access"
+            gets LOG_LEVEL and [InterceptHandler()]
+          - AuditLogMessage comes from fief.models; dramatiq Actor and loguru's types only under TYPE_CHECKING
       source_lines: 153
     paths:
       kind: module
@@ -344,7 +421,7 @@ form:
               password_min_score: int = Field(ge=0, le=4, default=3)
               branding: bool = True
               override_templates_directory: DirectoryPath | None = None
-              model_config = SettingsConfigDict(env_file='.env', extra='ignore', secrets_dir=initial_setti...
+              model_config = SettingsConfigDict(env_file='.env', extra='ignore', secrets_dir=initial_settings.secrets_dir)
               @model_validator(mode='before') @classmethod def parse_database_url(cls, values)
               @field_validator('encryption_key', mode='before') @classmethod def validate_encryption_key(cls, value: str | None) -> bytes | None
               @field_validator('database_port', mode='before') @classmethod def validate_empty_port(cls, value: str | None) -> str | None
@@ -378,7 +455,7 @@ form:
     templates:
       kind: module
       file: fief/templates.py
-      defines: 'TODO: what fief.templates is for'
+      defines: fief's Jinja2 templates, with translations and helpers installed
       composed_of:
       - python
       depends_on:
@@ -392,7 +469,17 @@ form:
           class LocaleJinja2Templates(Jinja2Templates)
               def TemplateResponse(self, request: Request, name: str, context: dict | None=None, status_code: int=200, headers: dict[str, str] | None=None, media_type: str | None=None, backgro...)
           templates = LocaleJinja2Templates(directory=settings.get_templates_directory())
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - get_column_macro: a jinja2 @pass_context filter setting column.renderer_macro = context[column.renderer_macro],
+            returning column
+          - LocaleJinja2Templates(fastapi Jinja2Templates): _create_env(directory) adds the "jinja2.ext.i18n" extension, the
+            globals url_path_for (a @pass_context function returning str(context["request"].scope["router"].url_path_for(name,
+            **path_params))), get_oauth_provider_branding and posthog_api_key (POSTHOG_API_KEY when telemetry is enabled, else
+            None), the filter get_column_macro, and install_gettext_translations(get_translations(), newstyle=True)
+          - TemplateResponse(request, name, context=None, status_code=200, headers=None, media_type=None, background=None)
+            reinstalls get_translations() (newstyle) on the env first (the request's locale), then calls the parent with
+            those as keyword arguments
+          - templates = LocaleJinja2Templates(directory=settings.get_templates_directory())
       source_lines: 63
 verification:
 - node: forms

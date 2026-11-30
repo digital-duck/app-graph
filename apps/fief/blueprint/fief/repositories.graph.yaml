@@ -18,7 +18,7 @@ form:
     repositories_init:
       kind: module
       file: fief/repositories/__init__.py
-      defines: 'TODO: what fief.repositories is for'
+      defines: 'The fief.repositories package: every repository, importable from one place'
       composed_of:
       - python
       depends_on:
@@ -51,13 +51,14 @@ form:
       - repositories_webhook_log
       spec:
         interface: |
-          __all__ = ['AdminAPIKeyRepository', 'AdminSessionTokenRepository', 'AuditLogRepository', 'AuthorizationCode...
-        contract: 'TODO: the behavior, written from the source before this part is built'
+          __all__ = ['AdminAPIKeyRepository', 'AdminSessionTokenRepository', 'AuditLogRepository', 'AuthorizationCodeRepository', 'ClientRepository', 'EmailDomainRepository', 'EmailTemplateRepository', 'EmailVerificationRepository', 'GrantRepository', 'LoginSessionRepository', 'OAuthAccountRepository', 'OAuthProviderRepository', 'OAuthSessionRepository', 'PermissionRepository', 'RefreshTokenRepository', 'RegistrationSessionRepository', 'RoleRepository', 'SessionTokenRepository', 'TenantRepository', 'ThemeRepository', 'UserRepository', 'UserFieldRepository', 'UserPermissionRepository', 'UserRoleRepository', 'WebhookRepository', 'WebhookLogRepository', 'get_repository']
+        contract: |
+          - imports each repository class and get_repository, and lists exactly the names in the interface's __all__
       source_lines: 57
     repositories_admin_api_key:
       kind: module
       file: fief/repositories/admin_api_key.py
-      defines: 'TODO: what fief.repositories.admin_api_key is for'
+      defines: Queries on admin API keys
       composed_of:
       - python
       depends_on:
@@ -68,12 +69,15 @@ form:
           class AdminAPIKeyRepository(BaseRepository[AdminAPIKey], UUIDRepositoryMixin[AdminAPIKey])
               model = AdminAPIKey
               async def get_by_token(self, token: str) -> AdminAPIKey | None
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - the class and its bases exactly as the interface shows, with model = the model it queries; every query below is a
+            select of that model through the base class's get_one_or_none / list / _count / _execute_statement
+          - get_by_token(token): match token
       source_lines: 14
     repositories_admin_session_token:
       kind: module
       file: fief/repositories/admin_session_token.py
-      defines: 'TODO: what fief.repositories.admin_session_token is for'
+      defines: Queries on dashboard admin sessions
       composed_of:
       - python
       depends_on:
@@ -84,12 +88,15 @@ form:
           class AdminSessionTokenRepository(BaseRepository[AdminSessionToken], UUIDRepositoryMixin[AdminSessionToken])
               model = AdminSessionToken
               async def get_by_token(self, token: str) -> AdminSessionToken | None
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - the class and its bases exactly as the interface shows, with model = the model it queries; every query below is a
+            select of that model through the base class's get_one_or_none / list / _count / _execute_statement
+          - get_by_token(token): match token
       source_lines: 14
     repositories_audit_log:
       kind: module
       file: fief/repositories/audit_log.py
-      defines: 'TODO: what fief.repositories.audit_log is for'
+      defines: Queries on the audit log
       composed_of:
       - python
       depends_on:
@@ -100,12 +107,15 @@ form:
           class AuditLogRepository(BaseRepository[AuditLog], UUIDRepositoryMixin[AuditLog])
               model = AuditLog
               async def get_latest(self) -> AuditLog | None
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - the class and its bases exactly as the interface shows, with model = the model it queries; every query below is a
+            select of that model through the base class's get_one_or_none / list / _count / _execute_statement
+          - get_latest(): the entry with the latest timestamp (order desc, limit 1)
       source_lines: 12
     repositories_authorization_code:
       kind: module
       file: fief/repositories/authorization_code.py
-      defines: 'TODO: what fief.repositories.authorization_code is for'
+      defines: Queries on authorization codes
       composed_of:
       - python
       depends_on:
@@ -117,12 +127,16 @@ form:
               model = AuthorizationCode
               async def get_valid_by_code(self, code: str) -> AuthorizationCode | None
               async def get_by_code(self, code: str) -> AuthorizationCode | None
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - the class and its bases exactly as the interface shows, with model = the model it queries; every query below is a
+            select of that model through the base class's get_one_or_none / list / _count / _execute_statement
+          - get_valid_by_code(code): match code and expires_at > now(UTC)
+          - get_by_code(code): match code
       source_lines: 25
     repositories_base:
       kind: module
       file: fief/repositories/base.py
-      defines: 'TODO: what fief.repositories.base is for'
+      defines: The generic async repository fief's repositories build on
       composed_of:
       - python
       depends_on:
@@ -165,12 +179,28 @@ form:
               async def delete_expired(self: ExpiresAtRepositoryProtocol[M_EXPIRES_AT])
           REPOSITORY = TypeVar('REPOSITORY', bound=BaseRepository)
           def get_repository(repository_class: type[REPOSITORY], session: AsyncSession) -> REPOSITORY
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - the Protocol classes and BaseRepository, UUIDRepositoryMixin, ExpiresAtMixin, REPOSITORY and get_repository exactly as
+            the interface shows
+          - BaseRepository.__init__(session=Depends(get_main_async_session)) stores session (usable directly as a FastAPI dependency)
+          - paginate(statement, limit=10, skip=0) -> (results, count): offset/limit, add the column over(func.count()), the
+            results are each row's [0] and count the last row's [1] (0 when empty)
+          - orderize(statement, ordering: list[(accessors, is_desc)]): one accessor -> order by that model attribute (desc or
+            asc) unless it is missing or a relationship; several -> walk them, joining each relationship (adding
+            contains_eager(field) when its lazy is "joined") and moving to its target class, then order by the last field;
+            an accessor that does not exist skips that ordering
+          - all() -> list(select(model)); get_one_or_none -> scalar_one_or_none(); list -> scalars().unique().all();
+            create/update add and commit (create returns the object); delete deletes and commits; create_many add_all and commit
+          - _count(statement) -> scalar_one of statement.with_only_columns(func.count(), maintain_column_froms=True).order_by(None)
+          - _execute_query -> session.execute; _execute_statement -> execute then commit, returning the result
+          - UUIDRepositoryMixin.get_by_id(id, options=None): select where model.id == id, .options(*options) when given
+          - ExpiresAtMixin.delete_expired(): delete(model).where(model.is_expired.is_(True)) through _execute_statement
+          - get_repository(repository_class, session) -> repository_class(session)
       source_lines: 199
     repositories_client:
       kind: module
       file: fief/repositories/client.py
-      defines: 'TODO: what fief.repositories.client is for'
+      defines: Queries on clients
       composed_of:
       - python
       depends_on:
@@ -184,12 +214,16 @@ form:
               async def get_by_client_id_and_tenant(self, client_id: str, tenant: uuid.UUID) -> Client | None
               async def get_by_client_id_and_secret(self, client_id: str, client_secret: str) -> Client | None
               async def count_by_tenant(self, tenant: uuid.UUID) -> int
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - the class and its bases exactly as the interface shows, with model = the model it queries; every query below is a
+            select of that model through the base class's get_one_or_none / list / _count / _execute_statement
+          - get_by_client_id(client_id); get_by_client_id_and_tenant(client_id, tenant) (tenant is the tenant id);
+            get_by_client_id_and_secret(client_id, client_secret); count_by_tenant(tenant)
       source_lines: 34
     repositories_email_domain:
       kind: module
       file: fief/repositories/email_domain.py
-      defines: 'TODO: what fief.repositories.email_domain is for'
+      defines: Queries on email domains
       composed_of:
       - python
       depends_on:
@@ -200,12 +234,15 @@ form:
           class EmailDomainRepository(BaseRepository[EmailDomain], UUIDRepositoryMixin[EmailDomain])
               model = EmailDomain
               async def get_by_domain(self, domain: str) -> EmailDomain | None
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - the class and its bases exactly as the interface shows, with model = the model it queries; every query below is a
+            select of that model through the base class's get_one_or_none / list / _count / _execute_statement
+          - get_by_domain(domain)
       source_lines: 14
     repositories_email_template:
       kind: module
       file: fief/repositories/email_template.py
-      defines: 'TODO: what fief.repositories.email_template is for'
+      defines: Queries on email templates
       composed_of:
       - python
       depends_on:
@@ -217,12 +254,15 @@ form:
           class EmailTemplateRepository(BaseRepository[EmailTemplate], UUIDRepositoryMixin[EmailTemplate])
               model = EmailTemplate
               async def get_by_type(self, type: EmailTemplateType) -> EmailTemplate | None
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - the class and its bases exactly as the interface shows, with model = the model it queries; every query below is a
+            select of that model through the base class's get_one_or_none / list / _count / _execute_statement
+          - get_by_type(type: EmailTemplateType): match type == type.value
       source_lines: 15
     repositories_email_verification:
       kind: module
       file: fief/repositories/email_verification.py
-      defines: 'TODO: what fief.repositories.email_verification is for'
+      defines: Queries on email verifications
       composed_of:
       - python
       depends_on:
@@ -235,12 +275,15 @@ form:
               async def get_by_code_and_user(self, code: str, user: UUID4) -> EmailVerification | None
               async def delete_by_user(self, user: UUID4) -> None
               async def get_by_user(self, user: UUID4) -> list[EmailVerification]
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - the class and its bases exactly as the interface shows, with model = the model it queries; every query below is a
+            select of that model through the base class's get_one_or_none / list / _count / _execute_statement
+          - get_by_code_and_user(code, user); delete_by_user(user) (a delete statement); get_by_user(user) -> list
       source_lines: 29
     repositories_grant:
       kind: module
       file: fief/repositories/grant.py
-      defines: 'TODO: what fief.repositories.grant is for'
+      defines: Queries on grants
       composed_of:
       - python
       depends_on:
@@ -251,12 +294,15 @@ form:
           class GrantRepository(BaseRepository[Grant], UUIDRepositoryMixin[Grant])
               model = Grant
               async def get_by_user_and_client(self, user_id: UUID4, client_id: UUID4) -> Grant | None
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - the class and its bases exactly as the interface shows, with model = the model it queries; every query below is a
+            select of that model through the base class's get_one_or_none / list / _count / _execute_statement
+          - get_by_user_and_client(user_id, client_id)
       source_lines: 17
     repositories_login_session:
       kind: module
       file: fief/repositories/login_session.py
-      defines: 'TODO: what fief.repositories.login_session is for'
+      defines: Queries on login sessions
       composed_of:
       - python
       depends_on:
@@ -267,12 +313,15 @@ form:
           class LoginSessionRepository(BaseRepository[LoginSession], UUIDRepositoryMixin[LoginSession], ExpiresAtMixin[LoginSession])
               model = LoginSession
               async def get_by_token(self, token: str, *, fresh: bool=True) -> LoginSession | None
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - the class and its bases exactly as the interface shows, with model = the model it queries; every query below is a
+            select of that model through the base class's get_one_or_none / list / _count / _execute_statement
+          - get_by_token(token, *, fresh=True): match token; when fresh also is_expired.is_(False)
       source_lines: 20
     repositories_oauth_account:
       kind: module
       file: fief/repositories/oauth_account.py
-      defines: 'TODO: what fief.repositories.oauth_account is for'
+      defines: Queries on users' OAuth accounts
       composed_of:
       - python
       depends_on:
@@ -285,12 +334,17 @@ form:
               async def get_by_provider_and_account_id(self, provider_id: UUID4, account_id: str) -> OAuthAccount | None
               async def get_by_provider_and_user(self, provider_id: UUID4, user: UUID4) -> OAuthAccount | None
               def get_by_user_statement(self, user: UUID4) -> Select
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - the class and its bases exactly as the interface shows, with model = the model it queries; every query below is a
+            select of that model through the base class's get_one_or_none / list / _count / _execute_statement
+          - get_by_provider_and_account_id(provider_id, account_id) (oauth_provider_id, account_id);
+            get_by_provider_and_user(provider_id, user)
+          - get_by_user_statement(user) -> the Select (not executed), for pagination
       source_lines: 34
     repositories_oauth_provider:
       kind: module
       file: fief/repositories/oauth_provider.py
-      defines: 'TODO: what fief.repositories.oauth_provider is for'
+      defines: Queries on OAuth providers
       composed_of:
       - python
       depends_on:
@@ -301,12 +355,15 @@ form:
           class OAuthProviderRepository(BaseRepository[OAuthProvider], UUIDRepositoryMixin[OAuthProvider])
               model = OAuthProvider
               async def all_by_name_and_provider(self) -> list[OAuthProvider]
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - the class and its bases exactly as the interface shows, with model = the model it queries; every query below is a
+            select of that model through the base class's get_one_or_none / list / _count / _execute_statement
+          - all_by_name_and_provider(): every provider ordered by name, then provider
       source_lines: 15
     repositories_oauth_session:
       kind: module
       file: fief/repositories/oauth_session.py
-      defines: 'TODO: what fief.repositories.oauth_session is for'
+      defines: Queries on OAuth sessions
       composed_of:
       - python
       depends_on:
@@ -317,12 +374,15 @@ form:
           class OAuthSessionRepository(BaseRepository[OAuthSession], UUIDRepositoryMixin[OAuthSession], ExpiresAtMixin[OAuthSession])
               model = OAuthSession
               async def get_by_token(self, token: str, *, fresh: bool=True) -> OAuthSession | None
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - the class and its bases exactly as the interface shows, with model = the model it queries; every query below is a
+            select of that model through the base class's get_one_or_none / list / _count / _execute_statement
+          - get_by_token(token, *, fresh=True): match token; when fresh also is_expired.is_(False)
       source_lines: 20
     repositories_permission:
       kind: module
       file: fief/repositories/permission.py
-      defines: 'TODO: what fief.repositories.permission is for'
+      defines: Queries on permissions
       composed_of:
       - python
       depends_on:
@@ -334,12 +394,17 @@ form:
               model = Permission
               async def get_by_codename(self, codename: str) -> Permission | None
               def get_user_permissions_statement(self, user: UUID4) -> Select
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - the class and its bases exactly as the interface shows, with model = the model it queries; every query below is a
+            select of that model through the base class's get_one_or_none / list / _count / _execute_statement
+          - get_by_codename(codename)
+          - get_user_permissions_statement(user) -> Select of Permission joined to UserPermission
+            (UserPermission.permission_id == Permission.id) where UserPermission.user_id == user (not executed)
       source_lines: 23
     repositories_refresh_token:
       kind: module
       file: fief/repositories/refresh_token.py
-      defines: 'TODO: what fief.repositories.refresh_token is for'
+      defines: Queries on refresh tokens
       composed_of:
       - python
       depends_on:
@@ -350,12 +415,15 @@ form:
           class RefreshTokenRepository(BaseRepository[RefreshToken], UUIDRepositoryMixin[RefreshToken], ExpiresAtMixin[RefreshToken])
               model = RefreshToken
               async def get_by_token(self, token: str, *, fresh: bool=True) -> RefreshToken | None
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - the class and its bases exactly as the interface shows, with model = the model it queries; every query below is a
+            select of that model through the base class's get_one_or_none / list / _count / _execute_statement
+          - get_by_token(token, *, fresh=True): match token; when fresh also is_expired.is_(False)
       source_lines: 21
     repositories_registration_session:
       kind: module
       file: fief/repositories/registration_session.py
-      defines: 'TODO: what fief.repositories.registration_session is for'
+      defines: Queries on registration sessions
       composed_of:
       - python
       depends_on:
@@ -366,12 +434,15 @@ form:
           class RegistrationSessionRepository(BaseRepository[RegistrationSession], UUIDRepositoryMixin[RegistrationSession], ExpiresAtMixin[RegistrationSession])
               model = RegistrationSession
               async def get_by_token(self, token: str, *, fresh: bool=True) -> RegistrationSession | None
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - the class and its bases exactly as the interface shows, with model = the model it queries; every query below is a
+            select of that model through the base class's get_one_or_none / list / _count / _execute_statement
+          - get_by_token(token, *, fresh=True): match token; when fresh also is_expired.is_(False)
       source_lines: 22
     repositories_role:
       kind: module
       file: fief/repositories/role.py
-      defines: 'TODO: what fief.repositories.role is for'
+      defines: Queries on roles
       composed_of:
       - python
       depends_on:
@@ -383,12 +454,15 @@ form:
               model = Role
               async def get_granted_by_default(self) -> list[Role]
               async def get_by_name(self, name: str) -> Role | None
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - the class and its bases exactly as the interface shows, with model = the model it queries; every query below is a
+            select of that model through the base class's get_one_or_none / list / _count / _execute_statement
+          - get_granted_by_default(): roles with granted_by_default true; get_by_name(name)
       source_lines: 16
     repositories_session_token:
       kind: module
       file: fief/repositories/session_token.py
-      defines: 'TODO: what fief.repositories.session_token is for'
+      defines: Queries on session tokens
       composed_of:
       - python
       depends_on:
@@ -399,12 +473,15 @@ form:
           class SessionTokenRepository(BaseRepository[SessionToken], UUIDRepositoryMixin[SessionToken], ExpiresAtMixin[SessionToken])
               model = SessionToken
               async def get_by_token(self, token: str, *, fresh: bool=True) -> SessionToken | None
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - the class and its bases exactly as the interface shows, with model = the model it queries; every query below is a
+            select of that model through the base class's get_one_or_none / list / _count / _execute_statement
+          - get_by_token(token, *, fresh=True): match token; when fresh also is_expired.is_(False)
       source_lines: 21
     repositories_tenant:
       kind: module
       file: fief/repositories/tenant.py
-      defines: 'TODO: what fief.repositories.tenant is for'
+      defines: Queries on tenants
       composed_of:
       - python
       depends_on:
@@ -417,12 +494,17 @@ form:
               async def get_default(self) -> Tenant | None
               async def get_by_slug(self, slug: str) -> Tenant | None
               async def get_available_slug(self, name: str) -> str
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - the class and its bases exactly as the interface shows, with model = the model it queries; every query below is a
+            select of that model through the base class's get_one_or_none / list / _count / _execute_statement
+          - get_default(): the tenant with default true; get_by_slug(slug)
+          - get_available_slug(name): slugify(name) (python-slugify) when no tenant has it, else that slug + "-" + 6 characters
+            drawn with random.choices from ascii_lowercase + digits
       source_lines: 32
     repositories_theme:
       kind: module
       file: fief/repositories/theme.py
-      defines: 'TODO: what fief.repositories.theme is for'
+      defines: Queries on themes
       composed_of:
       - python
       depends_on:
@@ -433,12 +515,15 @@ form:
           class ThemeRepository(BaseRepository[Theme], UUIDRepositoryMixin[Theme])
               model = Theme
               async def get_default(self) -> Theme | None
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - the class and its bases exactly as the interface shows, with model = the model it queries; every query below is a
+            select of that model through the base class's get_one_or_none / list / _count / _execute_statement
+          - get_default(): the theme with default true
       source_lines: 12
     repositories_user:
       kind: module
       file: fief/repositories/user.py
-      defines: 'TODO: what fief.repositories.user is for'
+      defines: Queries on users
       composed_of:
       - python
       depends_on:
@@ -454,12 +539,16 @@ form:
               async def get_one_by_tenant(self, tenant: UUID4) -> User | None
               async def count_all(self) -> int
               async def count_by_tenant(self, tenant: UUID4) -> int
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - UserRepository(BaseRepository[User], UUIDRepositoryMixin[User]), model = User
+          - list_by_ids(ids) -> users whose id is in ids; get_by_id_and_tenant(id, tenant); get_by_email_and_tenant(email,
+            tenant) matching email_lower == email.lower(); get_one_by_tenant(tenant) -> the oldest (created_at) user of the
+            tenant; count_all(); count_by_tenant(tenant) (both through _count)
       source_lines: 40
     repositories_user_field:
       kind: module
       file: fief/repositories/user_field.py
-      defines: 'TODO: what fief.repositories.user_field is for'
+      defines: Queries on custom user fields
       composed_of:
       - python
       depends_on:
@@ -472,12 +561,17 @@ form:
               async def get_by_slug(self, slug: str) -> UserField | None
               async def get_registration_fields(self) -> list[UserField]
               async def get_update_fields(self) -> list[UserField]
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - the class and its bases exactly as the interface shows, with model = the model it queries; every query below is a
+            select of that model through the base class's get_one_or_none / list / _count / _execute_statement
+          - get_by_slug(slug)
+          - get_registration_fields(): every field whose configuration["at_registration"] is true (filtered in Python, after
+            listing all); get_update_fields(): the same with configuration["at_update"]
       source_lines: 30
     repositories_user_permission:
       kind: module
       file: fief/repositories/user_permission.py
-      defines: 'TODO: what fief.repositories.user_permission is for'
+      defines: Queries on users' permissions
       composed_of:
       - python
       depends_on:
@@ -492,12 +586,19 @@ form:
               async def delete_by_user_and_role(self, user: UUID4, from_role: UUID4) -> None
               async def delete_by_permission_and_role(self, permission: UUID4, from_role: UUID4) -> None
               async def delete_by_role(self, from_role: UUID4) -> None
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - the class and its bases exactly as the interface shows, with model = the model it queries; every query below is a
+            select of that model through the base class's get_one_or_none / list / _count / _execute_statement
+          - get_by_user_statement(user, *, direct_only=False) -> Select of UserPermission for the user with
+            joinedload(permission) and joinedload(from_role); direct_only adds from_role == None (not executed)
+          - get_by_permission_and_user(user, permission, *, direct_only=False): same options and filter, one result
+          - delete_by_user_and_role(user, from_role); delete_by_permission_and_role(permission, from_role);
+            delete_by_role(from_role): delete statements on from_role_id (and user_id / permission_id)
       source_lines: 71
     repositories_user_role:
       kind: module
       file: fief/repositories/user_role.py
-      defines: 'TODO: what fief.repositories.user_role is for'
+      defines: Queries on users' roles
       composed_of:
       - python
       depends_on:
@@ -510,12 +611,16 @@ form:
               def get_by_user_statement(self, user: UUID4) -> Select
               async def get_by_role_and_user(self, user: UUID4, role: UUID4) -> UserRole | None
               async def get_by_role(self, role: UUID4) -> list[UserRole]
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - the class and its bases exactly as the interface shows, with model = the model it queries; every query below is a
+            select of that model through the base class's get_one_or_none / list / _count / _execute_statement
+          - get_by_user_statement(user) -> Select of UserRole for the user with joinedload(role) (not executed)
+          - get_by_role_and_user(user, role): one, with joinedload(role); get_by_role(role) -> list
       source_lines: 30
     repositories_webhook:
       kind: module
       file: fief/repositories/webhook.py
-      defines: 'TODO: what fief.repositories.webhook is for'
+      defines: Queries on webhooks
       composed_of:
       - python
       depends_on:
@@ -525,12 +630,15 @@ form:
         interface: |
           class WebhookRepository(BaseRepository[Webhook], UUIDRepositoryMixin[Webhook])
               model = Webhook
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - the class and its bases exactly as the interface shows, with model = the model it queries; every query below is a
+            select of that model through the base class's get_one_or_none / list / _count / _execute_statement
+          - no methods of its own
       source_lines: 6
     repositories_webhook_log:
       kind: module
       file: fief/repositories/webhook_log.py
-      defines: 'TODO: what fief.repositories.webhook_log is for'
+      defines: Queries on webhook delivery logs
       composed_of:
       - python
       depends_on:
@@ -541,7 +649,10 @@ form:
           class WebhookLogRepository(BaseRepository[WebhookLog], UUIDRepositoryMixin[WebhookLog])
               model = WebhookLog
               async def get_by_id_and_webhook(self, id: uuid.UUID, webhook: uuid.UUID) -> WebhookLog | None
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - the class and its bases exactly as the interface shows, with model = the model it queries; every query below is a
+            select of that model through the base class's get_one_or_none / list / _count / _execute_statement
+          - get_by_id_and_webhook(id, webhook)
       source_lines: 18
 verification:
 - node: repositories_user

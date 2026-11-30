@@ -130,9 +130,9 @@ form:
               @classmethod def coerce(cls, item)
           SSLMode = PostreSQLSSLMode | MySQLSSLMode
           SSL_MODES: dict[DatabaseType, type[SSLMode]] = {DatabaseType.POSTGRESQL: PostreSQLSSLMode, DatabaseType.MYSQL: MySQLSSLMode}
-          UNSAFE_SSL_MODES = {PostreSQLSSLMode.DISABLE, PostreSQLSSLMode.ALLOW, PostreSQLSSLMode.PREFER, MySQLSSLMode.DISABLED...
-          SYNC_DRIVERS: dict[DatabaseType, str] = {DatabaseType.POSTGRESQL: 'postgresql', DatabaseType.MYSQL: 'mysql+pymysql', ...
-          ASYNC_DRIVERS: dict[DatabaseType, str] = {DatabaseType.POSTGRESQL: 'postgresql+asyncpg', DatabaseType.MYSQL: 'mysql+ai...
+          UNSAFE_SSL_MODES = {PostreSQLSSLMode.DISABLE, PostreSQLSSLMode.ALLOW, PostreSQLSSLMode.PREFER, MySQLSSLMode.DISABLED, MySQLSSLMode.PREFERRED}
+          SYNC_DRIVERS: dict[DatabaseType, str] = {DatabaseType.POSTGRESQL: 'postgresql', DatabaseType.MYSQL: 'mysql+pymysql', DatabaseType.SQLITE: 'sqlite'}
+          ASYNC_DRIVERS: dict[DatabaseType, str] = {DatabaseType.POSTGRESQL: 'postgresql+asyncpg', DatabaseType.MYSQL: 'mysql+aiomysql', DatabaseType.SQLITE: 'sqlite+aiosqlite'}
           def get_driver(type: DatabaseType, *, asyncio: bool) -> str
           def get_ssl_mode_parameters(drivername: str, ssl_mode: str, query: dict[str, str], connect_args: dict) -> tuple[dict[str, str], dict]
           DatabaseConnectionParameters = tuple[engine.URL, dict]

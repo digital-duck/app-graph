@@ -1,21 +1,14 @@
-from fief.models.base import Base
-from fief.models.generics import (
-    GUID,
-    BaseModel,
-    CreatedUpdatedAt,
-    ExpiresAt,
-    TIMESTAMPAware,
-    UUIDModel,
-    now_utc,
-)
+# fief/models/__init__.py
 from fief.models.admin_api_key import AdminAPIKey
 from fief.models.admin_session_token import AdminSessionToken
+from fief.models.audit_log import AuditLog, AuditLogMessage
 from fief.models.authorization_code import AuthorizationCode
+from fief.models.base import Base
 from fief.models.client import Client, ClientType
-from fief.models.email_domain import EmailDomain, EmailDomainDNSRecord
+from fief.models.email_domain import EmailDomain
 from fief.models.email_template import EmailTemplate
 from fief.models.email_verification import EmailVerification
-from fief.models.audit_log import AuditLog, AuditLogMessage
+from fief.models.generics import M, M_UUID
 from fief.models.grant import Grant
 from fief.models.login_session import LoginSession
 from fief.models.oauth_account import OAuthAccount
@@ -29,10 +22,10 @@ from fief.models.registration_session import (
 )
 from fief.models.role import Role, RolePermission
 from fief.models.session_token import SessionToken
-from fief.models.tenant import Tenant, TenantOAuthProvider
+from fief.models.tenant import Tenant
 from fief.models.theme import Theme
 from fief.models.user import User
-from fief.models.user_field import UserField, UserFieldType
+from fief.models.user_field import UserField, UserFieldConfiguration, UserFieldType
 from fief.models.user_field_value import UserFieldValue
 from fief.models.user_permission import UserPermission
 from fief.models.user_role import UserRole
@@ -41,25 +34,17 @@ from fief.models.webhook_log import WebhookLog
 
 __all__ = [
     "Base",
-    "GUID",
-    "BaseModel",
-    "CreatedUpdatedAt",
-    "ExpiresAt",
-    "TIMESTAMPAware",
-    "UUIDModel",
-    "now_utc",
     "AdminAPIKey",
     "AdminSessionToken",
     "AuthorizationCode",
     "Client",
     "ClientType",
     "EmailDomain",
-    "EmailDomainDNSRecord",
     "EmailTemplate",
     "EmailVerification",
+    "Grant",
     "AuditLog",
     "AuditLogMessage",
-    "Grant",
     "LoginSession",
     "OAuthAccount",
     "OAuthProvider",
@@ -71,11 +56,13 @@ __all__ = [
     "Role",
     "RolePermission",
     "SessionToken",
-    "Tenant",
-    "TenantOAuthProvider",
     "Theme",
+    "M",
+    "M_UUID",
+    "Tenant",
     "User",
     "UserField",
+    "UserFieldConfiguration",
     "UserFieldType",
     "UserFieldValue",
     "UserPermission",
