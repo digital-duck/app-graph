@@ -1,0 +1,34 @@
+blueprint:
+  id: fief
+  schema_version: '2.2'
+  graph_schema_version: '2.1'
+  domain_type: software
+  provenance: reverse
+  parent_blueprint: null
+  lineage: []
+comment: 'The fief package: every part, merged. Build a part to build one folder and what it needs.'
+tech_profile: python_package
+test_requirements: requirements-test.txt
+capstone: app
+parts:
+- ./core.graph.yaml
+- ./crypto.graph.yaml
+- ./db.graph.yaml
+- ./models.graph.yaml
+- ./schemas.graph.yaml
+- ./repositories.graph.yaml
+- ./services.graph.yaml
+- ./tasks.graph.yaml
+- ./dependencies.graph.yaml
+- ./middlewares.graph.yaml
+- ./apps/api.graph.yaml
+- ./apps/auth.graph.yaml
+- ./apps/dashboard.graph.yaml
+- ./entry.graph.yaml
+form:
+  primitives:
+    python:
+      defines: Python 3.12 and fief's pinned dependencies
+      kind: config
+      tier: 0
+  nodes: {}
