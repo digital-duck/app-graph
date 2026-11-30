@@ -94,6 +94,9 @@ markers =
     authenticated_admin
     htmx
 asyncio_mode = strict
+pythonpath = .
+# fief's CI compiles the translations first (hatch run translations.compile)
+addopts = -p tests.compile_translations
 """
 
 CONFTEST_LAYERS = '''\
@@ -146,6 +149,8 @@ def main() -> None:
     n += write_new(args.out / ".env", ENV)
     n += write_new(args.out / "pytest.ini", PYTEST_INI)
     n += write_new(args.out / "tests/conftest_layers.py", CONFTEST_LAYERS)
+    # tests/compile_translations.py (compiles fief/locale/*.po before the tests) and tests/conftest_apps.py are kept in
+    # the output folder itself: written once by hand, versioned there
     print(f"seeded {n} files into {args.out}")
 
 

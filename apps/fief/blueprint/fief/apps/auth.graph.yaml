@@ -18,7 +18,7 @@ form:
     apps_auth_app:
       kind: module
       file: fief/apps/auth/app.py
-      defines: 'TODO: what fief.apps.auth.app is for'
+      defines: The end-user authentication application (OAuth2/OIDC, login, registration, profile), mounted at /
       composed_of:
       - python
       depends_on:
@@ -44,12 +44,23 @@ form:
           tenant_router = include_routers(APIRouter(prefix='/{tenant_slug}'))
           app = FastAPI(title='Fief Authentication API', version=__version__)
           __all__ = ['app']
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - include_routers(router) -> router with, in order: auth_router, register_router, reset_router (include_in_schema
+            False), token_router and user_router with prefix "/api", well_known_router with prefix "/.well-known", dashboard_router
+            (include_in_schema False)
+          - default_tenant_router = include_routers(APIRouter()); tenant_router = include_routers(APIRouter(prefix="/{tenant_slug}"))
+            (every route exists for the default tenant and under a tenant's slug)
+          - app = FastAPI(title="Fief Authentication API", version=__version__); middlewares added in this order:
+            SecurityHeadersMiddleware, CSRFCookieSetterMiddleware, GZipMiddleware, CORSMiddlewarePath(path_regex=
+            r"^.*(=?/api|/.well-known)" (fief's exact regex), allow_origins ["*"], allow_credentials False, allow_methods ["*"],
+            allow_headers ["Authorization", "X-Requested-With"]), BabelMiddleware(**get_babel_middleware_kwargs())
+          - routers: oauth_router (include_in_schema False), default_tenant_router, tenant_router; mount "/static" =
+            StaticFiles(directory=STATIC_DIRECTORY) named "auth:static"; add every entry of exception_handlers; __all__ = ["app"]
       source_lines: 61
     apps_auth_exception_handlers:
       kind: module
       file: fief/apps/auth/exception_handlers.py
-      defines: 'TODO: what fief.apps.auth.exception_handlers is for'
+      defines: How the auth app renders its flow exceptions
       composed_of:
       - python
       depends_on:
@@ -67,7 +78,18 @@ form:
           async def token_request_exception_handler(request: Request, exc: TokenRequestException)
           async def logout_exception_handler(request: Request, exc: LogoutException)
           __all__ = ['exception_handlers']
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - exception_handlers: dict[type[Exception], Callable], filled as each handler is defined; __all__ = ["exception_handlers"]
+          - AuthorizeException -> templates.TemplateResponse(request, "auth/authorize.html", {"error": error_description,
+            "tenant": exc.tenant, "fatal_error": True}, status 400, headers {"X-Fief-Error": exc.error.error})
+          - AuthorizeRedirectException -> AuthenticationFlow.get_authorization_code_error_redirect(redirect_uri, response_mode,
+            error.error, error_description=..., error_uri=..., state=exc.state)
+          - LoginException and OAuthException (same handler) -> a LoginForm built with FormHelper(LoginForm, "auth/login.html",
+            request=request, context={"tenant": exc.tenant}).get_form(); TemplateResponse(request, "auth/login.html", {"form",
+            "error": error_description, "oauth_providers": exc.oauth_providers, "tenant", "fatal_error": exc.fatal}, 400,
+            X-Fief-Error)
+          - TokenRequestException -> JSONResponse(400, content=exc.error.model_dump(exclude_none=True))
+          - LogoutException -> TemplateResponse "auth/logout.html" with error, tenant, fatal_error True, 400, X-Fief-Error
       source_lines: 111
     apps_auth_forms_auth:
       kind: module
@@ -94,7 +116,7 @@ form:
     apps_auth_forms_password:
       kind: module
       file: fief/apps/auth/forms/password.py
-      defines: 'TODO: what fief.apps.auth.forms.password is for'
+      defines: The change-password form
       composed_of:
       - python
       depends_on:
@@ -106,7 +128,10 @@ form:
               old_password = PasswordField(_('Old password'), validators=[validators.InputRequired()], render_kw={'autocomplete': 'current-password'})
               new_password = PasswordField(_('New password'), validators=[validators.InputRequired(), PasswordValidator()], render_kw={'autocomplete': 'new-password'})
               new_password_confirm = PasswordField(_('Confirm new password'), validators=[validators.InputRequired()], render_kw={'autocomplete': 'new-password'})
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - ChangePasswordForm(CSRFBaseForm): old_password PasswordField(_("Old password"), [InputRequired()], autocomplete
+            current-password); new_password PasswordField(_("New password"), [InputRequired(), PasswordValidator()], autocomplete
+            new-password); new_password_confirm PasswordField(_("Confirm new password"), [InputRequired()], autocomplete new-password)
       source_lines: 22
     apps_auth_forms_profile:
       kind: module
@@ -187,7 +212,7 @@ form:
     apps_auth_forms_verify_email:
       kind: module
       file: fief/apps/auth/forms/verify_email.py
-      defines: 'TODO: what fief.apps.auth.forms.verify_email is for'
+      defines: The email-verification code form
       composed_of:
       - python
       depends_on:
@@ -197,24 +222,30 @@ form:
         interface: |
           class VerifyEmailForm(CSRFBaseForm)
               code = HiddenField(_('Verification code'), validators=[validators.InputRequired()])
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - VerifyEmailForm(CSRFBaseForm): code HiddenField(_("Verification code"), [InputRequired()]); inner class Meta with
+            id = "verify-email-form"
       source_lines: 11
     apps_auth_responses:
       kind: module
       file: fief/apps/auth/responses.py
-      defines: 'TODO: what fief.apps.auth.responses is for'
+      defines: An HTMX client-side redirect response
       composed_of:
       - python
       spec:
         interface: |
           class HXLocationResponse(Response)
               def __init__(self, hx_path: str | URL, status_code: int=200, hx_source: str | None=None, hx_event: str | None=None, hx_handler: str | None=None, hx_target: str | None=None, hw_swap: str | None=None, hx_values: str | None=None, hx_headers: str | None=None, headers: dict[str, str] | None=None, background: BackgroundTask | None=None) -> None
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - HXLocationResponse(Response)(hx_path, status_code=200, hx_source=None, hx_event=None, hx_handler=None, hx_target=None,
+            hw_swap=None, hx_values=None, hx_headers=None, headers=None, background=None): an empty body; header "HX-Location" =
+            json.dumps({"path": str(hx_path)} plus each given optional under its htmx key: source, event, handler, target, swap
+            (from hw_swap), values, headers)
       source_lines: 39
     apps_auth_routers_auth:
       kind: module
       file: fief/apps/auth/routers/auth.py
-      defines: 'TODO: what fief.apps.auth.routers.auth is for'
+      defines: The authorize, login, email verification, consent and logout pages
       composed_of:
       - python
       depends_on:
@@ -248,12 +279,48 @@ form:
           @router.api_route('/verify', methods=['GET', 'POST'], name='auth:verify_email') async def verify_email(request: Request, login_session: LoginSession | None=Depends(get_optional_login_session), user: User=Depends(get_user_from_session_token_or_login), user_manager: UserManager=Depends(get_user_manager), tenant: Tenant=Depends(get_current_tenant), context: BaseContext=Depends(get_base_context))
           @router.api_route('/consent', methods=['GET', 'POST'], name='auth:consent', dependencies=[Depends(get_verified_email_user_from_session_token_or_verify)]) async def consent(request: Request, login_session: LoginSession=Depends(get_login_session), session_token: SessionToken=Depends(get_session_token_or_login), prompt: str | None=Depends(get_consent_prompt), needs_consent: bool=Depends(get_needs_consent), tenant: Tenant=Depends(get_current_tenant), authentication_flow: AuthenticationFlow=Depends(get_authentication_flow), context: BaseContext=Depends(get_base_context))
           @router.get('/logout', name='auth:logout') async def logout(redirect_uri: AnyUrl | None=Query(None), session_token: SessionToken | None=Depends(get_session_token), session_token_repository: SessionTokenRepository=Depends(get_repository(SessionTokenRepository)), tenant: Tenant=Depends(get_current_tenant))
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - router = APIRouter(); _ is fief.locale.gettext_lazy; redirects are RedirectResponse(..., 302) to
+            tenant.url_path_for(request, name)
+          - GET /authorize (auth:authorize, dependency check_unsupported_request_parameter; parameters as the interface shows):
+            tenant = client.tenant; when has_valid_session_token and prompt != "login" and requested_acr <= ACR.LEVEL_ZERO,
+            redirect to auth:consent with acr ACR.LEVEL_ZERO (an existing session, lowest assurance); else acr ACR.LEVEL_ONE and
+            redirect to register:register when screen == "register", else auth:login. authentication_flow.create_login_session(
+            that response, response_type, response_mode, redirect_uri, scope, state, nonce, acr, code_challenge_tuple, client).
+            A login_hint query param sets cookie settings.login_hint_cookie_name = urllib.parse.quote(login_hint) (max_age, domain,
+            secure from the login_hint_cookie_ settings, httponly); a lang param sets cookie settings.user_locale_cookie_name =
+            lang (max_age settings.user_locale_lifetime_seconds, domain/secure from the session_cookie_ settings, httponly)
+          - GET/POST /login (auth:login, dependency get_optional_login_session): FormHelper(LoginForm, "auth/login.html",
+            request, data={"email": login_hint} when the hint is a str, context {**base context, "oauth_providers",
+            "oauth_provider_login_hint": the hint when it is an OAuthProvider else None}); on a valid submit
+            user_manager.authenticate(email, password, tenant.id); None or inactive -> get_error_response(_("Invalid email or
+            password"), "bad_credentials"); else redirect to auth:verify_email_request, rotate_session_token(response, user.id,
+            session_token=session_token), set_login_hint(response, str(user.email)); otherwise get_response()
+          - GET /verify-request (auth:verify_email_request; user from get_user_from_session_token_or_login): a verified user is
+            sent to auth:consent when there is a login session, else auth.dashboard:profile; otherwise
+            user_manager.request_verify_email(user, user.email) and redirect to auth:verify_email
+          - GET/POST /verify (auth:verify_email): FormHelper(VerifyEmailForm, "auth/verify_email.html", context {**base,
+            "code_length": settings.email_verification_code_length}); valid submit -> verify_email(user, code, request=request);
+            InvalidEmailVerificationCodeError -> get_error_response(_("The verification code is invalid. Please check that you
+            have entered it correctly. If the code was copied and pasted, ensure it has not expired. If it has been more than one
+            hour, please request a new verification code."), "invalid_code"); success -> auth:consent with a login session, else
+            auth.dashboard:profile
+          - GET/POST /consent (auth:consent, dependency get_verified_email_user_from_session_token_or_verify): FormHelper(
+            ConsentForm, "auth/consent.html", context {**base, "client": login_session.client, "scopes": login_session.scope});
+            get the form first; when not needs_consent and prompt != "consent": get_authorization_code_success_redirect(
+            login_session, authenticated_at=session_token.created_at, user=session_token.user, client, tenant), then
+            delete_login_session and return it. On a valid submit: allow -> create_or_update_grant(session_token.user_id, client,
+            scope) then the success redirect; deny -> AuthenticationFlow.get_authorization_code_error_redirect(redirect_uri,
+            response_mode, "access_denied", error_description=_("The user denied access to their data."), state=...); either way
+            delete_login_session and return. Otherwise get_response()
+          - GET /logout (auth:logout, redirect_uri: AnyUrl | None query): missing -> LogoutException(LogoutError.
+            get_invalid_request(_("redirect_uri is missing")), tenant); delete the session token when there is one; 302 to
+            str(redirect_uri) deleting cookie settings.session_cookie_name (domain, secure from settings, httponly=True)
       source_lines: 370
     apps_auth_routers_dashboard:
       kind: module
       file: fief/apps/auth/routers/dashboard.py
-      defines: 'TODO: what fief.apps.auth.routers.dashboard is for'
+      defines: The end user's account pages - profile, email change, password
       composed_of:
       - python
       depends_on:
@@ -287,12 +354,38 @@ form:
           @router.api_route('/email/change', methods=['GET', 'POST'], name='auth.dashboard:email_change') async def email_change(request: Request, user: User=Depends(get_verified_email_user_from_session_token_or_verify), user_manager: UserManager=Depends(get_user_manager), context: BaseContext=Depends(get_base_context), tenant: Tenant=Depends(get_current_tenant))
           @router.api_route('/email/verify', methods=['GET', 'POST'], name='auth.dashboard:email_verify') async def email_verify(request: Request, user: User=Depends(get_verified_email_user_from_session_token_or_verify), user_manager: UserManager=Depends(get_user_manager), context: BaseContext=Depends(get_base_context), tenant: Tenant=Depends(get_current_tenant))
           @router.api_route('/password', methods=['GET', 'POST'], name='auth.dashboard:password') async def update_password(request: Request, hx_trigger: str | None=Header(None), user: User=Depends(get_verified_email_user_from_session_token_or_verify), user_manager: UserManager=Depends(get_user_manager), context: BaseContext=Depends(get_base_context))
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - router = APIRouter(); its own BaseContext(TypedDict) (request, user, tenant, theme, show_branding) and
+            get_base_context (user from get_verified_email_user_from_session_token_or_verify, tenant, theme
+            get_current_theme, show_branding)
+          - GET/POST / (auth.dashboard:profile): FormHelper(profile_form_class, "auth/dashboard/index.html", object=user,
+            context {**base, "current_route": "auth.dashboard:profile"}); on a valid submit user_update = user_update_model(
+            **form.data), user_manager.update(user_update, user, request=request), context["success"] = _("Your profile has
+            successfully been updated."); get_response()
+          - GET/POST /email/change (auth.dashboard:email_change): FormHelper(ChangeEmailForm,
+            "auth/dashboard/email/change.html", object=user, context {**base}); on a valid submit: the current password must
+            verify (password_helper.verify_and_update(password, user.hashed_password)), else append _("Your password is
+            invalid.") to that field's errors and get_error_response(it, "invalid_current_password");
+            request_verify_email(user, email, request=request), UserAlreadyExistsError -> _("A user with this email address
+            already exists.") on the email field and "user_already_exists"; success -> HXLocationResponse(tenant.url_for(request,
+            "auth.dashboard:email_verify"), status_code=202, hx_target="#email-change")
+          - GET/POST /email/verify (auth.dashboard:email_verify): FormHelper(VerifyEmailForm, "auth/dashboard/email/verify.html",
+            object=user, context {**base, "code_length": ...}); valid submit -> verify_email(user, code, request=request);
+            InvalidEmailVerificationCodeError -> get_error_response(_("The verification code is invalid. Please check that you
+            have entered it correctly. If the code was copied and pasted, ensure it has not expired. If it has been more than
+            one hour, start over the email change process."), "invalid_code"); success -> HXLocationResponse(
+            tenant.url_for(request, "auth.dashboard:profile"))
+          - GET/POST /password (auth.dashboard:password; hx_trigger header): FormHelper(ChangePasswordForm,
+            "auth/dashboard/password.html", context {**base, "current_route": "auth.dashboard:password"}); on a valid submit
+            without HX-Trigger: a wrong old password -> _("Old password is invalid.") on old_password, "invalid_old_password";
+            new and confirm differ -> _("Passwords don't match.") on new_password, "passwords_dont_match"; else user =
+            user_manager.set_user_attributes(user, password=new), user_manager.user_repository.update(user), context["success"]
+            = _("Your password has been changed successfully."); get_response()
       source_lines: 228
     apps_auth_routers_oauth:
       kind: module
       file: fief/apps/auth/routers/oauth.py
-      defines: 'TODO: what fief.apps.auth.routers.oauth is for'
+      defines: Logging in through an external OAuth provider
       composed_of:
       - python
       depends_on:
@@ -315,12 +408,33 @@ form:
           router = APIRouter(prefix='/oauth')
           @router.get('/authorize', name='oauth:authorize', dependencies=[Depends(get_optional_login_session_with_tenant_query)]) async def authorize(request: Request, tenant: Tenant=Depends(get_tenant_by_query), oauth_provider: OAuthProvider=Depends(get_oauth_provider), oauth_session_repository: OAuthSessionRepository=Depends(get_repository(OAuthSessionRepository)))
           @router.get('/callback', name='oauth:callback') async def callback(request: Request, code: str | None=Query(None), code_verifier: str | None=Query(None), oauth_session: OAuthSession=Depends(get_oauth_session), login_session: LoginSession | None=Depends(get_optional_login_session), oauth_providers: list[OAuthProvider] | None=Depends(get_oauth_providers), oauth_session_repository: OAuthSessionRepository=Depends(get_repository(OAuthSessionRepository)), oauth_account_repository: OAuthAccountRepository=Depends(get_repository(OAuthAccountRepository)), authentication_flow: AuthenticationFlow=Depends(get_authentication_flow), registration_flow: RegistrationFlow=Depends(get_registration_flow), session_token: SessionToken | None=Depends(get_session_token))
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - router = APIRouter(prefix="/oauth"); _ is gettext_lazy
+          - GET /authorize (oauth:authorize, dependency get_optional_login_session_with_tenant_query): redirect_uri =
+            str(request.url_for("oauth:callback")); create OAuthSession(redirect_uri, oauth_provider, tenant); service =
+            get_oauth_provider_service(provider); scopes = set(service.base_scopes or []) | set(provider.scopes); 302 to
+            await service.get_authorization_url(redirect_uri, state=oauth_session.token, scope=list(scopes))
+          - GET /callback (oauth:callback; code and code_verifier query; oauth_session from get_oauth_session): assert code;
+            tenant and provider from the OAuth session; service.get_access_token(code, oauth_session.redirect_uri,
+            code_verifier) (GetAccessTokenError -> OAuthException(get_access_token_error(_("An error occurred while getting the
+            access token.")), oauth_providers, tenant)); access_token, refresh_token (.get), expires_at = fromtimestamp(
+            "expires_at", UTC) or None; account_id, account_email = service.get_id_email(access_token) (GetIdEmailError ->
+            get_id_email_error(_("An error occurred while querying the provider API. Original error message: %(message)s",
+            message=str(e))))
+          - an existing account (get_by_provider_and_account_id(provider.id, account_id)): an inactive linked user ->
+            OAuthException(get_inactive_user(_("Your account is inactive.")), ...); store the three token fields and update;
+            with a user: redirect to auth:consent (login session) or auth.dashboard:profile, rotate_session_token(response,
+            user.id, session_token=session_token), set_login_hint(response, str(provider.id)); without a user: redirect to
+            register:register with registration_flow.create_registration_session(response, RegistrationSessionFlow.OAUTH,
+            tenant=tenant, oauth_account=account)
+          - a new account: create OAuthAccount(access_token, expires_at, refresh_token, account_id, account_email,
+            oauth_provider, tenant_id); link it to the OAuth session (update); redirect to register:register with an OAUTH
+            registration session as above
       source_lines: 213
     apps_auth_routers_register:
       kind: module
       file: fief/apps/auth/routers/register.py
-      defines: 'TODO: what fief.apps.auth.routers.register is for'
+      defines: The registration page (password or OAuth finalization)
       composed_of:
       - python
       depends_on:
@@ -342,12 +456,26 @@ form:
         interface: |
           router = APIRouter()
           @router.api_route('/register', methods=['GET', 'POST'], dependencies=[Depends(get_optional_login_session)], name='register:register') async def register(request: Request, hx_trigger: str | None=Header(None), register_form_class: type[RF]=Depends(get_register_form_class), registration_flow: RegistrationFlow=Depends(get_registration_flow), authentication_flow: AuthenticationFlow=Depends(get_authentication_flow), registration_session: RegistrationSession | None=Depends(get_optional_registration_session), oauth_providers: list[OAuthProvider] | None=Depends(get_oauth_providers), tenant: Tenant=Depends(get_current_tenant), context: BaseContext=Depends(get_base_context))
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - router = APIRouter(); GET/POST /register (register:register, dependency get_optional_login_session; hx_trigger
+            header)
+          - tenant.registration_allowed false -> LoginException(LoginError.get_registration_disabled(_("Registration is
+            disabled")), fatal=True)
+          - FormHelper(register_form_class, "auth/register.html", context {**base, "finalize": a registration session whose
+            flow is not PASSWORD, "oauth_providers"}); get the form; on a non-POST with a registration session that has an email,
+            prefill form.email.data with it
+          - with a registration session, a valid submit and no HX-Trigger header (an htmx field refresh is not a submit):
+            registration_flow.create_user(form.data, tenant, registration_session, request=request); UserAlreadyExistsError ->
+            get_error_response(_("A user with the same email address already exists."), error_code="user_already_exists");
+            success -> redirect to auth:verify_email_request, authentication_flow.create_session_token(response, user.id),
+            registration_flow.set_login_hint(response, session), delete_registration_session(response, session)
+          - otherwise response = get_response(), and when there is no registration session yet,
+            create_registration_session(response, flow=RegistrationSessionFlow.PASSWORD, tenant=tenant) on it
       source_lines: 113
     apps_auth_routers_reset:
       kind: module
       file: fief/apps/auth/routers/reset.py
-      defines: 'TODO: what fief.apps.auth.routers.reset is for'
+      defines: The forgot-password and reset-password pages
       composed_of:
       - python
       depends_on:
@@ -364,12 +492,25 @@ form:
           router = APIRouter()
           @router.api_route('/forgot', methods=['GET', 'POST'], name='reset:forgot') async def forgot_password(request: Request, user_manager: UserManager=Depends(get_user_manager), tenant: Tenant=Depends(get_current_tenant), context: BaseContext=Depends(get_base_context))
           @router.api_route('/reset', methods=['GET', 'POST'], name='reset:reset') async def reset_password(request: Request, hx_trigger: str | None=Header(None), token: str | None=Query(None), user_manager: UserManager=Depends(get_user_manager), login_session: LoginSession | None=Depends(get_optional_login_session), tenant: Tenant=Depends(get_current_tenant), context: BaseContext=Depends(get_base_context))
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - router = APIRouter()
+          - GET/POST /forgot (reset:forgot): FormHelper(ForgotPasswordForm, "auth/forgot_password.html", context {**base});
+            on a valid submit: user_manager.get_by_email(email, tenant.id) then forgot_password(user, request=request),
+            ignoring UserDoesNotExistError and UserInactiveError (never reveal whether the account exists), and set
+            context["success"] = _("Check your inbox! If an account associated with this email address exists in our system,
+            you'll receive a link to reset your password."); return get_response()
+          - GET/POST /reset (reset:reset; hx_trigger header; token query): FormHelper(ResetPasswordForm,
+            "auth/reset_password.html", context {**base}); on GET a missing token -> get_error_response(_("The reset password
+            token is missing."), "missing_token", fatal=True), else prefill form.token.data; on a valid submit without
+            HX-Trigger: user_manager.reset_password(token, password, tenant, request=request); InvalidResetPasswordTokenError,
+            UserDoesNotExistError, UserInactiveError -> get_error_response(_("The reset password token is invalid or
+            expired."), "invalid_token", fatal=True); success -> 302 to auth:login when there is a login session, else
+            auth.dashboard:profile; otherwise get_response()
       source_lines: 107
     apps_auth_routers_token:
       kind: module
       file: fief/apps/auth/routers/token.py
-      defines: 'TODO: what fief.apps.auth.routers.token is for'
+      defines: The OAuth2 token endpoint
       composed_of:
       - python
       depends_on:
@@ -389,12 +530,22 @@ form:
         interface: |
           router = APIRouter()
           @router.post('/token', name='auth:token') async def token(response: Response, grant_request: GrantRequest=Depends(validate_grant_request), user: User=Depends(get_user_from_grant_request), get_user_permissions: UserPermissionsGetter=Depends(get_user_permissions_getter), refresh_token_repository: RefreshTokenRepository=Depends(get_repository(RefreshTokenRepository)), tenant: Tenant=Depends(get_current_tenant), audit_logger: AuditLogger=Depends(get_audit_logger))
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - router = APIRouter(); POST /token (auth:token) with the grant request and user from dependencies/token.py
+          - access_token = generate_access_token(tenant.get_sign_jwk(), tenant.get_host(), client, authenticated_at, acr, user,
+            scope, await get_user_permissions(user), client.access_id_token_lifetime_seconds); id_token = generate_id_token(same
+            key, host, client, authenticated_at, acr, user, lifetime, nonce=, c_hash=, access_token=access_token,
+            encryption_key=client.get_encrypt_jwk()); TokenResponse(access_token, id_token, expires_in=lifetime)
+          - when "offline_access" is in scope: token, hash = generate_token(); create RefreshToken(token=hash, scope, user_id,
+            client_id, authenticated_at, expires_at=client.get_refresh_token_expires_at()); the response's refresh_token = token
+          - audit_logger(AuditLogMessage.USER_TOKEN_GENERATED, subject_user_id=user.id, grant_type=grant_request["grant_type"],
+            authenticated_at=authenticated_at.isoformat(), scope=scope)
+          - response headers Cache-Control "no-store" and Pragma "no-cache"; return token_response.model_dump(exclude_none=True)
       source_lines: 100
     apps_auth_routers_user:
       kind: module
       file: fief/apps/auth/routers/user.py
-      defines: 'TODO: what fief.apps.auth.routers.user is for'
+      defines: The user's own API - userinfo, profile, password, email change
       composed_of:
       - python
       depends_on:
@@ -411,12 +562,25 @@ form:
           @router.patch('/password', name='user:password') async def change_password(request: Request, change_password: UserChangePassword, user: User=Depends(current_active_user_acr_level_1), user_manager: UserManager=Depends(get_user_manager))
           @router.patch('/email/change', name='user:email_change', status_code=status.HTTP_202_ACCEPTED) async def email_change(request: Request, change_email: UserChangeEmail, user: User=Depends(current_active_user_acr_level_1), user_manager: UserManager=Depends(get_user_manager))
           @router.post('/email/verify', name='user:email_verify') async def email_verify(request: Request, verify_email: UserVerifyEmail, user: User=Depends(current_active_user_acr_level_1), user_manager: UserManager=Depends(get_user_manager))
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - router = APIRouter()
+          - GET and POST /userinfo (user:userinfo, current_active_user) -> user.get_claims()
+          - PATCH /profile (user:profile.patch; openapi_extra requestBody schema UserUpdate.model_json_schema(ref_template=
+            "#/paths/~1api~1profile/patch/requestBody/content/application~1json/schema/definitions/{model}"), required):
+            user = Depends(current_user()); user_manager.update(user_update, user, request=request); return get_claims()
+          - PATCH /password (user:password, current_active_user_acr_level_1): user_manager.change_password(
+            password.get_secret_value(), user, request=request) -> get_claims(); InvalidPasswordError -> JSONResponse(400,
+            {"detail": APIErrorCode.USER_UPDATE_INVALID_PASSWORD, "reason": [str(m) for m in e.messages]})
+          - PATCH /email/change (user:email_change, 202, acr level 1): user_manager.request_verify_email(user, email,
+            request=request) -> get_claims(); UserAlreadyExistsError -> HTTPException(400, USER_UPDATE_EMAIL_ALREADY_EXISTS)
+          - POST /email/verify (user:email_verify, acr level 1): user_manager.verify_email(user, code.get_secret_value(),
+            request=request) -> get_claims(); InvalidEmailVerificationCodeError -> 400
+            USER_UPDATE_INVALID_EMAIL_VERIFICATION_CODE
       source_lines: 129
     apps_auth_routers_well_known:
       kind: module
       file: fief/apps/auth/routers/well_known.py
-      defines: 'TODO: what fief.apps.auth.routers.well_known is for'
+      defines: OpenID discovery and the tenant's public keys
       composed_of:
       - python
       depends_on:
@@ -431,7 +595,22 @@ form:
           router = APIRouter()
           @router.get('/openid-configuration', name='well_known:openid_configuration') async def get_openid_configuration(request: Request, tenant: Tenant=Depends(get_current_tenant))
           @router.get('/jwks.json', name='well_known:jwks') async def get_jwks(tenant: Tenant=Depends(get_current_tenant))
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - router = APIRouter()
+          - GET /openid-configuration (well_known:openid_configuration): url_for params {"tenant_slug": tenant.slug} unless the
+            tenant is the default; each URL is request.scope["router"].url_path_for(name, **params) made absolute against
+            request.base_url with its netloc replaced by the X-Forwarded-Host header when sent; OpenIDProviderMetadata(issuer=
+            tenant.get_host(), authorization_endpoint auth:authorize, token_endpoint auth:token, userinfo_endpoint user:userinfo,
+            jwks_uri well_known:jwks, registration_endpoint register:register, scopes_supported ["openid", "offline_access"],
+            response_types_supported ALLOWED_RESPONSE_TYPES, response_modes_supported ["query", "fragment"],
+            grant_types_supported ["authorization_code", "refresh_token"], subject_types_supported ["public"],
+            id_token_signing_alg_values_supported ["RS256"], id_token_encryption_alg_values_supported ["RSA-OAEP-256"],
+            id_token_encryption_enc_values_supported ["A256CBC-HS512"], userinfo_signing_alg_values_supported ["none"],
+            acr_values_supported list(ACR), token_endpoint_auth_methods_supported ["client_secret_basic", "client_secret_post"],
+            claims_supported ["email", "email_verified", "is_active", "tenant_id", "fields"], request_parameter_supported False,
+            code_challenge_methods_supported ["plain", "S256"], service_documentation settings.fief_documentation_url) returned as
+            model_dump(exclude_unset=True)
+          - GET /jwks.json (well_known:jwks): jwk.JWKSet(keys=tenant.get_sign_jwk()).export(private_keys=False, as_dict=True)
       source_lines: 73
 verification:
 - node: apps_auth_app
