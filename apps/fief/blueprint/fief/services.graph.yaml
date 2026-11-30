@@ -39,7 +39,7 @@ form:
     services_admin:
       kind: module
       file: fief/services/admin.py
-      defines: 'TODO: what fief.services.admin is for'
+      defines: Names of fief's built-in administrator permission and role
       composed_of:
       - python
       spec:
@@ -47,12 +47,13 @@ form:
           ADMIN_PERMISSION_CODENAME = 'fief:admin'
           ADMIN_PERMISSION_NAME = 'Fief Administrator'
           ADMIN_ROLE_NAME = 'Administrator'
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - ADMIN_PERMISSION_CODENAME = "fief:admin"; ADMIN_PERMISSION_NAME = "Fief Administrator"; ADMIN_ROLE_NAME = "Administrator"
       source_lines: 3
     services_authentication_flow:
       kind: module
       file: fief/services/authentication_flow.py
-      defines: 'TODO: what fief.services.authentication_flow is for'
+      defines: The OAuth2/OIDC authorization flow - login session, session token, grants, and the redirect back to the client
       composed_of:
       - python
       depends_on:
@@ -68,8 +69,8 @@ form:
         interface: |
           ResponseType = TypeVar('ResponseType', bound=Response)
           class AuthenticationFlow
-              def __init__(self, authorization_code_repository: AuthorizationCodeRepository, login_session_repository: LoginSessionRepository, session_token_repository: SessionTokenRep...) -> None
-              async def create_login_session(self, response: ResponseType, *, response_type: str, response_mode: str, redirect_uri: str, scope: list[str], state: str | None, nonce: str | None, acr: ACR,...) -> ResponseType
+              def __init__(self, authorization_code_repository: AuthorizationCodeRepository, login_session_repository: LoginSessionRepository, session_token_repository: SessionTokenRepository, grant_repository: GrantRepository, get_user_permissions: UserPermissionsGetter) -> None
+              async def create_login_session(self, response: ResponseType, *, response_type: str, response_mode: str, redirect_uri: str, scope: list[str], state: str | None, nonce: str | None, acr: ACR, code_challenge_tuple: tuple[str, str] | None, client: Client) -> ResponseType
               async def delete_login_session(self, response: ResponseType, login_session: LoginSession) -> ResponseType
               async def create_session_token(self, response: ResponseType, user_id: UUID4) -> ResponseType
               async def rotate_session_token(self, response: ResponseType, user_id: UUID4, *, session_token: SessionToken | None) -> ResponseType
@@ -77,7 +78,35 @@ form:
               async def set_login_hint(self, response: ResponseType, login_hint: str) -> ResponseType
               async def get_authorization_code_success_redirect(self, *, login_session: LoginSession, authenticated_at: datetime, user: User, client: Client, tenant: Tenant) -> RedirectResponse
               @classmethod def get_authorization_code_error_redirect(cls, redirect_uri: str, response_mode: str, error: str, *, error_description: str | None=None, error_uri: str | None=None, state: str | None=None) -> RedirectResponse
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - ResponseType TypeVar bound to starlette Response; AuthenticationFlow(authorization_code_repository,
+            login_session_repository, session_token_repository, grant_repository, get_user_permissions) (positional)
+          - create_login_session(response, *, response_type, response_mode, redirect_uri, scope, state, nonce, acr,
+            code_challenge_tuple, client): LoginSession(those fields, client_id=client.id), plus code_challenge and
+            code_challenge_method from the tuple when given; create; set cookie settings.login_session_cookie_name = its token,
+            domain and secure from the login_session_cookie_ settings; return response
+          - delete_login_session(response, login_session): delete_cookie(name, domain=...), delete the session, return response
+          - create_session_token(response, user_id): token, hash = generate_token(); create SessionToken(token=hash, user_id);
+            set cookie settings.session_cookie_name = token, max_age settings.session_lifetime_seconds, domain/secure from the
+            session_cookie_ settings, httponly=True; return response
+          - rotate_session_token(response, user_id, *, session_token): delete session_token when given, then create_session_token
+          - create_or_update_grant(user_id, client, scope): the grant of (user_id, client.id) gets the new scope (update), else
+            create Grant(scope, user_id, client=client); return it
+          - set_login_hint(response, login_hint): cookie settings.login_hint_cookie_name = urllib.parse.quote(login_hint), max_age
+            login_hint_cookie_lifetime_seconds, domain/secure from the login_hint_cookie_ settings, httponly=True
+          - get_authorization_code_success_redirect(*, login_session, authenticated_at, user, client, tenant) -> RedirectResponse
+            (302): code, code_hash = generate_token(); c_hash = get_validation_hash(code); create AuthorizationCode(code=code_hash,
+            c_hash, redirect_uri, scope, nonce, acr from the login session, authenticated_at, user_id, client_id,
+            expires_at=client.get_authorization_code_expires_at()), then copy the session's code challenge onto it when it has one
+            (login_session.get_code_challenge_tuple()). params = {"code": code} (+ "state" when the session has one). For response
+            types "code token" and "code id_token token" add access_token = generate_access_token(tenant.get_sign_jwk(),
+            tenant.get_host(), client, authenticated_at, acr, user, scope, await get_user_permissions(user),
+            client.access_id_token_lifetime_seconds) and token_type "bearer"; for "code id_token" and "code id_token token" add
+            id_token = generate_id_token(sign jwk, host, client, authenticated_at, acr, user, lifetime, nonce=session nonce,
+            c_hash=c_hash, access_token=that access token or None, encryption_key=client.get_encrypt_jwk()). Put params on
+            furl(redirect_uri): query for response_mode "query", fragment args for "fragment"
+          - get_authorization_code_error_redirect(redirect_uri, response_mode, error, *, error_description=None, error_uri=None,
+            state=None) classmethod -> 302 redirect with {"error"} plus each given optional, in query or fragment as above
       source_lines: 267
     services_email_init:
       kind: module
@@ -293,7 +322,7 @@ form:
     services_email_template_initializer:
       kind: module
       file: fief/services/email_template/initializer.py
-      defines: 'TODO: what fief.services.email_template.initializer is for'
+      defines: Creating the default email templates
       composed_of:
       - python
       depends_on:
@@ -305,7 +334,12 @@ form:
           class EmailTemplateInitializer
               def __init__(self, repository: EmailTemplateRepository)
               async def init_templates(self)
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - EmailTemplateInitializer(repository): templates_dir = Path(__file__).parent / "templates"
+          - init_templates(): for each type missing (repository.get_by_type is None), create an EmailTemplate: BASE (subject "",
+            base.html), WELCOME (subject "Welcome to {{ tenant.name }}", welcome.html), VERIFY_EMAIL ("Verify your email for your
+            {{ tenant.name }}'s account", verify_email.html), FORGOT_PASSWORD ("Reset your {{ tenant.name }}'s password",
+            forgot_password.html); _load_template(name) reads templates_dir / name. Existing templates are left untouched
       source_lines: 48
     services_email_template_renderers:
       kind: module
@@ -370,7 +404,7 @@ form:
     services_initializer:
       kind: module
       file: fief/services/initializer.py
-      defines: 'TODO: what fief.services.initializer is for'
+      defines: Initializing a fresh fief database, and the admin-creation commands
       composed_of:
       - python
       depends_on:
@@ -400,7 +434,33 @@ form:
               async def create_admin_api_key(self, token: str) -> AdminAPIKey
               async def grant_admin_role(self, email: str) -> User
           # imports under TYPE_CHECKING or inside a function (not build order): fief.settings
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - InitializerError(Exception); DefaultTenantDoesNotExist, AdminAPIKeyAlreadyExists, UserDoesNotExist subclass it
+          - Initializer(engine, settings): sessionmaker = create_main_async_session_maker(engine); Settings only under TYPE_CHECKING
+          - init_all(): in one session, _init_default_tenant, _init_admin_role, _init_default_theme, _init_email_templates
+          - create_admin(email, password=None): in a session, _init_admin_role; the default tenant (none ->
+            DefaultTenantDoesNotExist); build the services by hand (audit_logger = await get_audit_logger(None, None);
+            trigger = functools.partial(trigger_webhooks, send_task=send_task); UserRolesService(UserRole, UserPermission, Role
+            repositories, audit_logger, trigger, send_task); user_manager = await get_user_manager(user repo, email verification
+            repo, all user fields, send_task, audit_logger, trigger, user_roles_service)); password defaults to
+            password_helper.generate(); user_manager.create(UserCreateAdmin(email, password, email_verified=True,
+            tenant_id=tenant.id), tenant.id); add the ADMIN_ROLE_NAME role (when it exists) with run_in_worker=False; return user
+          - create_admin_api_key(token): an AdminAPIKey with that token hash exists -> AdminAPIKeyAlreadyExists; else create
+            AdminAPIKey(name="Environment variable key", token=get_token_hash(token)) and return it
+          - grant_admin_role(email): as create_admin up to the services; the user by email in the default tenant (none ->
+            UserDoesNotExist); add the admin role (when it exists) with run_in_worker=False; return user
+          - _init_default_tenant(session): the default tenant, or a new Tenant(name="Default", slug=get_available_slug("Default"),
+            default=True); then _init_default_client(session, tenant); return the tenant
+          - _init_default_client(session, tenant): redirect URIs http and https f"://{fief_domain}/admin/auth/callback" and
+            f"://{fief_domain}/docs/oauth2-redirect"; an existing client with settings.fief_client_id gets the union of its URIs
+            and these (update, return); else Client(name=f"{tenant.name}'s client", first_party=True, tenant, redirect_uris) with
+            client_id = settings.fief_client_id, client_secret = settings.fief_client_secret, encrypt_jwk =
+            settings.fief_encryption_key when set; create and return
+          - _init_admin_role(session): when no permission has codename ADMIN_PERMISSION_CODENAME, create Permission(name=
+            ADMIN_PERMISSION_NAME, codename=ADMIN_PERMISSION_CODENAME) and Role(name=ADMIN_ROLE_NAME, permissions=[it],
+            user_permissions=[])
+          - _init_default_theme(session): create Theme.build_default() when there is no default theme
+          - _init_email_templates(session): EmailTemplateInitializer(EmailTemplateRepository(session)).init_templates()
       source_lines: 253
     services_localhost:
       kind: module
@@ -506,7 +566,7 @@ form:
     services_registration_flow:
       kind: module
       file: fief/services/registration_flow.py
-      defines: 'TODO: what fief.services.registration_flow is for'
+      defines: The registration session cookie and creating the user at the end of registration
       composed_of:
       - python
       depends_on:
@@ -519,17 +579,32 @@ form:
         interface: |
           ResponseType = TypeVar('ResponseType', bound=Response)
           class RegistrationFlow
-              def __init__(self, registration_session_repository: RegistrationSessionRepository, oauth_account_repository: OAuthAccountRepository, user_manager: UserManager, user_creat...) -> None
+              def __init__(self, registration_session_repository: RegistrationSessionRepository, oauth_account_repository: OAuthAccountRepository, user_manager: UserManager, user_create_model: type[UserCreate[UF]], user_fields: list[UserField]) -> None
               async def create_registration_session(self, response: ResponseType, flow: RegistrationSessionFlow, *, tenant: Tenant, oauth_account: OAuthAccount | None=None) -> ResponseType
               async def delete_registration_session(self, response: ResponseType, registration_session: RegistrationSession) -> ResponseType
               async def set_login_hint(self, response: ResponseType, registration_session: RegistrationSession) -> ResponseType
               async def create_user(self, data: dict[str, Any], tenant: Tenant, registration_session: RegistrationSession, request: Request | None=None) -> User
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - RegistrationFlow(registration_session_repository, oauth_account_repository, user_manager, user_create_model,
+            user_fields) (positional)
+          - create_registration_session(response, flow, *, tenant, oauth_account=None): RegistrationSession(flow, email and
+            oauth_account_id from the OAuth account when given (account_email, id), tenant_id); create; set cookie
+            settings.registration_session_cookie_name = its token, domain/secure from the registration_session_cookie_ settings;
+            return response
+          - delete_registration_session(response, session): delete_cookie(name, domain=...), delete the session, return response
+          - set_login_hint(response, session): the hint is the session's email, or str(oauth_account.oauth_provider_id) when it
+            has an OAuth account; none -> response unchanged; else set cookie settings.login_hint_cookie_name =
+            urllib.parse.quote(hint), max_age settings.login_hint_cookie_lifetime_seconds, domain/secure from the login_hint_cookie_
+            settings, httponly=True
+          - create_user(data, tenant, registration_session, request=None): {**data, "tenant_id": tenant.id}, with a generated
+            password (user_manager.password_helper.generate()) when data has none; user_manager.create(user_create_model(**that),
+            tenant.id, request=request); store the user's email on the session and update it; link the session's OAuth account
+            to the user (oauth_account.user = user, update) when there is one; return the user
       source_lines: 124
     services_response_type:
       kind: module
       file: fief/services/response_type.py
-      defines: 'TODO: what fief.services.response_type is for'
+      defines: The OAuth2/OIDC response types fief supports, and their default response modes
       composed_of:
       - python
       spec:
@@ -538,12 +613,15 @@ form:
           ALLOWED_RESPONSE_TYPES = ['code'] + HYBRID_RESPONSE_TYPES
           NONCE_REQUIRED_RESPONSE_TYPES = HYBRID_RESPONSE_TYPES
           DEFAULT_RESPONSE_MODE: dict[str, Literal['query', 'fragment']] = {'code': 'query', 'code id_token': 'fragment', 'code token': 'fragment', 'code id_token token': 'fragment'}
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - HYBRID_RESPONSE_TYPES = ["code id_token", "code token", "code id_token token"]; ALLOWED_RESPONSE_TYPES = ["code"] +
+            HYBRID_RESPONSE_TYPES; NONCE_REQUIRED_RESPONSE_TYPES = HYBRID_RESPONSE_TYPES
+          - DEFAULT_RESPONSE_MODE: dict[str, Literal["query", "fragment"]]: "code" -> "query", each hybrid type -> "fragment"
       source_lines: 12
     services_tenant_email_domain:
       kind: module
       file: fief/services/tenant_email_domain.py
-      defines: 'TODO: what fief.services.tenant_email_domain is for'
+      defines: Authenticating and verifying a tenant's sending domain with the email provider
       composed_of:
       - python
       depends_on:
@@ -563,15 +641,30 @@ form:
           class DomainAuthenticationNotImplementedError(TenantEmailDomainError)
               def __init__(self)
           class TenantEmailDomain
-              def __init__(self, email_provider: EmailProvider, current_email_provider: AvailableEmailProvider, tenant_repository: TenantRepository, email_domain_repository: EmailDomai...) -> None
+              def __init__(self, email_provider: EmailProvider, current_email_provider: AvailableEmailProvider, tenant_repository: TenantRepository, email_domain_repository: EmailDomainRepository) -> None
               async def authenticate_domain(self, tenant: Tenant) -> Tenant
               async def verify_domain(self, tenant: Tenant) -> Tenant
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - email_domain_dataclass_to_model(data, email_provider): EmailDomain(email_provider=..., **asdict(data) without
+            "records"), then .records = the records (dicts); email_domain_model_to_dataclass(model) -> EmailDomainData(domain_id,
+            domain, records=[EmailDomainDNSRecordData(**record.model_dump()) ...]) (the dataclasses from fief.services.email.base)
+          - TenantEmailDomainError(Exception)(message) stores .message; TenantHasNoFromEmailAddressError ("Tenant doesn't have a
+            from email address specified."), TenantHasNoEmailDomainError ("Tenant has no associated email domain to verify."),
+            DomainAuthenticationNotImplementedError ("This EmailProvider doesn't support domain authentication") subclass it
+          - TenantEmailDomain(email_provider, current_email_provider, tenant_repository, email_domain_repository)
+          - authenticate_domain(tenant): provider without DOMAIN_AUTHENTICATION -> DomainAuthenticationNotImplementedError;
+            tenant.email_from_email None -> TenantHasNoFromEmailAddressError; domain = email_validator.validate_email(
+            from_email, check_deliverability=False).domain; reuse the EmailDomain with that domain, else
+            email_provider.create_domain(domain) converted to a model (CreateDomainError -> TenantEmailDomainError(e.message));
+            tenant.email_domain = it, tenant_repository.update(tenant), return tenant
+          - verify_domain(tenant): same provider check; no tenant.email_domain -> TenantHasNoEmailDomainError;
+            email_provider.verify_domain(model as dataclass) (VerifyDomainError -> TenantEmailDomainError(e.message)); store the
+            returned records on the email domain, email_domain_repository.update, return tenant
       source_lines: 120
     services_theme:
       kind: module
       file: fief/services/theme.py
-      defines: 'TODO: what fief.services.theme is for'
+      defines: Creating the default theme
       composed_of:
       - python
       depends_on:
@@ -580,12 +673,13 @@ form:
       spec:
         interface: |
           async def init_default_theme(repository: ThemeRepository)
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - async init_default_theme(repository): create Theme.build_default() when repository.get_default() is None
       source_lines: 8
     services_theme_preview:
       kind: module
       file: fief/services/theme_preview.py
-      defines: 'TODO: what fief.services.theme_preview is for'
+      defines: Rendering the auth pages with a theme for the dashboard's theme editor
       composed_of:
       - python
       depends_on:
@@ -606,12 +700,22 @@ form:
               async def preview_forgot_password(self, theme: Theme, *, tenant: Tenant, user: User, request: Request) -> str
               async def preview_reset_password(self, theme: Theme, *, tenant: Tenant, user: User, request: Request) -> str
               async def preview_profile(self, theme: Theme, *, tenant: Tenant, user: User, request: Request) -> str
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - ThemePreview(oauth_provider_repository, user_field_repository)
+          - preview(page, theme, *, tenant, user, request) -> str: dispatch on page "login", "register", "forgot_password",
+            "reset_password", "profile" to preview_<page>(theme, tenant=, user=, request=)
+          - every form is built with meta={"request": request, "csrf": False}; every page renders templates.get_template(...)
+            with a context holding request, form, tenant and theme:
+            login -> "auth/login.html" with LoginForm and oauth_providers (all); register -> "auth/register.html" with the class
+            from get_register_form_class(registration fields, None), finalize False and oauth_providers; forgot_password ->
+            "auth/forgot_password.html" with ForgotPasswordForm; reset_password -> "auth/reset_password.html" with
+            ResetPasswordForm; profile -> "auth/dashboard/index.html" with the class from get_profile_form_class(update fields),
+            user and current_route "auth.dashboard:profile"
       source_lines: 115
     services_user_manager:
       kind: module
       file: fief/services/user_manager.py
-      defines: 'TODO: what fief.services.user_manager is for'
+      defines: Creating, finding, authenticating and updating users, and their email-verification and password-reset flows
       composed_of:
       - python
       depends_on:
@@ -640,7 +744,7 @@ form:
           class InvalidPasswordError(UserManagerError)
               def __init__(self, messages: list[str]) -> None
           class UserManager
-              def __init__(self, *, password_helper: PasswordHelper, user_repository: UserRepository, email_verification_repository: EmailVerificationRepository, user_fields: list[User...)
+              def __init__(self, *, password_helper: PasswordHelper, user_repository: UserRepository, email_verification_repository: EmailVerificationRepository, user_fields: list[UserField], send_task: SendTask, audit_logger: AuditLogger, trigger_webhooks: TriggerWebhooks, user_roles: UserRolesService)
               async def get(self, id: UUID4, tenant: UUID4) -> User
               async def get_by_email(self, user_email: str, tenant: UUID4) -> User
               async def create(self, user_create: schemas.user.UserCreate[schemas.user.UF], tenant: UUID4, *, request: Request | None=None) -> User
@@ -658,7 +762,62 @@ form:
               async def authenticate(self, email: str, password: str, tenant: UUID4) -> User | None
               async def validate_password(self, password: str, user: schemas.user.UserCreate | User) -> None
               async def set_user_attributes(self, user: User, *, email: str | None=None, password: str | None=None, **kwargs) -> User
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - RESET_PASSWORD_TOKEN_AUDIENCE = "fief:reset"; UserManagerError(Exception) and its subclasses UserDoesNotExistError,
+            UserAlreadyExistsError, UserInactiveError, InvalidEmailVerificationCodeError, InvalidResetPasswordTokenError,
+            InvalidPasswordError(messages) (stores .messages)
+          - UserManager(*, password_helper, user_repository, email_verification_repository, user_fields, send_task, audit_logger,
+            trigger_webhooks, user_roles), all stored
+          - get(id, tenant) / get_by_email(email, tenant): the user (get_by_id_and_tenant / get_by_email_and_tenant), else
+            UserDoesNotExistError
+          - create(user_create, tenant, *, request=None): validate_password(user_create.password, user_create); an existing user
+            with that email in the tenant -> UserAlreadyExistsError; User(**user_create.model_dump(exclude={"password", "fields",
+            "tenant_id"}), hashed_password=password_helper.hash(password), tenant_id=tenant); create, then
+            user_repository.session.refresh(user); for each of self.user_fields: the value user_create.fields.get_value(slug)
+            when not None, or (AttributeError: the field is absent) user_field.get_default() when not None, appended as
+            UserFieldValue(user_field=user_field, value=...) to user.user_field_values; update; on_after_register; return user
+          - request_verify_email(user, email, *, request=None): inactive -> UserInactiveError; a different email already used in
+            the tenant -> UserAlreadyExistsError; delete_by_user(user.id) on verifications; code, code_hash =
+            generate_verify_code(); create EmailVerification(code=code_hash, email=email, user=user);
+            on_after_request_verify_email(verification, code)
+          - verify_email(user, code, *, request=None): inactive -> UserInactiveError; get_by_code_and_user(
+            get_verify_code_hash(code), user.id), none -> InvalidEmailVerificationCodeError; set user.email to its email and
+            email_verified True, update, delete the verification, return user
+          - forgot_password(user, *, request=None): inactive -> UserInactiveError; a JWT signed RS256 with
+            user.tenant.get_sign_jwk() (header kid = its "kid") with claims {"sub": str(user.id), "password_fgpt":
+            password_helper.hash(user.hashed_password), "aud": RESET_PASSWORD_TOKEN_AUDIENCE}; on_after_forgot_password(user,
+            token.serialize(), request=request)
+          - reset_password(token, password, tenant, *, request=None): decode with jwt.JWT(jwt=token, algs=["RS256"],
+            key=tenant.get_sign_jwk(), check_claims={"aud": RESET_PASSWORD_TOKEN_AUDIENCE}) and json.loads its claims (ValueError,
+            JWTExpired, JWTMissingClaim, JWTInvalidClaimValue -> InvalidResetPasswordTokenError); missing sub/password_fgpt or a
+            sub that is not a UUID -> InvalidResetPasswordTokenError; user = get(UUID(sub), tenant.id); the fingerprint must
+            verify (password_helper.verify_and_update(user.hashed_password, fingerprint)), else InvalidResetPasswordTokenError
+            (a token stops working once the password changes); inactive -> UserInactiveError; set_user_attributes(user,
+            password=password), update, on_after_reset_password, return user
+          - update(user_update, user, *, request=None): set_user_attributes(user, **user_update.model_dump(exclude_unset=True,
+            exclude={"fields"})); when user_update.fields is not None, for each user field: an existing value
+            (user.get_user_field_value(field)) takes the new non-None value (absent: unchanged); a missing one is created as in
+            create (value, or the default when absent); update; on_after_update; return user
+          - change_password(password, user, *, request=None): set_user_attributes(user, password=password), update,
+            on_after_update, return user
+          - on_after_register: audit_logger(AuditLogMessage.USER_REGISTERED, subject_user_id=user.id); trigger_webhooks(UserCreated,
+            user, schemas.user.UserRead); await user_roles.add_default_roles(user, run_in_worker=False);
+            send_task(tasks.on_after_register, str(user.id))
+          - on_after_update: audit USER_UPDATED; trigger UserUpdated with UserRead
+          - on_after_request_verify_email(verification, code): audit USER_EMAIL_VERIFY_REQUESTED with
+            subject_user_id=verification.user_id, email=verification.email; send_task(on_email_verification_requested,
+            str(verification.id), code)
+          - on_after_forgot_password(user, token, *, request): audit USER_FORGOT_PASSWORD_REQUESTED; trigger
+            UserForgotPasswordRequested with UserRead; request is required (assert); reset_url = furl(user.tenant.url_for(request,
+            "reset:reset")) with query param token; send_task(on_after_forgot_password, str(user.id), reset_url.url)
+          - on_after_reset_password: audit USER_PASSWORD_RESET; trigger UserPasswordReset with UserRead
+          - authenticate(email, password, tenant) -> User | None: an unknown email still hashes the password (timing) and returns
+            None; a wrong password -> None; when verify_and_update gives an updated hash, store it and update; return the user
+          - validate_password(password, user): PasswordValidation.validate(password, min_length=settings.password_min_length,
+            min_score=settings.password_min_score); invalid -> InvalidPasswordError(messages)
+          - set_user_attributes(user, *, email=None, password=None, **kwargs): a new email used by another user of the tenant ->
+            UserAlreadyExistsError, else set; a password is validated then hashed into hashed_password; other kwargs setattr'd;
+            returns user
       source_lines: 434
     services_user_role_permissions:
       kind: module
@@ -684,7 +843,7 @@ form:
     services_user_roles:
       kind: module
       file: fief/services/user_roles.py
-      defines: 'TODO: what fief.services.user_roles is for'
+      defines: Giving roles to users and taking them away, with audit, webhooks and permissions
       composed_of:
       - python
       depends_on:
@@ -703,11 +862,25 @@ form:
           class UserRoleAlreadyExists(UserRolesError)
           class UserRoleDoesNotExist(UserRolesError)
           class UserRolesService
-              def __init__(self, user_role_repository: UserRoleRepository, user_permission_repository: UserPermissionRepository, role_repository: RoleRepository, audit_logger: AuditLog...) -> None
+              def __init__(self, user_role_repository: UserRoleRepository, user_permission_repository: UserPermissionRepository, role_repository: RoleRepository, audit_logger: AuditLogger, trigger_webhooks: TriggerWebhooks, send_task: SendTask) -> None
               async def add_role(self, user: User, role: Role, *, run_in_worker: bool=True) -> UserRole
               async def delete_role(self, user: User, role: Role, *, run_in_worker: bool=True) -> None
               async def add_default_roles(self, user: User, *, run_in_worker: bool=True) -> None
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - UserRolesError(Exception); UserRoleAlreadyExists and UserRoleDoesNotExist subclass it
+          - UserRolesService(user_role_repository, user_permission_repository, role_repository, audit_logger, trigger_webhooks,
+            send_task) (positional, that order); also self.user_role_permissions =
+            UserRolePermissionsService(user_permission_repository)
+          - add_role(user, role, *, run_in_worker=True): existing (get_by_role_and_user(user.id, role.id)) -> UserRoleAlreadyExists;
+            create UserRole(user_id=user.id, role=role); audit_logger.log_object_write(AuditLogMessage.OBJECT_CREATED, user_role,
+            subject_user_id=user.id, role_id=str(role.id)); trigger_webhooks(UserRoleCreated, user_role,
+            schemas.user_role.UserRole); then send_task(tasks.on_user_role_created, str(user.id), str(role.id)) when
+            run_in_worker, else await user_role_permissions.add_role_permissions(user, role); returns the user role
+          - delete_role(user, role, *, run_in_worker=True): missing -> UserRoleDoesNotExist; delete it; log OBJECT_DELETED the
+            same way; trigger UserRoleDeleted; then, exactly like add_role, send tasks.on_user_role_deleted(str(user.id),
+            str(role.id)) once when run_in_worker, else await user_role_permissions.delete_role_permissions(user, role).
+            (Intended behavior. fief's code sends the task once unconditionally and again in the worker case.)
+          - add_default_roles(user, *, run_in_worker=True): add_role for each role_repository.get_granted_by_default()
       source_lines: 100
     services_webhooks_delivery:
       kind: module
@@ -855,7 +1028,7 @@ form:
     services_webhooks_trigger:
       kind: module
       file: fief/services/webhooks/trigger.py
-      defines: 'TODO: what fief.services.webhooks.trigger is for'
+      defines: Queueing a webhook event for an object
       composed_of:
       - python
       depends_on:
@@ -868,7 +1041,11 @@ form:
           def trigger_webhooks(event_type: type[WebhookEventType], object: M, schema_class: type[PM], *, send_task: SendTask) -> None
           class TriggerWebhooks(Protocol)
               def __call__(self, event_type: type[WebhookEventType], object: M, schema_class: type[PM]) -> None
-        contract: 'TODO: the behavior, written from the source before this part is built'
+        contract: |
+          - trigger_webhooks(event_type, object, schema_class, *, send_task): event = WebhookEvent(type=event_type.key(),
+            data=schema_class.model_validate(object).model_dump(mode="json")); send_task(fief.tasks.trigger_webhooks (imported
+            under the name trigger_webhooks_task), event=event.model_dump_json())
+          - TriggerWebhooks(Protocol): __call__(event_type, object, schema_class) -> None (trigger_webhooks with send_task bound)
       source_lines: 30
 verification:
 - node: services_email_base

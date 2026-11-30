@@ -1,0 +1,111 @@
+import urllib.parse
+from typing import Any, TypeVar
+
+from fastapi import Request, Response
+
+from fief.models import (
+    OAuthAccount,
+    RegistrationSession,
+    RegistrationSessionFlow,
+    Tenant,
+    User,
+    UserField,
+)
+from fief.repositories import OAuthAccountRepository, RegistrationSessionRepository
+from fief.schemas.user import UF, UserCreate
+from fief.services.user_manager import UserManager
+from fief.settings import settings
+
+ResponseType = TypeVar("ResponseType", bound=Response)
+
+
+class RegistrationFlow:
+    def __init__(
+        self,
+        registration_session_repository: RegistrationSessionRepository,
+        oauth_account_repository: OAuthAccountRepository,
+        user_manager: UserManager,
+        user_create_model: type[UserCreate[UF]],
+        user_fields: list[UserField],
+    ) -> None:
+        self.registration_session_repository = registration_session_repository
+        self.oauth_account_repository = oauth_account_repository
+        self.user_manager = user_manager
+        self.user_create_model = user_create_model
+        self.user_fields = user_fields
+
+    async def create_registration_session(
+        self,
+        response: ResponseType,
+        flow: RegistrationSessionFlow,
+        *,
+        tenant: Tenant,
+        oauth_account: OAuthAccount | None = None,
+    ) -> ResponseType:
+        registration_session = RegistrationSession(flow=flow, tenant_id=tenant.id)
+        if oauth_account is not None:
+            registration_session.email = oauth_account.account_email
+            registration_session.oauth_account_id = oauth_account.id
+        await self.registration_session_repository.create(registration_session)
+        response.set_cookie(
+            settings.registration_session_cookie_name,
+            registration_session.token,
+            domain=settings.registration_session_cookie_domain,
+            secure=settings.registration_session_cookie_secure,
+        )
+        return response
+
+    async def delete_registration_session(
+        self, response: ResponseType, registration_session: RegistrationSession
+    ) -> ResponseType:
+        response.delete_cookie(
+            settings.registration_session_cookie_name,
+            domain=settings.registration_session_cookie_domain,
+        )
+        await self.registration_session_repository.delete(registration_session)
+        return response
+
+    async def set_login_hint(
+        self, response: ResponseType, registration_session: RegistrationSession
+    ) -> ResponseType:
+        login_hint = registration_session.email
+        if registration_session.oauth_account is not None:
+            login_hint = str(registration_session.oauth_account.oauth_provider_id)
+
+        if login_hint is None:
+            return response
+
+        response.set_cookie(
+            settings.login_hint_cookie_name,
+            urllib.parse.quote(login_hint),
+            max_age=settings.login_hint_cookie_lifetime_seconds,
+            domain=settings.login_hint_cookie_domain,
+            secure=settings.login_hint_cookie_secure,
+            httponly=True,
+        )
+        return response
+
+    async def create_user(
+        self,
+        data: dict[str, Any],
+        tenant: Tenant,
+        registration_session: RegistrationSession,
+        request: Request | None = None,
+    ) -> User:
+        user_data = {**data, "tenant_id": tenant.id}
+        if "password" not in user_data:
+            user_data["password"] = self.user_manager.password_helper.generate()
+
+        user = await self.user_manager.create(
+            self.user_create_model(**user_data), tenant.id, request=request
+        )
+
+        registration_session.email = user.email
+        await self.registration_session_repository.update(registration_session)
+
+        oauth_account = registration_session.oauth_account
+        if oauth_account is not None:
+            oauth_account.user = user
+            await self.oauth_account_repository.update(oauth_account)
+
+        return user

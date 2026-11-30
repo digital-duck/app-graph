@@ -98,10 +98,10 @@ def _short(text: str, limit: int = 100) -> str:
 
 
 def _sig(fn: ast.FunctionDef | ast.AsyncFunctionDef) -> str:
-    deco = "".join(f"@{_short(ast.unparse(d), 60)} " for d in fn.decorator_list)
+    deco = "".join(f"@{_short(ast.unparse(d), 400)} " for d in fn.decorator_list)
     ret = f" -> {ast.unparse(fn.returns)}" if fn.returns else ""
     prefix = "async def" if isinstance(fn, ast.AsyncFunctionDef) else "def"
-    return f"{deco}{prefix} {fn.name}({_short(ast.unparse(fn.args), 160)}){ret}"
+    return f"{deco}{prefix} {fn.name}({_short(ast.unparse(fn.args), 2000)}){ret}"
 
 
 def _public(name: str) -> bool:
@@ -295,8 +295,9 @@ def main() -> None:
                 if before.get("defines") and not str(before["defines"]).startswith("TODO"):
                     node["defines"] = before["defines"]
                 contract = (before.get("spec") or {}).get("contract")
-                if contract and not str(contract).startswith("TODO"):
-                    node["spec"]["contract"] = _Literal(contract) if "\n" in contract else contract
+                if contract and not str(contract).startswith("TODO"):   # authored: the whole spec is a person's now
+                    node["spec"] = {k: _Literal(v) if isinstance(v, str) and "\n" in v else v
+                                    for k, v in before["spec"].items()}
         back = "../" * part.count("/")
         doc = {
             "blueprint": {"id": f"fief_{part.replace('/', '_')}", "schema_version": "2.2", "graph_schema_version": "2.1",
