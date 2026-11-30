@@ -236,7 +236,10 @@ yarn-error.log*
 pnpm-debug.log*
 .npm/
 .eslintcache
-# Vite local env files (.env itself is ignored above)
+# Vite: a frontend's .env holds only VITE_API_BASE_URL and is committed (Vite's own convention), so a fresh clone's
+# frontend reaches its backend; secrets belong in .env.local, which stays ignored
+!apps/*/frontend/.env
+!tests/fixtures/*/.env
 .env.local
 .env.*.local
 .DS_Store

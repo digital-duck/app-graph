@@ -95,3 +95,14 @@ def test_the_flat_layout_is_unchanged():
     # flat-layout imports may alias freely (physics_app imports physics_simulator.graph.yaml as `simulator`)
     res = _validate(REPO / "apps/physics_app/blueprint/main.graph.yaml")
     assert res.exit_code == 0 and "builds into a folder" not in res.output
+
+
+def test_only_an_integrated_graph_builds_as_a_system():
+    """A component's imports: are contract dependencies (frontend -> backend, auth_middleware -> jwt_provider):
+    `agr build` on it builds that component, not its imports."""
+    from appgraph.cli import _is_system
+    from appgraph.loader import load_domain
+    assert _is_system(load_domain(TODO / "main.graph.yaml"))
+    assert not _is_system(load_domain(TODO / "frontend.graph.yaml"))
+    assert not _is_system(load_domain(REPO / "apps/physics_app/blueprint/auth_middleware.graph.yaml"))
+    assert not _is_system(load_domain(TODO / "backend.graph.yaml"))

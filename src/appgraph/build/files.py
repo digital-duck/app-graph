@@ -26,7 +26,7 @@ def write_node_file(graph_yaml: str | Path, node: str, code: str, output_dir: st
     written (the file on disk is kept): {"written": false, "reason": ...}. tech_profile must be explicit: guessing it
     from the domain wrote jwt_provider's files to the wrong paths (2026-08-13)."""
     doc = blueprint.is_doc(graph_yaml, node)
-    text = clean(code, is_doc=doc)
+    text = clean(code, is_doc=blueprint.is_prose(graph_yaml, node))
     if doc and is_tool_call(text):
         _log.warning("SKIP WRITE: output for %s is a tool call, not a document; first 120 chars: %r", node, text[:120])
         return {"written": False, "path": "", "reason": f"skip: LLM output for {node} is a tool call, not a document — file not overwritten"}
@@ -96,7 +96,12 @@ def write_system_readme(system_yaml: str | Path, content: str, output_dir: str |
     if is_tool_call(text):
         _log.warning("SKIP WRITE: system README output is a tool call; first 120 chars: %r", text[:120])
         return ""
-    return _write(blueprint.system_readme_path(system_yaml, output_dir), text)
+    path = blueprint.system_readme_path(system_yaml, output_dir)
+    if not blueprint.has_system_readme_spec(system_yaml) and path.is_file():
+        # nothing to write it from: a hand-written README stays (physics_app's was replaced by a placeholder, 2026-11-30)
+        _log.warning("SKIP WRITE: %s declares no readme spec; keeping %s", system_yaml, path)
+        return ""
+    return _write(path, text)
 
 
 def inside(root: str | Path, rel: str | Path) -> Path | None:

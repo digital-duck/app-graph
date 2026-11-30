@@ -115,3 +115,18 @@ def test_a_failing_acceptance_test_ends_in_integration_failed(tmp_path):
     assert run.outputs["status"] == "integration_failed", run.outputs
     assert "FAIL" in run.outputs["integration"] and "contract broken" in run.outputs["integration"]
     assert (system.parent.parent / "README.md").exists()                              # written anyway, with the real status
+
+
+@needs_docker
+def test_a_system_without_applications_passes_on_its_components(tmp_path):
+    """physics_app's shape: components that are libraries, no HTTP server, no applications: nothing to integrate."""
+    system = todo_app(tmp_path)
+    data = yaml.safe_load(system.read_text())
+    data.pop("applications", None)
+    system.write_text(yaml.safe_dump(data, sort_keys=False))
+    assert blueprint.applications(system) == []
+    model = AppModel()
+    run = build_app(system, tmp_path, model)
+    assert run.outputs["status"] == "passed", run.outputs
+    assert "no applications declared" in run.outputs["integration"]
+    assert not any("HTTP-level acceptance test" in p for p in model.prompts)

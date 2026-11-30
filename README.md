@@ -117,7 +117,7 @@ A `blueprint:` block (schema v2.2) records the graph's provenance (`authored | b
 | Recipe | Used by | What it does |
 |---|---|---|
 | `build_component` | `build` on a component | For each node in build order: write its code, cache it, check the node and its edges, refine it once if needed. Then run the component's tests, and repair the node the failure points at, up to `--max-test-attempts` times. |
-| `build_app` | `build` on a system (a graph with `imports:`) | Uses `build_component` once per component. Then writes an acceptance test per application, runs them against the live backend in a container, and writes the README. Stops at the first component that fails. |
+| `build_app` | `build` on a system (an `integrated` graph with `imports:`) | Uses `build_component` once per component. Then writes an acceptance test per application, runs them against the live backend in a container, and writes the README. Stops at the first component that fails. |
 | `compile_blueprint` | `extract --llm` | Classifies the repo's shape, then drafts one blueprint or three (backend, frontend, main). Each draft is validated and repaired, then written. If no tech profile fits, it also writes a `TECH_PROFILE_DRAFT.md` for you to review. |
 
 All three follow the same rules:
