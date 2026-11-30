@@ -59,7 +59,7 @@ steps:
       resource: 'Folder::"output"'
       context_mapping: {write_ok: "json_get(@in_plan, 'write_ok')", profile: "json_get(@in_plan, 'profile')"}
       in: {plan: prepare.plan}
-  - why:     {solve: "'refused by policies/build.cedar: output_dir must be absolute and under your home or the temporary folder, and the profile one of python_fastapi, python_library, curriculum, vue_typescript (got ' + json_get(@in_plan, 'profile') + ')'", on: allowed.deny, in: {plan: prepare.plan}, out: text}
+  - why:     {solve: "'refused by policies/build.cedar: output_dir must be absolute and under your home or the temporary folder, and the profile one of python_fastapi, python_library, curriculum, python_package, vue_typescript (got ' + json_get(@in_plan, 'profile') + ')'", on: allowed.deny, in: {plan: prepare.plan}, out: text}
   - refused: {output: {manifest: why.text, tests: why.text, summary: why.text}, on: why, exit: refused}
 
   # the app's settings.yaml as a config module (app/config.py, src/config.ts), which generated code imports; graph-code
@@ -159,8 +159,8 @@ steps:
       steps:
         - project:
             node: SOLVE
-            in: {output_dir: $loop.output_dir}
-            ports: [trigger, complete, in_output_dir, out_project]
+            in: {output_dir: $loop.output_dir, component_graph: $loop.component_graph}
+            ports: [trigger, complete, in_output_dir, in_component_graph, out_project]
             out: project
             backend: subprocess
             command: ["python3", "-I", "-m", "appgraph.build.tool", "project_files"]
@@ -168,26 +168,28 @@ steps:
             timeout: 60
             label: Collect the component's files
         - files:    {solve: "json_get(@in_project, 'files')", in: {project: project.project}, out: files}
-        - is_vue:   {evaluate: "@in_tech_profile == 'vue_typescript'", in: {tech_profile: $loop.tech_profile}}
+        - selected: {solve: "json_get(@in_project, 'tests')", in: {project: project.project}, out: tests}
+        - image:    {solve: "json_get(@in_project, 'image')", in: {project: project.project}, out: image}
+        - is_vue:   {evaluate: "@in_tech_profile == 'vue_typescript' or @in_image == 'own'", in: {tech_profile: $loop.tech_profile, image: image.image}}
         - run_node:
             node: SOLVE
             on: is_vue.pass
-            in: {output_dir: $loop.output_dir}
-            ports: [trigger, complete, in_output_dir, out_result]
+            in: {output_dir: $loop.output_dir, component_graph: $loop.component_graph, tech_profile: $loop.tech_profile}
+            ports: [trigger, complete, in_output_dir, in_component_graph, in_tech_profile, out_result]
             out: result
             backend: subprocess
-            command: ["python3", "-I", "-m", "appgraph.build.tool", "run_node_tests"]
+            command: ["python3", "-I", "-m", "appgraph.build.tool", "run_image_tests"]
             env_passthrough: [HOME]          # the docker client finds its context in ~/.docker; the tests never see it
             out_type: JSON
             timeout: 1500
             memory_mb: 4096
             risky: true
-            label: Run the Vue tests in a container (an image per lockfile)
+            label: Run the tests in an image of their own (Vue, per lockfile; Python, per test_requirements)
         - run:
             node: SOLVE
             on: is_vue.fail
-            in: {files: files.files, tech_profile: $loop.tech_profile}
-            ports: [trigger, complete, in_files, in_tech_profile, out_result]
+            in: {files: files.files, tech_profile: $loop.tech_profile, tests: selected.tests}
+            ports: [trigger, complete, in_files, in_tech_profile, in_tests, out_result]
             out: result
             backend: subprocess
             command: ["python", "/usr/local/bin/appgraph-run-tests"]     # baked into the image (src/appgraph/docker/run_tests.py)

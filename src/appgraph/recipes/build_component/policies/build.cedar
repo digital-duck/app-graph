@@ -6,4 +6,4 @@ permit (
     principal == Service::"app-graph",
     action == Action::"build_component",
     resource
-) when { context.write_ok && ["python_fastapi", "python_library", "curriculum", "vue_typescript"].contains(context.profile) };
+) when { context.write_ok && ["python_fastapi", "python_library", "curriculum", "python_package", "vue_typescript"].contains(context.profile) };

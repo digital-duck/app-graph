@@ -16,7 +16,7 @@ import subprocess
 import sys
 import tempfile
 
-PY_PROFILES = ("python_fastapi", "python_library", "curriculum")
+PY_PROFILES = ("python_fastapi", "python_library", "curriculum", "python_package")
 
 
 def no_tests(message, returncode):
@@ -50,13 +50,17 @@ def write_project(files, root):
             f.write(text)
 
 
-def run(files, tech_profile, timeout=300):
+def run(files, tech_profile, timeout=300, tests=None):
     root = tempfile.mkdtemp(prefix="project-", dir=os.environ.get("TMPDIR", "/tmp"))
     write_project(files, root)
     if tech_profile in PY_PROFILES:
         if not os.path.isdir(os.path.join(root, "tests")):
             return no_tests("No tests/ directory in the project — nothing to verify.", 4)
-        cmd = [sys.executable, "-m", "pytest", "tests/", "--tb=short", "-q", "-p", "no:cacheprovider"]
+        # tests: the files the graph's verification names (test_scope: verification), else the whole tests/ folder
+        targets = [t for t in (tests or []) if os.path.isfile(os.path.join(root, t))]
+        if tests and not targets:
+            return no_tests(f"None of the selected test files exist: {', '.join(tests)}", 4)
+        cmd = [sys.executable, "-m", "pytest", *(targets or ["tests/"]), "--tb=short", "-q", "-p", "no:cacheprovider"]
     elif tech_profile == "vue_typescript":
         if not os.path.isfile(os.path.join(root, "package.json")):
             return no_tests("No package.json in the project — nothing to verify.", 254)
@@ -71,9 +75,23 @@ def run(files, tech_profile, timeout=300):
     return parse_test_output(proc.stdout + proc.stderr, proc.returncode)
 
 
+_FRAME_LINE = re.compile(r"^\s*(\S+\.py):\d+: in ", re.MULTILINE)
+
+
+def environment_error(output: str, returncode: int) -> bool:
+    """The suite could not even be collected and no traceback frame is in the project's own files: a broken test
+    environment (a plugin incompatible with pytest, a missing package), which no repair of generated code can fix."""
+    if returncode not in (2, 3, 4) or not ("ERROR collecting" in output or "INTERNALERROR" in output):
+        return False
+    frames = _FRAME_LINE.findall(output)
+    return bool(frames) and all(f.startswith(("/usr/", "/opt/")) or "site-packages" in f for f in frames)
+
+
 def with_status(result):
     if result.get("no_tests"):
         status = "no_tests"
+    elif environment_error(result.get("output", ""), result.get("returncode", 1)):
+        status = "env_error"
     elif result.get("returncode", 1) == 0 and result.get("failed", 1) == 0 and result.get("passed", 0) > 0:
         status = "passed"
     else:
@@ -84,4 +102,4 @@ def with_status(result):
 
 if __name__ == "__main__":
     data = json.load(sys.stdin)
-    print(json.dumps(with_status(run(data.get("files") or {}, data.get("tech_profile", "")))))
+    print(json.dumps(with_status(run(data.get("files") or {}, data.get("tech_profile", ""), tests=data.get("tests")))))

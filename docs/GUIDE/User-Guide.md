@@ -131,6 +131,44 @@ the component, and an import `id` may be any alias. `imports[].graph` is
 always relative to the file that declares it. Both layouts build the same
 way; `new-app` scaffolds the flat one.
 
+**One large component, written as parts.** A component too big for one
+graph (fief: one Python package of ~240 modules) can be split into part
+graphs that all build into the same folder. Unlike `imports:` (another
+component's exports, checked as contracts), parts are the same component:
+
+```yaml
+# blueprint/fief/app.graph.yaml          the whole component
+parts: [./core.graph.yaml, ./db.graph.yaml, ./models.graph.yaml, ...]
+
+# blueprint/fief/models.graph.yaml       one folder of it
+parts: [./app.graph.yaml]                # sees every node of the component
+test_scope: verification                 # run only the tests verification: names
+test_conftest: tests/conftest_layers.py  # in place of tests/conftest.py, for these tests
+test_requirements: requirements-test.txt # tests run in an image built from this file
+form:
+  nodes:
+    models_user:
+      file: fief/models/user.py          # the node's own path in the output folder
+      depends_on: [models_base, services_acr]   # nodes of any part, by id
+```
+
+- `parts:` merges the listed graphs' nodes, primitives and `verification:`
+  into one form graph, transitively, each file once; an id defined twice is
+  an error.
+- Building a part (`agr build blueprint/fief/models.graph.yaml`) builds its
+  own nodes and the nodes they need, from any part, and runs the tests of
+  every node it built. A graph that defines no nodes itself (`app.graph.yaml`)
+  builds everything. `appgraph order` shows the same set.
+- A `verification:` entry may list `needs: [node, ...]`, the nodes its test
+  imports (directly or through shared test helpers); a part runs the test
+  only once all of them are built.
+- `file:` names a node's file (otherwise the per-app table or `app/<id>.py`).
+- `test_requirements:` gives the component's tests an image of their own,
+  `appgraph-verify-py:<hash>`, built once on top of the shared image, for
+  pinned dependencies the shared image lacks.
+
+`apps/fief/PLAN.md` is the worked example.
+
 ---
 
 ## Command reference
@@ -501,7 +539,7 @@ meaning-drift directly (`appgraph/judge.py`: one dd-llm call with
 or missing rationale should score near 1.
 
 ```bash
-appgraph drift apps/fief/blueprint/backend.graph.yaml apps/fief/blueprint/backend.graph.yaml \
+appgraph drift tests/fixtures/fief_draft/blueprint/backend.graph.yaml tests/fixtures/fief_draft/blueprint/backend.graph.yaml \
   --llm claude_cli:claude-sonnet-5-5 --llm-timeout 300
 ```
 
@@ -612,6 +650,11 @@ after a batch of manual edits, before committing.
   output, and the log has every prompt and reply. **`refused`** — choose an
   output folder under your home. **`needs Docker`/image errors** — build the
   `appgraph-verify:py3.12` image (see Install).
+- **`build` ends `failed` with status `env_error`** — the suite could not
+  even be collected and the traceback never reaches the project's own files
+  (a pytest plugin incompatible with the installed pytest, a missing
+  package): the test environment is broken, so no node is repaired. Fix the
+  image or the component's `test_requirements` file.
 - **`build` ends `no_tests`** — the component's output folder has no test
   suite (see `build` above); a Vue component may only be missing its
   `package-lock.json` (run `npm install` there once).

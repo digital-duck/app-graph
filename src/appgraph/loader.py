@@ -123,7 +123,56 @@ def load_domain(yaml_path: str | Path) -> GraphDomain:
     raw = interpolate(raw, load_settings(yaml_path))
 
     data = _normalize_flat_v1(raw) if _is_flat_v1(raw) else raw
+    if data.get("parts"):
+        data = _merge_parts(data, yaml_path)
     return _build_graph_domain(data, path=str(yaml_path))
+
+
+def _read_part(path: Path) -> dict:
+    with path.open(encoding="utf-8") as fh:
+        raw = yaml.safe_load(fh)
+    if not isinstance(raw, dict):
+        raise ToolFailed(f"Empty or non-dict YAML: {path}")
+    return interpolate(raw, load_settings(path))
+
+
+def _merge_parts(data: dict, yaml_path: Path) -> dict:
+    """One component written as several graphs: `parts: [./core.graph.yaml, ...]` merges each part's form.primitives,
+    form.nodes and verification: into this graph, transitively (a part's own parts too, each file once). The result is one
+    form graph: a node depends on a node of another part by its plain id, and the component is built into one folder.
+    Unlike imports: (another component's exports, as contract stubs), parts are the same component. A node id defined in
+    two files is an error."""
+    merged = dict(data)
+    form = dict(merged.get("form") or {})
+    prims, nodes = dict(form.get("primitives") or {}), dict(form.get("nodes") or {})
+    verification = list(merged.get("verification") or [])
+    owner = {n: str(yaml_path) for n in [*prims, *nodes]}
+    seen = {yaml_path.resolve()}
+
+    def visit(entries: list, base: Path) -> None:
+        for entry in entries or []:
+            rel = entry.get("graph") if isinstance(entry, dict) else entry
+            path = (base / str(rel)).resolve()
+            if path in seen:
+                continue
+            seen.add(path)
+            if not path.is_file():
+                raise ToolFailed(f"{yaml_path}: part {rel!r} not found ({path})")
+            part = _read_part(path)
+            visit(part.get("parts") or [], path.parent)          # its prerequisites first
+            pform = part.get("form") or {}
+            for table, into in ((pform.get("primitives") or {}, prims), (pform.get("nodes") or {}, nodes)):
+                for nid, ndata in table.items():
+                    if nid in owner:
+                        raise ToolFailed(f"node {nid!r} is defined in both {owner[nid]} and {path}")
+                    owner[nid] = str(path)
+                    into[nid] = ndata
+            verification.extend(part.get("verification") or [])
+
+    visit(merged.get("parts") or [], yaml_path.parent)
+    form["primitives"], form["nodes"] = prims, nodes
+    merged["form"], merged["verification"] = form, verification
+    return merged
 
 
 # ---------------------------------------------------------------------------

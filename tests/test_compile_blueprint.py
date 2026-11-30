@@ -15,8 +15,9 @@ from appgraph.build.compile import validate_blueprint_yaml
 from appgraph.run import RecipeError, run_recipe
 
 REPO = Path(__file__).parent.parent
-FIEF = REPO / "apps/fief"
-BP = {n: (FIEF / f"blueprint/{n}.graph.yaml").read_text() for n in ("backend", "frontend", "main", "component")}
+FIEF = REPO / "apps/fief"                                   # the extraction's analysis.json and source_context.txt
+DRAFT = Path(__file__).parent / "fixtures/fief_draft"        # the 2026-08-15 draft blueprints, the scripted model's replies
+BP = {n: (DRAFT / f"blueprint/{n}.graph.yaml").read_text() for n in ("backend", "frontend", "main", "component")}
 # intent mode has no settings folder, so a ${{ settings.KEY }} reference cannot resolve there (as in graph-code)
 BP["plain"] = re.sub(r"\$\{\{ settings\.\w+ \}\}", "8000", BP["backend"])
 
@@ -57,7 +58,7 @@ def compile_(tmp_path, model, **inputs):
 def extraction_inputs(tmp_path):
     bp = tmp_path / "out/blueprint"
     bp.mkdir(parents=True)
-    shutil.copy2(FIEF / "blueprint/settings.yaml", bp / "settings.yaml")
+    shutil.copy2(DRAFT / "blueprint/settings.yaml", bp / "settings.yaml")
     return bp, {"mode": "extraction", "analysis_json": (FIEF / "analysis.json").read_text(),
                 "source_context": (FIEF / "source_context.txt").read_text()[:4000], "app_name": "fief",
                 "output_dir": str(bp), "output_path": str(bp / "component.graph.yaml")}
