@@ -85,8 +85,7 @@ form:
       spec:
         interface: |
           Output: README.md at the system root (the same directory as this graph.yaml,
-          or --output_dir when integrate_system.spl was run with one — see
-          docs/DEV/BUILD/README.md §12.1/§12.4) — plain Markdown, not code.
+          or the build's --output-dir when one was given) — plain Markdown, not code.
         contract: |
           Must include, as Markdown sections:
           - Title + one-paragraph description of the whole app (Vue frontend + FastAPI
@@ -94,8 +93,7 @@ form:
           - Architecture: frontend (:5173) calls backend (:8000) over REST, CORS enabled —
             one sentence, link to each component's own README.md for its own setup/run/test
             instructions rather than repeating them
-          - Running the full system: build it (`spl3 run spl/build_app.spl ...`, see
-            docs/DEV/BUILD/README.md §12.1), then start backend and frontend together
+          - Running the full system: build it from the app-graph repo root (`appgraph build apps/todo/blueprint/main.graph.yaml`), then start backend and frontend together
           - Applications: one line per application from this graph's `applications:` block
             (create_todo, list_todos, toggle_todo, delete_todo, manage_todo_list) — the
             user-facing capabilities, not implementation detail

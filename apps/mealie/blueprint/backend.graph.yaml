@@ -306,6 +306,7 @@ form:
             food:      Mapped[str | None]   = mapped_column(String)
             note:      Mapped[str | None]   = mapped_column(String)
             display:   Mapped[str]          = mapped_column(String, default="")
+            position:  Mapped[int]          = mapped_column(Integer, default=0)  # for ordering: the id is a random UUID
 
           class RecipeInstructionModel(Base):  # maps to RecipeStep schema
             __tablename__ = "recipe_instructions"
@@ -350,7 +351,7 @@ form:
 
             # One-to-many child relationships
             recipe_ingredient:    relationship("RecipeIngredientModel",  back_populates="recipe",
-                                               cascade="all, delete-orphan", order_by="RecipeIngredientModel.id")
+                                               cascade="all, delete-orphan", order_by="RecipeIngredientModel.position")
             recipe_instructions:  relationship("RecipeInstructionModel", back_populates="recipe",
                                                cascade="all, delete-orphan", order_by="RecipeInstructionModel.position")
             notes:                relationship("RecipeNoteModel",         back_populates="recipe",
@@ -474,7 +475,8 @@ form:
             - update scalar fields (name, description, prep_time, cook_time, total_time, recipe_yield)
             - replace tags: row.tags = [db.get(TagModel, t.id) or get_by_slug(t.slug) for t in data.tags]
             - replace recipe_category: similar
-            - replace recipe_ingredient: delete existing rows; insert new RecipeIngredientModel rows
+            - replace recipe_ingredient: delete existing; insert new in order (set position=idx), so
+              GET returns them in the order sent (ordering by the UUID id shuffled them)
             - replace recipe_instructions: delete existing; insert new in order (set position=idx)
             - replace notes: delete existing; insert new RecipeNoteModel rows
             - db.commit(); db.refresh(); return Recipe.model_validate(row)

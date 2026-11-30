@@ -1,6 +1,0 @@
-{
-  "node": "db_connection",
-  "tech_profile": "python_fastapi",
-  "cached_at": "2026-11-30T01:34:33.935140+00:00",
-  "code": "```python\nfrom __future__ import annotations\n\nfrom collections.abc import Generator\n\nfrom sqlalchemy import create_engine\nfrom sqlalchemy.orm import DeclarativeBase, Session, sessionmaker\n\nDATABASE_URL = \"sqlite:///./todos.db\"\n\n# SQLite connections are bound to their creating thread by default; FastAPI runs sync deps in a threadpool.\nengine = create_engine(DATABASE_URL, connect_args={\"check_same_thread\": False})\n\nSessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)\n\n\nclass Base(DeclarativeBase):\n    pass\n\n\ndef get_db() -> Generator[Session, None, None]:\n    db = SessionLocal()\n    try:\n        yield db\n    finally:\n        db.close()\n```"
-}

@@ -226,6 +226,13 @@ form:
 
           DATABASE_URL = "sqlite:///./conduit.db"
           engine = create_engine(DATABASE_URL, connect_args={"check_same_thread": False})
+
+          @event.listens_for(Engine, "connect")      # from sqlalchemy import event; from sqlalchemy.engine import Engine
+          def _sqlite_foreign_keys(dbapi_connection, connection_record):
+              cursor = dbapi_connection.cursor()
+              cursor.execute("PRAGMA foreign_keys=ON")
+              cursor.close()
+
           SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
           Base = declarative_base()
 
@@ -238,6 +245,9 @@ form:
         contract: |
           DATABASE_URL = "sqlite:///./conduit.db"
           `check_same_thread=False` required for SQLite with FastAPI.
+          Foreign keys ON for every connection (the listener above, on `Engine` so test engines get it too):
+          SQLite ignores `ondelete="CASCADE"` without it, so deleting an article left its articles_to_tags and
+          favorites rows behind, and the next article to reuse that id inherited the old tags.
           `Base` from `declarative_base()` (legacy-style; compatible with existing GDW node pattern).
           `get_db()` uses try/finally to ensure session close.
           Exports: engine, SessionLocal, Base, get_db
@@ -460,7 +470,7 @@ form:
       kind: module
       defines: |
         - FastAPI dependency functions: JWT decode → required or optional current user
-      composed_of: [user_orm_model, security_module, data_schema, fastapi]
+      composed_of: [user_orm_model, security_module, db_connection, fastapi]   # what its interface imports: app.models.users, app.security, app.database
       tier: 3
       spec:
         interface: |

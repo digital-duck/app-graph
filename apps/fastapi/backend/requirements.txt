@@ -1,0 +1,16 @@
+Looking at the spec, I need to generate a `requirements.txt` file at the component root.
+
+Let me check the project structure first to determine the correct path.
+
+The spec says to output `requirements.txt` at the component root (NOT under `app/`). Looking at the git status, I can see there's an `apps/fastapi/` directory. I'll write the file there.
+
+```
+fastapi>=0.111.0
+sqlalchemy>=2.0.0
+pydantic>=2.0.0
+uvicorn[standard]>=0.29.0
+pytest>=8.0.0
+httpx>=0.27.0
+```
+
+Writing this to `apps/fastapi/requirements.txt`.

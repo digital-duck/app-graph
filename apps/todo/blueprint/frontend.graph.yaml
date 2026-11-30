@@ -110,9 +110,10 @@ form:
           - props: { todo: Todo }
           - emits: toggle(id: number), delete(id: number)
         contract: |
-          - renders title
-          - checkbox reflects completed
-          - buttons emit correct events
+          - renders title in a <span>, which carries the CSS class `completed` exactly when
+            todo.completed is true (styled as struck through)
+          - checkbox reflects completed; changing it emits toggle(id), the only way to toggle
+          - exactly one button, Delete, which emits delete(id); no separate Toggle button
       verification:
         node: |
           - vitest: renders with valid props
@@ -205,12 +206,15 @@ form:
         contract: |
           Must include, as Markdown sections:
           - Title + one-paragraph description of what this frontend does
-          - Prerequisites: Node.js version, how to install dependencies (npm install)
+          - Prerequisites: Node.js 22.12 or newer (vitest 5 requires ^22.12 or ^24; vite 8 requires
+            ^20.19 or >=22.12), how to install dependencies (npm install)
           - Running the dev server: exact command (npm run dev) and the default URL/port
             (http://localhost:5173), and that it expects the backend at http://localhost:8000
           - Running tests: exact command (npm test)
           - Component summary: list each component (TodoItem, TodoList, App) with a one-line
-            description of its role
+            description of its role, as the specs above define it: TodoItem is presentational
+            (props + emits); TodoList takes no props, fetches todos on mount and owns the list
+            and every api_client call; App only mounts TodoList
         content_outline: |
           # <Component name>
           One paragraph description.

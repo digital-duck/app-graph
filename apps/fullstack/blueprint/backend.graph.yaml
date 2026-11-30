@@ -213,6 +213,12 @@ form:
           DATABASE_URL = "sqlite:///./fullstack.db"
           engine = create_engine(DATABASE_URL, connect_args={"check_same_thread": False})
 
+          @event.listens_for(Engine, "connect")      # from sqlalchemy import event; from sqlalchemy.engine import Engine
+          def _sqlite_foreign_keys(dbapi_connection, connection_record):
+              cursor = dbapi_connection.cursor()
+              cursor.execute("PRAGMA foreign_keys=ON")
+              cursor.close()
+
           class Base(DeclarativeBase): pass
 
           def get_db() -> Generator[Session, None, None]:
@@ -222,6 +228,9 @@ form:
           SessionDep = Annotated[Session, Depends(get_db)]
         contract: |
           `check_same_thread=False` required for SQLite with FastAPI.
+          Foreign keys ON for every connection (the listener above, on `Engine` so test engines get it too):
+          SQLite ignores `ondelete="CASCADE"` on item.owner_id without it. The ORM's delete-orphan cascade
+          covers deletes made through a session; this makes the database enforce the same rule.
           `Base` from `DeclarativeBase` (SQLAlchemy 2.0 style, not legacy `declarative_base()`).
           `get_db` uses context manager `with Session(engine) as session` — not try/finally.
           `SessionDep` type alias exported so route functions can use it as a type annotation.

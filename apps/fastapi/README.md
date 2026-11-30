@@ -1,70 +1,32 @@
-# FastAPI App
+# Item CRUD API
 
-A FastAPI + SQLAlchemy 2.0 Item CRUD API — a single FastAPI backend persisted to SQLite, no frontend component. It manages one entity, Item, with an Integer autoincrement primary key and a DB-level unique constraint on `name`, exposed via a dual lookup axis (by id and by name) and 409-on-conflict checks on both create and update. This is the smallest of the ported reference apps, migrated from the `example-fastapi-sqlachemy-pytest` (Tim Hughes) example.
+A small REST service for managing items. Each item has an integer primary key (`id`) and a `name` with a unique constraint. Items can be created, listed, updated and deleted, and a single item can be fetched either by its `id` or by its `name`.
 
 ## Status
 
-See [apps/README.md](../README.md)'s `fastapi` row for build/test history. This README's build/run instructions reflect the 2026-08-14 framework refactor (`docs/DEV/BUILD/refactoring-plan-v1.md`) — app-scoped `settings.yaml`, de-prefixed backend node ids (`item_schemas`→`data_schema`, `orm_models`→`orm_model`) — which has not yet been verified against a real `appgraph build` for this app.
+Acceptance-test results from the most recent integration run (application: `backend`):
+
+- PASS user_creates_item
+- PASS user_lists_items
+- PASS user_reads_item_by_id
+- PASS user_reads_item_by_name
+- PASS user_updates_item
+- PASS user_deletes_item
 
 ## Architecture
 
-A single FastAPI backend (port **8005**) with no frontend — CORS is left open (`allow_origins=["*"]`) since there's no fixed frontend origin to allow-list. See [backend/README.md](backend/README.md) for the backend's own setup, run, and test instructions. The port is defined once in [blueprint/settings.yaml](blueprint/settings.yaml) and referenced from every `*.graph.yaml` as `${{ settings.KEY }}`.
+A single FastAPI backend serves the API at `http://localhost:8005`, and there is no frontend. For its own setup, run and test instructions, see the [backend README](backend/README.md).
 
 ## Running the full system
 
-**1. Build** — generate and install the backend from the graph:
+1. From the app-graph repo root, build the system:
 
-```bash
-appgraph build apps/fastapi/blueprint/main.graph.yaml \
-    --llm claude_cli
-```
+   ```bash
+   appgraph build apps/fastapi/blueprint/main.graph.yaml
+   ```
 
-To generate a fresh copy of the app into a new directory instead of overwriting
-`apps/fastapi/backend` in place, add `--output-dir`:
-
-```bash
-appgraph build apps/fastapi/blueprint/main.graph.yaml \
-    --output-dir apps/fastapi-v2 \
-    --llm claude_cli \
-    2>&1 | tee "build-$(date +%Y-%m-%d-%H-%M-%S).log"
-```
-
-The `tee` keeps the console output live while also capturing it to a
-timestamped file — useful since a failed build's real
-error (e.g. a `pytest`/SQLAlchemy traceback) often scrolls past the terminal
-buffer before you can read it, and the run's own log (path printed as `[build] log:`
-at the end) captures the recipe trace but not the raw stdout.
-
-The component is then written to `{output-dir}/backend/` — i.e.
-`apps/fastapi-v2/backend/` for the command above — leaving the existing
-`apps/fastapi/backend` untouched.
-
-Run `appgraph build -h` for all build options (`--max-llm-calls`, `--max-test-attempts`, `--no-cache`, ...); `appgraph validate fastapi/blueprint/main.graph.yaml` checks the blueprints first.
-
-**If a rebuild is needed after editing the blueprint** (e.g. iterating on a spec fix), clear the
-cache and any stale runtime SQLite files first, so the fix is guaranteed to actually regenerate
-rather than serve a stale cache hit:
-
-```bash
-rm -rf apps/fastapi-v2/backend/.agr_cache
-rm -f apps/fastapi-v2/backend/*.db
-```
-
-**2. Start the backend:**
-
-```bash
-cd backend
-uvicorn app.main:app --reload --port 8005
-```
-
-The API is then available at <http://localhost:8005>, with OpenAPI docs at `/docs`.
+2. Start the backend, following the run instructions in the [backend README](backend/README.md). Once it is up, the API is available at `http://localhost:8005`.
 
 ## Applications
 
-- **user_creates_item** — `POST /api/v1/items/` creates a named item; 409 on duplicate name
-- **user_lists_items** — `GET /api/v1/items/` returns a paginated list of items
-- **user_reads_item_by_id** — `GET /api/v1/items/{item_id}` returns a single item by integer id
-- **user_reads_item_by_name** — `GET /api/v1/items/by-name/{name}` returns a single item by unique name
-- **user_updates_item** — `PUT /api/v1/items/{item_id}` updates name and/or description
-- **user_deletes_item** — `DELETE /api/v1/items/{item_id}` removes an item
-- **manage_items** — full item lifecycle: create → list → get by name → update → delete
+- **backend**: FastAPI service on port 8005 that provides Item CRUD with lookup by id and by name. See [backend/README.md](backend/README.md).

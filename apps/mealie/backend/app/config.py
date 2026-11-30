@@ -1,0 +1,4 @@
+from __future__ import annotations
+
+BACKEND_FASTAPI_PORT = 8003
+FRONTEND_VITE_PORT = 5176

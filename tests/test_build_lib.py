@@ -9,6 +9,11 @@ import pytest
 
 from appgraph.build import blueprint, cache, compile as bcompile, files, text, verify
 
+
+def nx_ancestors(graph, node):
+    import networkx as nx
+    return nx.ancestors(graph.form_graph, node)
+
 REPO = Path(__file__).parent.parent
 TODO = REPO / "apps/todo/blueprint"
 BACKEND = TODO / "backend.graph.yaml"
@@ -77,11 +82,41 @@ class TestBlueprint:
         ctx = blueprint.node_context(BACKEND, "crud_operations", FIXTURE)
         assert "# app/models.py" in ctx and "# app/schemas.py" in ctx
 
+    @pytest.mark.parametrize("where", ["apps/unregistered/blueprint", "elsewhere/blueprint"])
+    def test_context_and_repair_without_node_files(self, tmp_path, where):
+        """An app with no NODE_FILES entry, or a blueprint outside apps/: deps are read where the writer put them."""
+        graph = tmp_path / where / "backend.graph.yaml"
+        shutil.copytree(TODO, graph.parent)
+        out = tmp_path / "out"
+        assert blueprint.node_rel_path(graph, "orm_model") == "app/orm_model.py"
+        for dep in ("orm_model", "data_schema"):
+            (out / "app").mkdir(parents=True, exist_ok=True)
+            (out / blueprint.node_rel_path(graph, dep)).write_text(f"# {dep} code\n")
+        ctx = blueprint.node_context(graph, "crud_operations", out)
+        assert "# app/orm_model.py\n# orm_model code" in ctx and "# app/data_schema.py" in ctx
+        trace = 'File "app/crud_operations.py", line 3\nFile "app/orm_model.py", line 9\nImportError: X'
+        assert blueprint.identify_broken_node(graph, trace) == "orm_model"
+
     def test_identify_broken_node(self):
         assert blueprint.identify_broken_node(BACKEND, "FAILED tests/test_crud.py::test_x") == "crud_operations"
         trace = 'File "app/main.py", line 3\nFile "app/models.py", line 9\nImportError: TodoSchema'
         assert blueprint.identify_broken_node(BACKEND, trace) == "orm_model"
         assert blueprint.identify_broken_node(BACKEND, "something else") == "api_routes"
+        # the module named in the ImportError message is the one imported from, not the broken importer
+        trace = ("tests/conftest.py:11: in <module>\n    from app.main import app\napp/main.py:8: in <module>\n"
+                 "    from app.crud import (\nE   ImportError: cannot import name 'create_card' from 'app.crud' "
+                 "(/tmp/project-w18zchk8/app/crud.py)")
+        assert blueprint.identify_broken_node(BACKEND, trace) == "api_routes"
+        # vitest names the component under test; the last path in the output (TodoList.vue) is not it
+        front = TODO / "frontend.graph.yaml"
+        vitest = (" FAIL  tests/TodoItem.spec.ts > TodoItem > emits delete with correct id on button click\n"
+                  " ❯ Proxy._sfc_render src/components/TodoList.vue:18:22")
+        assert blueprint.identify_broken_node(front, vitest) == "item_component"
+        coloured = ("\x1b[41m\x1b[1m FAIL \x1b[22m\x1b[49m tests/TodoItem.spec.ts\x1b[2m > \x1b[22mTodoItem\n"
+                    " \x1b[32m✓\x1b[39m src/components/TodoList.vue")
+        assert blueprint.identify_broken_node(front, coloured) == "item_component"     # vitest 5 output
+        # ...unless the module imported from promises that name in its own spec: then it is the broken one
+        assert blueprint.identify_broken_node(BACKEND, trace.replace("create_card", "toggle_todo")) == "crud_operations"
 
     def test_components_of_a_system(self, tmp_path):
         comps = blueprint.components(TODO / "main.graph.yaml")
@@ -112,6 +147,73 @@ class TestCache:
         for node in ["db_connection", "data_schema", "orm_model", "crud_operations", "api_routes"]:
             code = cache.get(BACKEND, node, blueprint.node_spec(BACKEND, node), "python_fastapi", FIXTURE)
             assert text.clean(code, is_doc=False) == (FIXTURE / blueprint.node_rel_path(BACKEND, node)).read_text()
+
+    def test_refused_output_is_not_cached(self, tmp_path):
+        """A reply that is not code (a stray tool call) is neither written nor cached, so the next build asks again."""
+        from appgraph.build import steps
+        junk = '<invoke name="Glob">\n<parameter name="pattern">**/api.ts</parameter>\n</invoke>'
+        rnd = {"node": "crud_operations", "hit": False, "spec_key": "spec"}
+        out = steps.store(str(BACKEND), rnd, junk, "python_fastapi", str(tmp_path))
+        assert not out["written"] and not (tmp_path / ".agr_cache").exists()
+
+    def test_tool_call_is_not_written_as_a_document(self, tmp_path):
+        """A Write call is unwrapped to its content; any other tool call is refused, for a doc node and the system README."""
+        bash = '<invoke name="Bash">\n<parameter name="command">ls -la</parameter>\n</invoke>'
+        assert not files.write_node_file(BACKEND, "readme", bash, tmp_path, "python_fastapi")["written"]
+        assert files.write_system_readme(TODO / "main.graph.yaml", bash, tmp_path) == ""
+        assert not (tmp_path / "README.md").exists()
+        write = '<invoke name="Write">\n<parameter name="content"># Todo API\n\nText.</parameter>\n</invoke>'
+        assert files.write_node_file(BACKEND, "readme", write, tmp_path, "python_fastapi")["written"]
+        assert (tmp_path / "README.md").read_text().startswith("# Todo API")
+
+    def test_repaired_code_is_cached_only_after_a_pass(self, tmp_path):
+        """A repair the tests accepted is kept for the next build; after a failing run nothing is cached."""
+        from appgraph.build import steps
+        out = tmp_path / "out"
+        shutil.copytree(FIXTURE, out)
+        for n in blueprint.order(BACKEND):      # what a build's node loop does first: every lookup, under its chained key
+            cache.get(BACKEND, n, cache.chained_spec(BACKEND, n, "python_fastapi"), "python_fastapi", out,
+                      legacy_spec=blueprint.node_spec(BACKEND, n))
+        spec = cache.chained_spec(BACKEND, "crud_operations", "python_fastapi")
+        crud = out / "app/crud.py"
+        repaired = crud.read_text() + "\n# repaired\n"
+        cache.put("crud_operations", "def broken(): ...", spec, "python_fastapi", out)   # the bad cached version
+        crud.write_text(repaired)                                                          # what the repair wrote
+        failed = {"passed": 0, "failed": 1, "returncode": 1, "collected": 1, "output": "FAILED"}
+        steps.build_summary(str(BACKEND), "python_fastapi", str(out), "", failed, str(tmp_path / "logs"))
+        assert cache.get(BACKEND, "crud_operations", spec, "python_fastapi", out) == "def broken(): ..."
+        passed = {"passed": 3, "failed": 0, "returncode": 0, "collected": 3, "output": ""}
+        res = steps.build_summary(str(BACKEND), "python_fastapi", str(out), "", passed, str(tmp_path / "logs"))
+        assert cache.get(BACKEND, "crud_operations", spec, "python_fastapi", out) == repaired
+        assert "repaired code kept for the next build: crud_operations" in Path(res["path"]).read_text()
+        assert steps.cache_passing_code(str(BACKEND), str(out), "python_fastapi") == []         # now in step
+
+    def test_a_spec_edit_misses_that_node_and_its_dependents_only(self, app):
+        """Keys chain through composed_of/depends_on: editing data_schema changes its key and every key downstream."""
+        before = {n: cache.key(n, cache.chained_spec(app, n, "python_fastapi"), "python_fastapi") for n in blueprint.order(app)}
+        assert before["db_connection"] == cache.key("db_connection", blueprint.node_spec(app, "db_connection"), "python_fastapi")
+        text = app.read_text()
+        app.write_text(text.replace("ToggleRequest(completed: bool)", "ToggleRequest(completed: bool)  # edited", 1))
+        assert text != app.read_text()
+        cache._chained.cache_clear(); blueprint._GRAPH_CACHE.clear()
+        after = {n: cache.key(n, cache.chained_spec(app, n, "python_fastapi"), "python_fastapi") for n in blueprint.order(app)}
+        changed = {n for n in before if before[n] != after[n]}
+        graph = blueprint.load(app)
+        downstream = {"data_schema"} | {n for n in before if "data_schema" in nx_ancestors(graph, n)}
+        assert changed == downstream and "db_connection" not in changed and "api_routes" in changed
+
+    def test_old_spec_only_keys_are_read_once(self, tmp_path):
+        """A cache from before chained keys is used on the first build, re-filed, and then no longer consulted."""
+        spec = blueprint.node_spec(BACKEND, "crud_operations")
+        chained = cache.chained_spec(BACKEND, "crud_operations", "python_fastapi")
+        assert chained != spec
+        cache.put("crud_operations", "old code", spec, "python_fastapi", tmp_path)
+        assert cache.get(BACKEND, "crud_operations", chained, "python_fastapi", tmp_path, legacy_spec=spec) == "old code"
+        assert cache.get(BACKEND, "crud_operations", chained, "python_fastapi", tmp_path) == "old code"   # re-filed
+        cache.mark_current(tmp_path)
+        cache.put("crud_operations", "older code", spec, "python_fastapi", tmp_path)
+        other = chained + " changed upstream"
+        assert cache.get(BACKEND, "crud_operations", other, "python_fastapi", tmp_path, legacy_spec=spec) is None
 
     def test_put_get_and_misses(self, tmp_path):
         k = cache.put("orm_model", "code", "spec", "python_fastapi", tmp_path)
@@ -156,6 +258,13 @@ class TestVerify:
         good = (FIXTURE / "app/crud.py").read_text()
         assert verify.verify_edges(BACKEND, "crud_operations", good) == "ok"
         assert verify.verify_edges(BACKEND, "crud_operations", "x = 1").startswith("fail: missing references")
+
+    def test_verify_edges_names_only_this_apps_symbols(self):
+        """The shared DEP_SYMBOLS lists hold every app's names; the feedback must not hand them to the model."""
+        fb = verify.verify_edges(REPO / "apps/fastapi/blueprint/backend.graph.yaml", "api_routes", "x = 1")
+        assert fb.startswith("fail: missing references")
+        for foreign in ("create_card", "create_todo", "get_expenses", "TodoCreate", "CardCreate"):
+            assert foreign not in fb, foreign
 
     @pytest.mark.parametrize("out,rc,status", [
         ("22 passed in 1.0s", 0, "passed"),

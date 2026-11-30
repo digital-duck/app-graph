@@ -93,15 +93,34 @@ def verify_edges(graph_yaml: str | Path, node: str, code: str) -> str:
     if blueprint.is_doc(graph_yaml, node):
         return "ok"
     graph = blueprint.load(graph_yaml)
-    overrides = APP_SCOPED_DEP_SYMBOLS.get(blueprint.app_name(graph_yaml), {})
+    overrides = APP_SCOPED_DEP_SYMBOLS.get(blueprint.app_name(graph_yaml), {}) if "apps" in Path(graph_yaml).resolve().parts else {}
     missing = []
     for dep in blueprint.node_deps(graph, node):
         if dep in graph.primitives:
             continue
-        symbols = overrides.get(dep) or DEP_SYMBOLS.get(dep, [dep])
+        symbols = overrides.get(dep) or expected_symbols(graph_yaml, graph, dep)
         if not any(s in code for s in symbols):
-            missing.append(f"{dep} (expected one of: {symbols})")
+            shown = symbols[:12] + (["..."] if len(symbols) > 12 else [])
+            missing.append(f"{dep} (expected one of: {shown})")
     return f"fail: missing references to dependencies: {', '.join(missing)}" if missing else "ok"
+
+
+_EXPORT = re.compile(r"\b(?:export\s+(?:default\s+)?(?:async\s+)?(?:const|let|function|interface|type|class|enum)|def|class)\s+([A-Za-z_]\w*)")
+
+
+def expected_symbols(graph_yaml: str | Path, graph: Any, dep: str) -> list[str]:
+    """What referencing `dep` looks like, from this app's own blueprint: the DEP_SYMBOLS names its spec mentions, the
+    names its spec interface exports, and its module name. The shared DEP_SYMBOLS lists merge every app's names: used
+    whole, conduit's ConduitApp could never pass (api_client's list is todo/expense/kanban names), and naming them in the
+    feedback made the model import other apps' symbols (kanban's create_card in fastapi's main.py, 2026-11-30)."""
+    ndata = graph.nodes.get(dep) or {}
+    text = f"{ndata.get('defines') or ''} {blueprint.node_spec(graph_yaml, dep)}"
+    found = [s for s in DEP_SYMBOLS.get(dep, []) if re.search(rf"\b{re.escape(s)}\b", text)]
+    found += [s for s in _EXPORT.findall(text) if s not in found]
+    stem = Path(blueprint.node_rel_path(graph_yaml, dep)).stem
+    if stem and stem not in found and stem.lower() not in ("readme", "index", "main", "__init__"):
+        found.append(stem)
+    return list(dict.fromkeys(found)) or DEP_SYMBOLS.get(dep, [dep])
 
 
 # ── the component test suite ───────────────────────────────────────────────────────────────────────────────────────────

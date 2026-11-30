@@ -1,90 +1,50 @@
 # Fullstack App
 
-A full-stack FastAPI + Vue 3 template with JWT authentication, RBAC (a superuser flag), user management, and owner-scoped items CRUD. It's the first app in this family with authentication — self-registration, login, password hashing/reset, and per-user data scoping — layered on top of the CRUD pattern established by `todo`/`kanban`. Scope (per the source app's own BRIEF.md): auth + users + items, no Alembic migrations, no real email sending, no Playwright E2E.
+A fullstack web application built with a Vue frontend, a FastAPI backend, and a SQLite database. Users authenticate with JWT bearer tokens and can register, log in, manage their own items, and reset a forgotten password. Superusers get additional administrative capabilities for managing other users.
 
 ## Status
 
-See [apps/README.md](../README.md)'s `fullstack` row for build/test history. This README's build/run instructions reflect the 2026-08-14 framework refactor (`docs/DEV/BUILD/refactoring-plan-v1.md`) — app-scoped `settings.yaml`, de-prefixed backend node ids (`auth_schemas`→`data_schema`, `orm_models`→`orm_model`), and the `app/config.py`-based CORS wiring — which has not yet been verified against a real `appgraph build` for this app (it was originally built before the refactor existed).
+Results of the most recent integration acceptance run:
+
+- PASS user_registers
+- PASS user_logs_in
+- PASS user_manages_items
+- PASS superuser_manages_users
+- PASS user_resets_password
 
 ## Architecture
 
-The Vue.js frontend (port **5177**) communicates with the FastAPI backend (port **8004**) over REST, with CORS enabled on the backend; see [backend/README.md](backend/README.md) and [frontend/README.md](frontend/README.md) for each component's own setup, run, and test instructions. Ports are defined once in [blueprint/settings.yaml](blueprint/settings.yaml) and referenced from every `*.graph.yaml` as `${{ settings.KEY }}`.
+The Vue frontend (`:5177`) calls the FastAPI backend (`:8004`) over REST under `/api/v1`, with CORS enabled and JWT bearer authentication; see each component's own README for its setup, run, and test instructions:
+
+- Frontend: [`frontend/README.md`](frontend/README.md)
+- Backend: [`backend/README.md`](backend/README.md)
 
 ## Running the full system
 
-**1. Build** — generate and install both components from the graph:
+1. Build the system from the app-graph repo root:
 
-```bash
-appgraph build apps/fullstack/blueprint/main.graph.yaml \
-    --llm claude_cli
-```
+   ```bash
+   appgraph build apps/fullstack/blueprint/main.graph.yaml
+   ```
 
-To generate a fresh copy of the app into a new directory instead of overwriting
-`apps/fullstack/backend`/`apps/fullstack/frontend` in place, add `--output-dir`:
+2. Start the backend and the frontend together (see the component READMEs linked above for the exact start commands):
+   - Backend: http://localhost:8004 (API under `/api/v1`)
+   - Frontend: http://localhost:5177
 
-```bash
-appgraph build apps/fullstack/blueprint/main.graph.yaml \
-    --output-dir apps/fullstack-v2 \
-    --llm claude_cli \
-    2>&1 | tee "build-$(date +%Y-%m-%d-%H-%M-%S).log"
-```
+### Default login
 
-The `tee` keeps the console output live while also capturing it to a
-timestamped file — useful since a failed build's real
-error (e.g. a `pytest`/SQLAlchemy traceback) often scrolls past the terminal
-buffer before you can read it, and the run's own log (path printed as `[build] log:`
-at the end) captures the recipe trace but not the raw stdout.
+On first startup, the backend's lifespan handler automatically creates a default superuser:
 
-Each component is then written to `{output-dir}/{component_id}/` — i.e.
-`apps/fullstack-v2/backend/` and `apps/fullstack-v2/frontend/` for the command above —
-leaving the existing `apps/fullstack/backend`/`apps/fullstack/frontend` untouched.
+- Email: `admin@example.com`
+- Password: `adminpassword`
 
-Run `appgraph build -h` for all build options (`--max-llm-calls`, `--max-test-attempts`, `--no-cache`, ...); `appgraph validate fullstack/blueprint/main.graph.yaml` checks the blueprints first.
-
-**Building to a redirected `--output-dir` location**: the build seeds each component's pre-authored
-scaffold (`tests/`, and for the frontend also `package.json`/`package-lock.json`/`vite.config.ts`/
-`tsconfig.json`/`index.html`/`.env`) into the new location automatically, but **deliberately does
-not copy `node_modules/`** (copying a dependency tree risks silent drift from `package.json` —
-reinstalling is safer). If the frontend build halts with `vitest: not found` (exit 127), run
-`npm install` by hand in the redirected frontend directory once, then re-run the same
-`appgraph build ...` command — it picks up where it left off (the backend and any
-already-passing frontend nodes are cached, so only the remaining work re-runs).
-
-**If a rebuild is needed after editing the blueprint** (e.g. iterating on a spec fix), clear that
-component's cache and any stale runtime SQLite files first, so the fix is guaranteed to actually
-regenerate rather than serve a stale cache hit:
-
-```bash
-rm -rf apps/fullstack-v2/backend/.agr_cache apps/fullstack-v2/frontend/.agr_cache
-rm -f apps/fullstack-v2/backend/*.db
-```
-
-**2. Start the backend:**
-
-```bash
-cd backend
-uvicorn app.main:app --reload --port 8004
-```
-
-**3. Start the frontend** (separate terminal):
-
-```bash
-cd frontend
-npm run dev
-```
-
-The app is then available at <http://localhost:5177>.
-
-**First login:** a superuser account is created automatically on backend startup —
-`admin@example.com` / `adminpassword`. There is no wired self-registration flow in the
-frontend (`POST /api/v1/users/signup` exists server-side and is covered by backend pytest,
-but the frontend's "Sign up" link is static markup only).
+Change this password for any non-local deployment.
 
 ## Applications
 
-- **user_registers** — self-registration via `POST /api/v1/users/signup` (backend only, no frontend flow wired)
-- **user_logs_in** — JWT login, token stored in `localStorage`, reactive login state
-- **user_manages_items** — an authenticated user creates, views, edits, and deletes their own items; superusers see all items
-- **superuser_manages_users** — full user-management CRUD, superuser-only (backend only, no frontend UI)
-- **user_resets_password** — password recovery/reset via a stateless token (backend only, no frontend UI)
-- **manage_items_authenticated** — the capstone: full golden-path lifecycle (register → login → create item → edit → delete → verify gone)
+- **user_registers**: A new visitor can create an account with their email and password.
+- **user_logs_in**: A registered user can log in and receive a JWT to access protected features.
+- **user_manages_items**: A logged-in user can create, view, update, and delete their own items.
+- **superuser_manages_users**: A superuser can list, create, update, and delete user accounts.
+- **user_resets_password**: A user who has forgotten their password can reset it and regain access.
+- **manage_items_authenticated**: Item management that requires authentication, so items are only accessible to signed-in users.

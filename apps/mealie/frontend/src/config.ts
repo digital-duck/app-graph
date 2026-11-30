@@ -1,0 +1,2 @@
+export const BACKEND_FASTAPI_PORT = 8003;
+export const FRONTEND_VITE_PORT = 5176;

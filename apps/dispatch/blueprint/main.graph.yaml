@@ -64,7 +64,7 @@ form:
             incident CRUD with FK relationships)
           - Architecture: single FastAPI backend at :8006, no frontend — one sentence, link to
             the backend's own README.md for its own setup/run/test instructions
-          - Running the full system: build it (`spl3 run spl/build_app.spl ...`), then start
+          - Running the full system: build it from the app-graph repo root (`appgraph build apps/dispatch/blueprint/main.graph.yaml`), then start
             the backend
           - Applications: one line per application from this graph's `applications:` block
         content_outline: |
