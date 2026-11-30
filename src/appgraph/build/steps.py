@@ -157,7 +157,7 @@ def cache_passing_code(component_graph: str, output_dir: str, tech_profile: str)
         spec = cache.chained_spec(component_graph, node, tech_profile)
         cached = cache.get(component_graph, node, spec, tech_profile, output_dir,
                            legacy_spec=blueprint.node_spec(component_graph, node))
-        is_doc = blueprint.is_doc(component_graph, node)
+        is_doc = blueprint.is_prose(component_graph, node)
         if cached is not None and clean(cached, is_doc=is_doc).strip() == on_disk.strip():
             continue
         cache.put(node, on_disk, spec, tech_profile, output_dir)
@@ -218,6 +218,12 @@ def add_test(tests, app: str, code: str) -> dict:
     """The acceptance scripts collected so far, plus this one (cleaned of fences and chat artifacts)."""
     from .text import clean
     return {**(tests if isinstance(tests, dict) else {}), app: clean(code)}
+
+
+def no_integration(system_yaml: str) -> dict:
+    """The integration result of a system that declares no applications: nothing to start or run, so it passes on its
+    components' suites alone."""
+    return {"passed": True, "report": "(no applications declared: no acceptance tests, no backend started)"}
 
 
 def save_acceptance(tests: dict, log_dir: str, results: dict | None = None) -> dict:

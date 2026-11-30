@@ -5,6 +5,7 @@
 # The libraries are what graph-code's generated backends list in their requirements.txt (2026-11-22). Add yours and rebuild.
 FROM python:3.12-slim
 RUN pip install --no-cache-dir pytest httpx "fastapi[standard]" "uvicorn[standard]" sqlalchemy "pydantic[email]" \
-        pyjwt bcrypt python-slugify passlib python-jose python-multipart aiosqlite pytest-asyncio
+        pyjwt bcrypt python-slugify passlib python-jose python-multipart aiosqlite pytest-asyncio \
+        sympy
 COPY run_tests.py /usr/local/bin/appgraph-run-tests
 COPY integrate.py /usr/local/bin/appgraph-integrate

@@ -352,3 +352,31 @@ def test_a_component_build_writes_its_settings_config(tmp_path):
     text = (tmp_path / "app/config.py").read_text()
     assert out.endswith("app/config.py") and "FRONTEND_VITE_PORT = " in text
     assert steps.settings_config(str(graph), str(tmp_path), "curriculum")["config"].startswith("skipped")
+
+
+def test_a_markdown_lesson_keeps_its_inner_fenced_blocks(tmp_path):
+    """A curriculum lesson (lessons/*.md, not kind: doc) wrapped in ```markdown with formula blocks inside: cleaned as a
+    document, not cut at the first inner fence (classical_mechanics, 2026-11-30)."""
+    from appgraph.build import files
+    g = REPO / "apps/classical_mechanics/blueprint/classical_mechanics.graph.yaml"
+    assert blueprint.is_prose(g, "momentum") and not blueprint.is_doc(g, "momentum")
+    reply = "```markdown\n## Definition\n\nMomentum:\n\n```\np = m·v\n```\n\n## Conservation\n\nIt is conserved.\n```"
+    res = files.write_node_file(g, "momentum", reply, tmp_path, "curriculum")
+    text = Path(res["path"]).read_text()
+    assert "p = m·v" in text and "## Conservation" in text and not text.startswith("```")
+
+
+def test_a_system_without_a_readme_spec_keeps_its_readme(tmp_path):
+    """physics_app's main.graph.yaml has no readme node: its hand-written README is not replaced by a placeholder."""
+    from appgraph.build import files
+    app = tmp_path / "apps/physics_app"
+    shutil.copytree(REPO / "apps/physics_app/blueprint", app / "blueprint")
+    (app / "README.md").write_text("# physics_app\n\nhand-written\n")
+    system = app / "blueprint/main.graph.yaml"
+    assert files.write_system_readme(system, "# System README\n\nplaceholder\n") == ""
+    assert "hand-written" in (app / "README.md").read_text()
+    todo = tmp_path / "apps/todo"
+    shutil.copytree(REPO / "apps/todo/blueprint", todo / "blueprint")
+    (todo / "README.md").write_text("old\n")
+    assert files.write_system_readme(todo / "blueprint/main.graph.yaml", "# Todo\n\nnew\n")
+    assert "new" in (todo / "README.md").read_text()

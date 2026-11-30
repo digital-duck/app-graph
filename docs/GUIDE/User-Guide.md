@@ -3,18 +3,31 @@
 `appgraph` is the CLI for app-graph blueprint files (`*.graph.yaml`). It
 validates, extracts, builds, and inspects blueprint graphs — the `Unified
 Duality Graph Schema v2.1+` files that describe an app's structure before
-any code exists. The commands that call a model (`extract --llm`, `build`,
+any code exists.
+
+app-graph is spec-driven development with the spec written as a graph: the
+blueprint *is* the spec. Each node is generated from its own spec and the
+code of the nodes it depends on, in an order computed from the graph, after
+the graph has been validated, and the result is checked by tests. The goal
+is **intent fidelity**: the code does what the blueprint says, for the
+reason it gives. See the root `README.md` for how this differs from
+Markdown-based spec-driven development. The commands that call a model (`extract --llm`, `build`,
 `drift --llm`) run **GraphLang recipes** (`src/appgraph/recipes/`) through
 a dd-llm adapter; everything else is the schema + algorithms library and
 makes no model call.
 
-This guide covers every `appgraph` subcommand with real examples. For the
+New here? Set up a machine with [Setup](Setup.md), then follow the
+[Tutorial](Tutorial.md) through a first build. This guide covers every
+`appgraph` subcommand with real examples. For the
 schema itself (what goes *in* a `graph.yaml`), see
 `docs/DEV/BUILD/blueprint-schema-v2.2.md` and the worked example at
 `apps/todo/blueprint/`. For architecture/internals aimed at an AI coding
 agent working in this repo, see the root `CLAUDE.md`.
 
 ## Install
+
+[Setup](Setup.md) has the full walkthrough (models, Docker, Node.js, Graph
+IDE, troubleshooting). In short:
 
 ```bash
 conda create -n graf python=3.11
@@ -27,8 +40,8 @@ agr --help                 # same CLI, shorter name
 ```
 
 This installs two console scripts — `appgraph` and `agr` (both point at
-`appgraph.cli:main`) — and pulls in `graflang` (the recipe runtime) and
-`dd-llm` (the model adapters). `appgraph ide`'s Vue frontend needs a
+`appgraph.cli:main`) — and pulls in `graflang` (the recipe runtime),
+`dd-llm` (the model adapters) and `zinet` (the graph algorithms). `appgraph ide`'s Vue frontend needs a
 manual one-time `npm install` (see its section below), since `pip` can't
 install npm packages.
 
@@ -43,8 +56,10 @@ docker build -t appgraph-verify:py3.12 -f src/appgraph/docker/python.Dockerfile 
 
 Vue components use an image made from their own `package-lock.json`
 (`appgraph-verify-node:<hash>`, from `node:22`), built automatically the
-first time it's needed — so a Vue component's folder needs a lockfile
-(run `npm install` there once). Nothing from your disk is mounted into
+first time it's needed, and again whenever the lockfile changes — so a Vue
+component's folder needs a lockfile (run `npm install` there once). The
+example apps' frontends use Vite 8 and Vitest 5, which need Node.js 22.12
+or newer. Nothing from your disk is mounted into
 either container: the code goes in on stdin.
 
 ### Verify your environment
@@ -67,8 +82,9 @@ else's checked-in apps:
 |---|---|
 | `~/app-graph/output/<app>` | `appgraph extract`'s default `--output-dir` |
 | `~/app-graph/input/<app>` | `appgraph build`'s default `--input-dir` (when TARGET is an app name, not a direct path) |
-| `~/app-graph/report/` | `appgraph report`/`compare`/`drift`'s `--out FILE`, for a bare filename |
+| `~/app-graph/report/` | `appgraph report`/`drift`'s `--out FILE`, for a bare filename |
 | `~/app-graph/ide/` | `appgraph ide`'s default `--apps-root` |
+| `~/app-graph/logs/` | every build's run log and summaries, and the acceptance tests it generated (`acceptance-<time>/`) |
 
 Every one of these has an explicit override flag — pass this repo's own
 `apps/<app>` (or any other path) instead when working inside a app-graph
@@ -95,6 +111,25 @@ apps/todo/
 A standalone component with no system-level composition (e.g. a `workflow`
 app, or a library like `jwt_provider`) just has a single
 `apps/<app>/blueprint/<name>.graph.yaml` and no `main.graph.yaml`.
+
+**Folder-per-component layout (optional).** A component graph may also sit
+in its own folder under `blueprint/`, leaving room beside it for docs,
+prompts or sub-graphs:
+
+```
+apps/todo/blueprint/
+├── main.graph.yaml           ← imports: [{id: backend, graph: ./backend/app.graph.yaml}, ...]
+├── settings.yaml
+├── backend/app.graph.yaml
+└── frontend/app.graph.yaml   ← imports the backend as ../backend/app.graph.yaml
+```
+
+The folder directly under `blueprint/` names the component and its output
+folder (`apps/todo/backend/`); the import's `id` should match it, and
+`validate` warns when it doesn't. In the flat layout the file name names
+the component, and an import `id` may be any alias. `imports[].graph` is
+always relative to the file that declares it. Both layouts build the same
+way; `new-app` scaffolds the flat one.
 
 ---
 
@@ -141,9 +176,10 @@ generates nodes in (mandatory-edge subgraph only; `enriched_by`/
 
 ```bash
 appgraph order apps/todo/blueprint/backend.graph.yaml
-#   0  python
-#   1  fastapi
-#   2  requirements
+#   0  db_connection
+#   1  requirements
+#   2  data_schema
+#   3  orm_model
 #   ...
 ```
 
@@ -157,7 +193,7 @@ appgraph report apps/todo/blueprint/main.graph.yaml
 
 `--out FILE` writes to a file instead of stdout (a bare filename with no
 directory component resolves under `~/app-graph/report/`) — same flag on
-`compare` and `drift`, below.
+`drift`, below.
 
 ### `appgraph prettify <path> [--write]`
 
@@ -307,23 +343,58 @@ resolved as `INPUT_DIR/<name>/blueprint/main.graph.yaml` (falling back to
 `component.graph.yaml` if there's no `main.graph.yaml`) — `--input-dir`
 defaults to `~/app-graph/input`.
 
-- A target **without** `imports:` (one component) runs the
-  **`build_component`** recipe. For each node in build order, it writes
+- A **component** graph runs the
+  **`build_component`** recipe. Its `imports:`, if any, are contract
+  dependencies (a frontend importing the backend it calls) and are not
+  built. For each node in build order, it writes
   the node's code (or takes it from `<output>/.agr_cache/`), checks the node
   and its edges, and refines it once if a check fails. Then it runs the
   component's tests in Docker. On a failure, it repairs the node the failure
   points at and runs the tests again, up to `--max-test-attempts` (default
   3) test runs. `--tech-profile` overrides the graph's own `tech_profile:`.
-- A target **with** `imports:` (a system) runs the **`build_app`** recipe.
+- A **system** graph (`domain_type: integrated` with `imports:`, e.g.
+  `main.graph.yaml`) runs the **`build_app`** recipe.
   It builds every imported component as above, each with its own tech
   profile, and stops at the first that fails. Then it writes one HTTP
   acceptance test per application, runs them against the live backend in a
-  container, and writes the app's `README.md` with the real results.
+  container, and writes the app's `README.md` with the real results. A
+  system with no `applications:` (physics_app: libraries, no server) skips
+  the acceptance run and passes on its components' suites.
+
+**The test suite is yours to provide.** Each component's output folder
+needs the suite its blueprint's `verification:` names: `tests/` for a Python
+component; `package.json`, `package-lock.json` and the spec files for a Vue
+one. app-graph does not invent one: boilerplate sample tests would certify
+nothing in the blueprint. Without a suite the build ends **no_tests** (and a
+system build stops there with `component_failed: NAME: no_tests ...`).
 
 The build ends **passed**, **no_tests** (the code was written, but no tests
 were found), **failed**, **integration_failed**, **component_failed: NAME**
 or **refused**. Refused means the output folder is not under your home or
 the temporary folder, so the policy would not let it write.
+
+**The cache and incremental builds.** Each node's code is cached in
+`<component>/.agr_cache/` under a key made of the node id, its spec, the
+tech profile and the keys of the nodes it depends on. So:
+
+- an unchanged node is reused (`(cached)` in the output, no model call), and
+  its file is rewritten from the cache, which also undoes hand edits to
+  generated files;
+- editing one node's spec regenerates that node and everything downstream
+  of it in the graph, and nothing else;
+- a repair that makes the suite pass is cached too, so the next build starts
+  from the working code;
+- the key does not include the folder, so copying `.agr_cache/` into another
+  output folder gives the same hits. It follows specs, not code: a repaired
+  dependency does not invalidate its dependents, and a change in one
+  component does not invalidate another (the acceptance tests catch that).
+
+A system build always pays a fixed cost on top: one model call per
+application for its acceptance test, plus one for the system README, both
+written fresh each run (5 calls for todo).
+
+**Run one build at a time.** The acceptance step starts the app's backend
+on its port (8000 for todo), so two builds of apps sharing a port collide.
 
 The build prints a summary and the path of its log. Every run is logged
 under `~/app-graph/logs/`.
@@ -332,7 +403,8 @@ under `~/app-graph/logs/`.
 |---|---|
 | `--llm ADAPTER[:MODEL]` | the model for the run (default `claude_cli`) |
 | `--max-llm-calls N` | stops the build before N model calls (default: 4 per node + 1 per test attempt + 2) |
-| `--no-cache` | regenerates every node instead of reusing `.agr_cache/`. graph-code's `.spl_cache/` has the same keys and layout, so renaming it to `.agr_cache` lets an app built by graph-code rebuild here with no model calls. |
+| `--max-test-attempts N` | test runs per component; each failure gets one repair of the node it points at (default 3) |
+| `--no-cache` | regenerates every node instead of reusing `.agr_cache/`. A graph-code `.spl_cache/` (keyed on the spec alone) renamed to `.agr_cache` is read once and re-filed under the new keys, so an app built by graph-code rebuilds here with no generation calls. |
 | `--output-dir` | writes the code somewhere other than next to each component's `graph.yaml` (useful for a fresh generation beside an existing build) |
 
 ### `appgraph ide [--api-port PORT] [--dev-port PORT] [--no-frontend] [--apps-root DIR]`
@@ -348,10 +420,10 @@ appgraph ide --apps-root apps   # browse this repo's own example apps
 # open http://localhost:8881
 ```
 
-Requires the graph-ide deps installed once: `pip install "appgraph[ide]"`
-(or `pip install -r tools/graph-ide/requirements.txt` in a repo checkout)
-for the FastAPI backend, and `npm install` in `tools/graph-ide/frontend/`
-for the Vite frontend — the one piece a plain `pip install` genuinely can't
+Requires the graph-ide deps installed once: `pip install "app-graph[ide]"`
+(or `pip install -e ".[dev,ide]"` in a repo checkout) for the FastAPI
+backend, and `npm install` in `src/appgraph/graph-ide/frontend/` for the
+Vite frontend — the one piece a plain `pip install` genuinely can't
 provide, since it's npm packages, not Python ones. Use `--api-port`/
 `--dev-port` if the defaults are taken, `--no-frontend` to run the API
 alone (e.g. for scripted access to `GET /api/graphs?root=<app>`).
@@ -469,7 +541,11 @@ appgraph tools clean-port 8880 8881
 
 Any `*.graph.yaml` under `apps/<app>/blueprint/` can reference
 `${{ settings.KEY }}` (e.g. for a port number), resolved from an optional
-sibling `apps/<app>/blueprint/settings.yaml`:
+`apps/<app>/blueprint/settings.yaml`. In the folder-per-component layout,
+every `settings.yaml` from `blueprint/` down to the graph's own folder
+applies, merged, the closest one winning per key, so
+`blueprint/backend/settings.yaml` can override a value for the backend
+alone:
 
 ```yaml
 # apps/todo/blueprint/settings.yaml
@@ -495,8 +571,15 @@ this file automatically.
 
 **Author a new app from scratch**: `appgraph new-app` → fill in the
 `TODO:`s in each `blueprint/*.graph.yaml`, using `apps/todo/blueprint/` as a
-worked example → `appgraph validate` until clean → `appgraph build
+worked example → write the test suites the blueprints' `verification:`
+names → `appgraph validate` until clean → `appgraph build
 apps/<app>/blueprint/main.graph.yaml`.
+
+**Fix what a build got wrong**: read the component summary's "Last test
+output". If the spec was silent or ambiguous about the thing the model got
+wrong, fix the spec, not the generated file: the next build regenerates that
+node and its dependents, and the fix lasts. Hand edits to generated files are
+overwritten by the next build.
 
 **Reverse-engineer a blueprint from an existing repo**: `appgraph extract`
 (AST-only first, to see what it finds in `analysis.json`/`EXTRACTION.md`) →
@@ -524,10 +607,23 @@ after a batch of manual edits, before committing.
   (see Resumability). `semantic pass did not produce a valid blueprint:
   FAILED: ...` means a draft was still invalid after its repairs; the
   message is the validator's.
-- **`build` ends `failed`** — the summary names the tests that failed and
-  the log has every prompt and reply. **`refused`** — choose an output
-  folder under your home. **`needs Docker`/image errors** — build the
+- **`build` ends `failed`** — the component summary
+  (`~/app-graph/logs/build_component-<id>-<time>.md`) has the last test
+  output, and the log has every prompt and reply. **`refused`** — choose an
+  output folder under your home. **`needs Docker`/image errors** — build the
   `appgraph-verify:py3.12` image (see Install).
+- **`build` ends `no_tests`** — the component's output folder has no test
+  suite (see `build` above); a Vue component may only be missing its
+  `package-lock.json` (run `npm install` there once).
+- **An acceptance test fails but the component suites pass** — read the
+  generated script under `~/app-graph/logs/acceptance-<time>/`. A wrong guess
+  in the test (credentials, an order the contract never promised) is fixed
+  by making the application's `contract:` in `main.graph.yaml` explicit; a
+  real bug it found is fixed in the component's spec.
+- **`npm install` fails with `ERESOLVE`** — a plugin's peer range doesn't
+  cover the installed Vite (e.g. `@vitejs/plugin-vue@5` with `vite@8`):
+  upgrade the plugin (`npm install -D @vitejs/plugin-vue@^6`). See
+  [Setup](Setup.md).
 - **A specific app doesn't show up in `appgraph ide`'s dropdown** — it
   needs at least one `*.graph.yaml` directly under
   `<app>/blueprint/` under whatever `--apps-root` is in effect (default

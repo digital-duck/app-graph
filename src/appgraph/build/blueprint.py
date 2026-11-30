@@ -78,6 +78,13 @@ def is_doc(graph_yaml: str | Path, node: str) -> bool:
     return (load(graph_yaml).nodes.get(node) or {}).get("kind") == "doc"
 
 
+def is_prose(graph_yaml: str | Path, node: str) -> bool:
+    """Its output is Markdown: a doc node, or any node written to a .md file (a curriculum lesson). Cleaned as a document:
+    fenced blocks inside it are content, not the end of the reply (classical_mechanics' lessons were cut at their first
+    formula block, 2026-11-30)."""
+    return is_doc(graph_yaml, node) or node_rel_path(graph_yaml, node).lower().endswith(".md")
+
+
 def has_spec(graph_yaml: str | Path, node: str) -> bool:
     return bool((load(graph_yaml).nodes.get(node) or {}).get("spec"))
 
@@ -298,6 +305,10 @@ def app_backend_endpoints(system_yaml: str | Path, app_id: str) -> str:
             if interface:
                 blocks.append(f"# {node_id} request/response shapes\n{interface}")
     return body + ("\n\n" + "\n\n".join(blocks) if blocks else "")
+
+
+def has_system_readme_spec(system_yaml: str | Path) -> bool:
+    return bool(((load_yaml(system_yaml).get("form", {}).get("nodes") or {}).get("readme") or {}).get("spec"))
 
 
 def system_readme_spec_text(system_yaml: str | Path) -> str:

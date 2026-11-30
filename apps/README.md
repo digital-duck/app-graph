@@ -110,6 +110,38 @@ to cover various useful patterns" — that intuition is what motivated promoting
 leaving them as inert fixtures). `classical_mechanics_flat.graph.yaml` is the one deliberate
 exception, kept exactly as a minimal fixture — see its own row for why.
 
+### Rebuilt with app-graph (2026-11-30)
+
+These were built with graph-code's `spl3`; only their blueprints had been carried over. Each one's test suite and
+`.spl_cache/` (as `.agr_cache/`) were copied from `graph-code/apps/`, where the blueprints are identical, and each
+was built with `agr build`. Status: rebuilt and all tests pass (2026-11-30); to verify by Wen.
+
+| Blueprint | Command | Tests | Model calls |
+|---|---|---|---|
+| etl_workflow | `agr build apps/etl_workflow/blueprint/etl_workflow.graph.yaml` | 23/23 pytest | 0 |
+| jwt_provider | `agr build apps/jwt_provider/blueprint/jwt_provider.graph.yaml` | 10/10 pytest | 1 |
+| physics_simulator | `agr build apps/physics_app/blueprint/physics_simulator.graph.yaml` | 12/12 pytest | 0 |
+| auth_middleware | `agr build apps/physics_app/blueprint/auth_middleware.graph.yaml` | 9/9 pytest | 0 |
+| physics_app (system) | `agr build apps/physics_app/blueprint/main.graph.yaml` | both components; no applications, so no acceptance run | 1 (README) |
+| classical_mechanics | `agr build apps/classical_mechanics/blueprint/classical_mechanics.graph.yaml --output-dir apps/classical_mechanics/conceptbook` | 5/5 pytest (sympy) | 0 |
+
+Framework fixes these builds needed:
+
+- **A component that imports another was built as a system.** `agr build` sent any graph with `imports:` to
+  `build_app`, so building auth_middleware built only jwt_provider (todo's `frontend.graph.yaml` would have done the
+  same). Only `domain_type: integrated` graphs are systems now; a component's imports are contract dependencies.
+- **A system with no applications failed integration.** physics_app has no HTTP server; `build_app` now skips the
+  acceptance run when no `applications:` are declared and passes on the components' suites.
+- **Lessons were cut at their first formula block.** A lesson (`lessons/*.md`, not `kind: doc`) was cleaned as code,
+  which stops at the first closing fence, so a reply wrapped in ```` ```markdown ```` lost everything after its first
+  inner block. Nodes written to `.md` files are now cleaned as documents.
+- **A hand-written system README was replaced by a placeholder.** physics_app's `main.graph.yaml` declares no
+  `readme` node, so the model had nothing to write from; a system with no readme spec now keeps its existing README.
+- **`sympy` was missing from the test image.** classical_mechanics' tests re-derive each lesson with it; graph-code
+  ran them on the host. Added to `python.Dockerfile` (rebuild the image).
+
+fief is not in this pass: it is a reverse-extracted draft with 68 `TODO:` markers and no test suites, never built.
+
 | Fixture | domain_type | Status | What it exercises |
 |---|---|---|---|
 | **classical_mechanics** | `curriculum` | **Built, to verify by David** — 5/5 pytest passing | The ConceptBook curriculum profile: first/second-radical primitives, `enforce_two_radical`, ordered concept dependency chain to a capstone (`normal_modes`). `classical_mechanics.graph.yaml` — migrated 2026-08-13 from a spec-less fixture to a full 5-node blueprint (`spec.interface`/`spec.contract` per concept node, `tech_profile: curriculum`, `capstone: normal_modes`) and **built for real** (`apps/classical_mechanics/conceptbook/`, new `curriculum` tech profile — Markdown lesson prose instead of code — 5/5 pytest passing against a hand-authored `tests/test_derivations.py` that independently re-derives each result with sympy rather than parsing the generated prose). First curriculum-domain build, and first tech profile whose output isn't source code — required adding `curriculum` to `tech_profiles.py` and to `build_component.spl`'s pytest-recognized test-gate profiles (previously only `python_fastapi`/`python_library`). A `readme` doc node was added too, generating a top-level `README.md` table of contents linking the five lessons in dependency order — building it surfaced a real framework bug in `tools.py`'s `_strip_fences()`: it searched for the first ``` fence *anywhere* in generated output and discarded everything before it, which correctly strips a leaked-preamble or whole-doc-wrapping fence but wrongly truncated this README down to just its embedded ASCII prerequisite-graph diagram, losing the title and Contents section above it. Fixed generically (only treat the prefix before the first fence as discardable when it's short and has no markdown heading, not just "any text before any fence"), not patched for this app only. `classical_mechanics_flat.graph.yaml` is kept alongside it — the original v1.0 flat `primitives:`/`concepts:`/`applications:` top-level format, specifically to test the loader's backward-compatibility normalization — deliberately NOT given a `blueprint:` block or the buildable-fixture treatment above, since doing either would misrepresent what that file exists to test. **Migrated to the 2026-08-14 framework refactor** (`docs/DEV/BUILD/refactoring-plan-v1.md`) — blueprint consolidation only (`description:`→`comment:`, root `graph:`/`version:`/`domain_type:` dropped, `graph_schema_version` added to the blueprint block; `enforce_two_radical` stays at root since it has no `blueprint:`-block equivalent); no `settings.yaml`/ports (no runtime service) and no node-id renames needed (`tech_profiles.py`'s `NODE_FILES["classical_mechanics"]` entries already matched). **Re-verified (2026-08-14)**: real `spl3 run spl/build_component.spl` rebuild — all 6 nodes cache-hit (zero LLM calls), 5/5 pytest still passing. |

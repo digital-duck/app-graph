@@ -1182,7 +1182,7 @@ def extract(
 @click.option("--tech-profile", default=None,
               help="Tech profile for a single-component TARGET. Defaults to the "
                    "graph's own tech_profile: field; pass this to override it. "
-                   "Ignored for a system TARGET (one with imports:): each component's "
+                   "Ignored for a system TARGET (domain_type: integrated): each component's "
                    "own tech_profile is used.")
 @click.option("--llm", default="claude_cli", show_default=True, help="Adapter[:model] for node generation.")
 @click.option("--llm-timeout", type=int, default=None, metavar="SECONDS", help="Per-call timeout given to the LLM adapter.")
@@ -1197,11 +1197,13 @@ def build(target: str, input_dir: Path | None, output_dir: Path | None,
     """Generate code for an app or component from its blueprint.
 
     TARGET is either a direct path to a *.graph.yaml file, or an app name
-    resolved under --input-dir. A target with no imports: block is one
-    component, built by the build_component GraphLang recipe: each node in
-    build order, checked, then the tests in a container (Docker, image
-    appgraph-verify:py3.12; Vue: an image per lockfile). A target with
-    imports: (main.graph.yaml) is built by the build_app recipe: every
+    resolved under --input-dir. A component graph is built by the
+    build_component GraphLang recipe: each node in build order, checked,
+    then the tests in a container (Docker, image appgraph-verify:py3.12;
+    Vue: an image per lockfile). Its imports:, if any, are contract
+    dependencies only (frontend -> backend). A system graph
+    (domain_type: integrated, main.graph.yaml) is built by the build_app
+    recipe: every
     component in order, stopping at the first that fails, then the
     acceptance tests against the live backend in a container, and the
     system README.
@@ -1227,7 +1229,7 @@ def build(target: str, input_dir: Path | None, output_dir: Path | None,
         _fail(f"{graph_path}: {e}")
         return
 
-    if not graph.imports:
+    if not _is_system(graph):
         _build_one_component(graph_path, tech_profile, output_dir, llm, llm_timeout, max_llm_calls, max_test_attempts, not no_cache)
         return
 
@@ -1253,6 +1255,13 @@ def build(target: str, input_dir: Path | None, output_dir: Path | None,
         click.echo(f"[build] log:     {result.log_path}")
     if not result.ok:
         raise click.ClickException(f"build {result.status}")
+
+
+def _is_system(graph) -> bool:
+    """A system blueprint (built by build_app) is an integrated graph that imports its components. A component may
+    import another too (a frontend the backend it calls, auth_middleware jwt_provider), but only to check the calls
+    against the provider's contract: it is built by build_component, its imports untouched."""
+    return graph.domain_type == "integrated" and bool(graph.imports)
 
 
 def _build_one_component(graph_path: Path, tech_profile: str | None, output_dir: Path | None, llm: str,
@@ -1301,9 +1310,9 @@ def ide(api_port: int, dev_port: int, no_frontend: bool, apps_root: Path | None)
     """Launch Graph IDE — browse <app>/blueprint/ graphs in the browser.
 
     Shortcut for the two-terminal `uvicorn` + `npm run dev` dance described in
-    tools/graph-ide/README.md. Requires the graph-ide deps installed once
-    (`pip install -r tools/graph-ide/requirements.txt` and `npm install` in
-    tools/graph-ide/frontend/). Ctrl-C stops both servers.
+    src/appgraph/graph-ide/README.md. Requires the graph-ide deps installed once
+    (`pip install -r src/appgraph/graph-ide/requirements.txt` and `npm install` in
+    src/appgraph/graph-ide/frontend/). Ctrl-C stops both servers.
     """
     import os
     import subprocess

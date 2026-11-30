@@ -154,8 +154,21 @@ steps:
             out_type: JSON
             timeout: 60
 
-  # 5. the integration run, in a container
-  - backend_dir: {solve: "json_get(json_get(@in_plan, 'backend'), 'output_dir')", on: acceptance, in: {plan: plan.plan}, out: dir}
+  # 5. the integration run, in a container; a system with no applications (physics_app: libraries, no HTTP server)
+  #    has nothing to run, and its components' own suites are the whole verdict
+  - has_apps: {evaluate: "@in_n > 0", on: acceptance, in: {n: n_apps.n}}
+  - no_apps:
+      node: SOLVE
+      on: has_apps.fail
+      in: {system_yaml: $in.system_yaml}
+      ports: [trigger, complete, in_system_yaml, out_result]
+      out: result
+      backend: subprocess
+      command: ["python3", "-I", "-m", "appgraph.build.tool", "no_integration"]
+      out_type: JSON
+      timeout: 60
+      label: No applications, so no acceptance run
+  - backend_dir: {solve: "json_get(json_get(@in_plan, 'backend'), 'output_dir')", on: has_apps.pass, in: {plan: plan.plan}, out: dir}
   - port:    {solve: "json_get(json_get(@in_plan, 'backend'), 'port')", in: {plan: plan.plan}, out: port}
   - backend:
       node: SOLVE
@@ -183,6 +196,7 @@ steps:
       label: Start the backend and run the acceptance tests, in a container
   - saved:
       node: SOLVE
+      on: [integrate, no_apps]                                          # exclusive: whichever branch ran
       in: {tests: acceptance.tests, log_dir: $in.log_dir}
       ports: [trigger, complete, in_tests, in_log_dir, out_saved]
       out: saved
@@ -192,7 +206,7 @@ steps:
       timeout: 60
       risky: true
       label: Keep the acceptance scripts
-  - report:  {solve: "json_get(@in_result, 'report')", in: {result: integrate.result}, out: report}
+  - report:  {solve: "json_get(@in_result, 'report')", in: {result: [integrate.result, no_apps.result]}, out: report}
 
   # 6. the README from the real results (written whether or not they passed, as graph-code did), then the summary
   - readme_spec: {solve: "json_get(@in_plan, 'readme_spec')", in: {plan: plan.plan}, out: spec}
@@ -212,7 +226,7 @@ steps:
   - warnings: {solve: "json_get(@in_plan, 'port_warnings')", in: {plan: plan.plan}, out: text}
   - summary:
       node: SOLVE
-      in: {system_yaml: $in.system_yaml, manifest: components.manifest, integration: integrate.result, log_dir: $in.log_dir, readme: readme_path.path, port_warnings: warnings.text}
+      in: {system_yaml: $in.system_yaml, manifest: components.manifest, integration: [integrate.result, no_apps.result], log_dir: $in.log_dir, readme: readme_path.path, port_warnings: warnings.text}
       ports: [trigger, complete, in_system_yaml, in_manifest, in_integration, in_log_dir, in_readme, in_port_warnings, out_summary]
       out: summary
       backend: subprocess
