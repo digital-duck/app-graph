@@ -6,7 +6,8 @@ about 260 Python files, 20,500 lines, and 17,000 lines of its own tests). It wen
 build, fief's own test suite) one folder at a time. Earlier lessons come from `etl_workflow`, `physics_app`,
 `classical_mechanics` and the eight demo apps.
 
-Status of the fief port when this was written (branch `fief-modular`; see `apps/fief/PLAN.md`):
+The fief port is complete: all eleven steps are built, and the last one passes 1585 tests with none failing (branch
+`fief-modular`; see `apps/fief/PLAN.md`):
 
 | Step | Part (fief folder) | New modules | fief tests passing | Model calls |
 |---|---|---|---|---|
@@ -137,8 +138,10 @@ Each was silent or misleading before it was fixed.
 - **A string-prefix match skipped a file.** The seed script's asset filter `startswith("fief/alembic")` also matched
   `fief/alembic.ini`, so migrations could not run. Compare path components, not strings.
 - **One bad import fails a whole app, and the repair loop does not see it as one fault.** 730 failures, all from one
-  `ImportError` at collection. A static check before the tests (every `from fief.x import name` resolves to something
-  defined) would have caught both dashboard faults with no model call. *Not yet in the framework; recommended.*
+  `ImportError` at collection. The framework now checks each generated node of a `python_package` component before the
+  tests (`verify.package_import_problems`): every `from fief.x import name`, and attribute access such as
+  `schemas.role.RoleRead`, must name a module the component builds and a name found in that module's spec. A failure is
+  reported against the node that made it. Added during the dashboard step.
 - **Generated code that is syntactically valid can still be a stub.** The 3-line `forms/tenant.py` passed the
   per-node check. Comparing what a module defines with its interface would catch it.
 
