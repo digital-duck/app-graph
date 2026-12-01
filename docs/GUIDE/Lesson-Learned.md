@@ -6,8 +6,8 @@ about 260 Python files, 20,500 lines, and 17,000 lines of its own tests). It wen
 build, fief's own test suite) one folder at a time. Earlier lessons come from `etl_workflow`, `physics_app`,
 `classical_mechanics` and the eight demo apps.
 
-The fief port is complete: all eleven steps are built, and the last one passes 1585 tests with none failing (branch
-`fief-modular`; see `apps/fief/PLAN.md`):
+The fief port is complete: all eleven steps are built, and the last one passes 1585 tests with none failing (merged
+into `main`; see `apps/fief/PLAN.md`):
 
 | Step | Part (fief folder) | New modules | fief tests passing | Model calls |
 |---|---|---|---|---|
