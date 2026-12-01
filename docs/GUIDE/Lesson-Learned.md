@@ -143,7 +143,8 @@ Each was silent or misleading before it was fixed.
   `schemas.role.RoleRead`, must name a module the component builds and a name found in that module's spec. A failure is
   reported against the node that made it. Added during the dashboard step.
 - **Generated code that is syntactically valid can still be a stub.** The 3-line `forms/tenant.py` passed the
-  per-node check. Comparing what a module defines with its interface would catch it.
+  per-node check. For `python_package` nodes the check now compares what a module defines with the names its
+  `spec.interface` lists (`verify.missing_interface_names`): classes, their members, functions and values.
 
 From the earlier ports:
 
@@ -170,7 +171,12 @@ The fief port did not use `appgraph extract`. Its draft (18 nodes, a Vue fronten
 working blueprint came from three small scripts in `apps/fief/scripts/` (about 570 lines), plus contracts written by
 hand from the source. What those scripts do that `extract` does not is a direct list of improvements:
 
-| `apps/fief/scripts/` does | `extract` today | Suggested change |
+All but the last row are now in `appgraph extract --layout mirror` (`src/appgraph/mirror.py`). Run on fief with
+`--split apps --extra-dep fief.settings=fief.settings_class`, it reproduces the hand-built blueprint's 240 nodes and
+every dependency edge, and with only what it seeds, fief's original source passes 1584 of 1585 tests (the one left needs
+the translations compiled, a CI step the extraction notes name). Writing contracts one part at a time is still to do.
+
+| `apps/fief/scripts/` does | `extract`'s roles layout | Change suggested then |
 |---|---|---|
 | one node per module, `file:` = the original path, one part graph per folder (`skeleton.py`) | groups by role (routes, schemas, ORM, services, Vue components) into a fixed backend/frontend/main split | a `--layout mirror` mode: the package tree becomes parts and nodes, for any Python package |
 | edges from the real import graph (`ast`), resolved to modules; `TYPE_CHECKING` and function-local imports kept out of edges and noted in the spec | no import graph; edges inferred from roles | build the edges from imports; put soft imports in the spec; accept declared extra edges (dynamic imports) |

@@ -367,6 +367,39 @@ it goes, so a crash partway through a `--skip-cache` run is resumable too.
 `--persistence {checkpoint|none}` (default `checkpoint`; `sqlite` is
 accepted as the old name) turns the checkpoint off with `none`.
 
+#### `--layout mirror` — a large Python package, as it is
+
+The default layout (`roles`) drafts a backend/frontend app. For a Python
+package of any shape, mirror it instead (no model calls):
+
+```bash
+appgraph extract --layout mirror --repo-path ~/src/fief --app-name fief \
+  --split apps --extra-dep fief.settings=fief.settings_class \
+  --output-dir apps/fief
+```
+
+- **Blueprint** — `blueprint/<package>/`: one part graph per folder, one node
+  per module (`file:` its original path), listed by `app.graph.yaml`.
+  `--split FOLDER` gives each subfolder its own part.
+- **Edges** — from the import graph. Imports under `TYPE_CHECKING`, inside a
+  function, or closing a cycle are named in the spec instead.
+  `--extra-dep MODULE=MODULE` adds one the code hides.
+- **Tests** — the project's own, as `verification:` entries, each with the
+  `needs:` its imports, helpers and conftest fixtures imply. If the project's
+  `conftest.py` imports too much to run lower parts early, write a leaner one,
+  name it in a part's `test_conftest:`, and extract again.
+- **Seeded** into `<package>/`: tests, non-Python files, migrations,
+  `requirements-test.txt`, `pytest.ini`, and the literal environment of the CI
+  workflow. Existing files are never overwritten, and files or values that may
+  hold secrets are not copied. The license file is copied beside the
+  blueprint.
+- **Left to you** — `spec.contract` in each node (`TODO:` until written), and
+  whatever `EXTRACTION.md` lists: CI steps before the tests, environment
+  values the CI supplies, and tests that map to no node.
+
+Running it again refreshes everything derived from the source and keeps the
+spec of any node whose contract you have written.
+
 ### `appgraph build TARGET [--input-dir DIR] [--output-dir DIR] [--tech-profile NAME] [--llm ADAPTER[:MODEL]]`
 
 Generates and tests code for an app or component from its blueprint.

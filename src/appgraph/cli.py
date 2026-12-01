@@ -853,6 +853,14 @@ def new_app(app_name: str, backend_port: int, frontend_port: int, apps_dir: str)
                    "repo's own apps/<app-name>) to write elsewhere.")
 @click.option("--app-name", required=True)
 @click.option("--scope", default="", help="Comma-separated filter tokens (e.g. 'recipe,organizer')")
+@click.option("--layout", default="roles", show_default=True, type=click.Choice(["roles", "mirror"]),
+              help="roles: a backend/frontend/main draft grouped by role (routes, schemas, ...). mirror: a Python package "
+                   "as it is, one part per folder and one node per module, with edges from its imports, its tests mapped "
+                   "to nodes and its test environment seeded; no model calls.")
+@click.option("--package", default="", help="mirror: the package to mirror (auto-detected if unset)")
+@click.option("--split", "split_folders", multiple=True, help="mirror: a folder (e.g. apps) whose subfolders become parts of their own")
+@click.option("--extra-dep", multiple=True, metavar="MODULE=MODULE",
+              help="mirror: a dependency the imports do not show (first module needs the second)")
 @click.option("--backend-routes-dir", default="", help="Relative path to routes dir (auto-detected if unset)")
 @click.option("--backend-schema-dir", default="", help="Relative path to schema dir")
 @click.option("--backend-models-dir", default="", help="Relative path to ORM models dir")
@@ -894,6 +902,10 @@ def extract(
     output_dir: Path,
     app_name: str,
     scope: str,
+    layout: str,
+    package: str,
+    split_folders: tuple[str, ...],
+    extra_dep: tuple[str, ...],
     backend_routes_dir: str,
     backend_schema_dir: str,
     backend_models_dir: str,
@@ -969,6 +981,14 @@ def extract(
 
     click.echo(f"[extract] repo: {repo}")
     click.echo(f"[extract] output: {out}")
+
+    if layout == "mirror":
+        if llm or scope_list:
+            raise click.UsageError("--layout mirror takes neither --llm nor --scope: it mirrors the whole package without a model.")
+        _extract_mirror(repo, out, app_name, package, split_folders, extra_dep)
+        return
+    if package or split_folders or extra_dep:
+        raise click.UsageError("--package, --split and --extra-dep need --layout mirror.")
     click.echo(f"[extract] scope: {scope_list or '(all)'}")
 
     def _find_dir(candidates: list[str], override: str) -> Path | None:
@@ -1162,6 +1182,23 @@ def extract(
                     for p in list(blueprint.glob("*.graph.yaml")) + list(blueprint.glob("TECH_PROFILE_DRAFT.md"))
                 )
                 ex.save_llm_marker(cache_dir, llm_key, written)
+
+
+def _extract_mirror(repo: Path, out: Path, app_name: str, package: str, split: tuple[str, ...], extra_dep: tuple[str, ...]) -> None:
+    from appgraph.mirror import extract_mirror
+    try:
+        result = extract_mirror(repo, out, app_name, package=package, split=split, extra_deps=extra_dep)
+        graph_lib.validate_full(load_domain(result.blueprint / "app.graph.yaml"))
+    except ToolFailed as e:
+        raise click.ClickException(str(e))
+    for part, n in result.parts.items():
+        click.echo(f"  {part}: {n} nodes")
+    click.echo(f"[extract] package {result.package}: {sum(result.parts.values())} nodes, {result.tests} tests mapped, "
+               f"{len(result.unmapped_tests)} unmapped, {result.seeded} files seeded, {result.kept_specs} authored specs kept")
+    for note in result.notes:
+        click.echo(f"[extract] note: {note}")
+    click.echo(f"[extract] blueprint: {result.blueprint} (validates)")
+    click.echo(f"[extract] Next: see {out / 'EXTRACTION.md'}; write each part's contracts, then appgraph build it.")
 
 
 # ---------------------------------------------------------------------------

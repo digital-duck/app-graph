@@ -30,7 +30,100 @@ def verify_node(graph_yaml: str | Path, node: str, code: str, tech_profile: str)
     if not doc and tech_profile == "python_package":
         if problems := package_import_problems(graph_yaml, node, text):
             return "fail: imports that do not exist in this package — " + "; ".join(problems)
+        if problems := missing_interface_names(graph_yaml, node, text):
+            shown = problems[:20] + (["..."] if len(problems) > 20 else [])
+            return "fail: the module does not define what its spec interface lists — missing: " + ", ".join(shown)
     return "ok"
+
+
+_DEF_LINE = re.compile(r"^(?:@.*\s)?(?:async\s+)?def\s+([A-Za-z_]\w*)\s*\(")
+_CLASS_LINE = re.compile(r"^class\s+([A-Za-z_]\w*)\s*(?:[(:]|$)")
+_ASSIGN_LINE = re.compile(r"^([A-Za-z_]\w*(?:\s*,\s*[A-Za-z_]\w*)*)\s*(?::[^=]+)?=(?!=)")
+
+
+def interface_names(interface: str) -> list[tuple[str, str]]:
+    """(class or '', name) for every definition a python_package interface lists: `class X`, `def f(`, `x = ...`,
+    `x: T`, with a class's members indented under it. Lines in any other form (comments, prose) list nothing."""
+    import ast
+
+    names: list[tuple[str, str]] = []
+    owner = ""
+    for line in interface.splitlines():
+        text = line.strip()
+        if not text or text.startswith("#"):
+            continue
+        indented = line[0].isspace()
+        if not indented:
+            owner = ""
+        scope = owner if indented else ""
+        if indented and not owner:
+            continue
+        if m := _CLASS_LINE.match(text):
+            if not indented:
+                owner = m.group(1)
+                names.append(("", owner))
+        elif m := _DEF_LINE.match(text):
+            names.append((scope, m.group(1)))
+        elif m := _ASSIGN_LINE.match(text):
+            names += [(scope, n.strip()) for n in m.group(1).split(",")]
+        else:                                                   # a bare annotation, `name: Type`
+            try:
+                body = ast.parse(text).body
+            except SyntaxError:
+                continue
+            if len(body) == 1 and isinstance(body[0], ast.AnnAssign) and isinstance(body[0].target, ast.Name):
+                names.append((scope, body[0].target.id))
+    return names
+
+
+def _bound_names(body: list) -> dict[str, Any]:
+    """{name: its ClassDef, else None} for what a module or class body binds, looking inside if/try/with/for blocks."""
+    import ast
+
+    found: dict[str, Any] = {}
+    for st in body:
+        if isinstance(st, ast.ClassDef):
+            found[st.name] = st
+        elif isinstance(st, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            found[st.name] = None
+        elif isinstance(st, (ast.Import, ast.ImportFrom)):
+            for a in st.names:
+                found.setdefault(a.asname or a.name.split(".")[0], None)
+        elif isinstance(st, (ast.Assign, ast.AnnAssign, ast.AugAssign, ast.For, ast.AsyncFor)):
+            for target in st.targets if isinstance(st, ast.Assign) else [st.target]:
+                for n in ast.walk(target):
+                    if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store):
+                        found.setdefault(n.id, None)
+        if isinstance(st, (ast.If, ast.Try, ast.With, ast.AsyncWith, ast.For, ast.AsyncFor, ast.While)):
+            inner = list(getattr(st, "body", [])) + list(getattr(st, "orelse", [])) + list(getattr(st, "finalbody", []))
+            for handler in getattr(st, "handlers", []):
+                inner += handler.body
+            for name, value in _bound_names(inner).items():
+                found.setdefault(name, value)
+    return found
+
+
+def missing_interface_names(graph_yaml: str | Path, node: str, code: str) -> list[str]:
+    """For a python_package node: the names its spec.interface lists that the generated module does not define. A stub
+    compiles and imports fine (fief's 3-line forms/tenant.py passed every other per-node check)."""
+    import ast
+
+    spec = (blueprint.load(graph_yaml).nodes.get(node) or {}).get("spec") or {}
+    interface = spec.get("interface") if isinstance(spec, dict) else None
+    if not isinstance(interface, str):
+        return []
+    try:
+        module = _bound_names(ast.parse(code).body)
+    except SyntaxError:
+        return []
+    missing: list[str] = []
+    for owner, name in interface_names(interface):
+        if not owner:
+            if name not in module:
+                missing.append(name)
+        elif (cls := module.get(owner)) is not None and name not in _bound_names(cls.body):
+            missing.append(f"{owner}.{name}")
+    return list(dict.fromkeys(missing))
 
 
 def _module_of(rel: str) -> str:
@@ -112,6 +205,8 @@ def _attribute_problems(graph_yaml, tree, package: str, modules: dict[str, str],
         mod = bound[cur.id]
         for attr in chain:
             nxt = f"{mod}.{attr}"
+            if nxt in modules and mod in modules and _shadows_module(graph_yaml, modules[mod], modules[nxt], attr):
+                break                           # fief.tasks.cleanup is the actor the package re-exports, not the module
             if nxt in modules or nxt in folders:
                 mod = nxt
                 continue
@@ -122,6 +217,13 @@ def _attribute_problems(graph_yaml, tree, package: str, modules: dict[str, str],
                 problems.append(f"no module {nxt}")
             break
     return sorted(set(problems), key=problems.index)
+
+
+def _shadows_module(graph_yaml, package: str, module: str, name: str) -> bool:
+    """A package re-exports `name` from its submodule `name`, which defines it: the attribute is that object."""
+    spec = (blueprint.load(graph_yaml).nodes.get(module) or {}).get("spec") or {}
+    defines = ("", name) in interface_names(str(spec.get("interface", ""))) if isinstance(spec, dict) else False
+    return defines and bool(re.search(rf"\b{re.escape(name)}\b", blueprint.node_spec(graph_yaml, package)))
 
 
 # Node ids reused across apps with different content: checked before DEP_SYMBOLS (todo2A's api_client exports only

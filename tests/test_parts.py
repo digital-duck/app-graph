@@ -7,6 +7,7 @@ conquer by dependency closure. Also the node `file:` field and `test_scope: veri
 from __future__ import annotations
 
 import importlib.util
+import json
 from pathlib import Path
 
 import pytest
@@ -222,3 +223,27 @@ def test_attribute_access_through_a_package_module_is_checked_too(parts):
     bad = "from pkg import models\nimport pkg.services.acr\n\nx = models.user.UserRead\ny = pkg.services.acr.Nope\n"
     assert verify.package_import_problems(g, "user_manager", bad) == ["pkg.models.user has no UserRead",
                                                                       "pkg.services.acr has no Nope"]
+
+
+def test_a_stub_that_lacks_what_the_interface_lists_fails_the_node(parts):
+    """fief's 3-line forms/tenant.py compiled and passed every per-node check."""
+    from appgraph.build import verify
+    graph = parts / "core.graph.yaml"
+    interface = ("class Settings(BaseSettings)\n    name: str\n    port: int = 8000\n    A, B = (1, 2)\n"
+                 "    @property def url(self) -> str\n@lru_cache(maxsize=1) async def load(path: str = 'a=b') -> Settings\n"
+                 "Phone: TypeAlias\nsettings = Settings()\n# imports under TYPE_CHECKING: pkg.x = y\n")
+    graph.write_text(CORE.replace('interface: "Settings"', "interface: " + json.dumps(interface)))
+    full = ("from x import Phone\nclass Settings:\n    name: str\n    port: int = 8000\n    A, B = (1, 2)\n"
+            "    @property\n    def url(self): ...\nasync def load(path='a=b'): ...\nif True:\n    settings = Settings()\n")
+    assert verify.missing_interface_names(graph, "settings", full) == []
+    assert verify.verify_node(graph, "settings", full, "python_package") == "ok"
+    stub = "class Settings:\n    name: str\n"
+    assert verify.missing_interface_names(graph, "settings", stub) == [
+        "Settings.port", "Settings.A", "Settings.B", "Settings.url", "load", "Phone", "settings"]
+    assert verify.verify_node(graph, "settings", stub, "python_package").startswith("fail: the module does not define")
+    assert verify.verify_node(graph, "settings", stub, "python_library") == "ok"
+
+
+def test_prose_in_an_interface_lists_no_names():
+    from appgraph.build import verify
+    assert verify.interface_names("(no public names: side effects only)\n- holds the configuration\nSettings\n") == []
