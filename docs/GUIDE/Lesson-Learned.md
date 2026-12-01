@@ -19,8 +19,8 @@ Status of the fief port when this was written (branch `fief-modular`; see `apps/
 | 7 | `dependencies` | 18 | 160 | 33 |
 | 8 | `apps/api` | 10 | 402 | 22 |
 | 9 | `apps/auth` | 13 | 613 | 25 + 17 (second run after two spec fixes) |
-| 10 | `apps/dashboard` | 28 | in progress | 46 (first run: 166 passed, 730 failed from two bad imports) |
-| 11 | `entry` | 8 | pending (re-runs everything under fief's unmodified conftest) | |
+| 10 | `apps/dashboard` | 28 | 896 | 46 + 40 + 6 + 25 (four runs; the first two: 166 passed, 730 failed from bad imports) |
+| 11 | `entry` | 8 | 1585 (everything, under fief's unmodified conftest) | 14 |
 
 "fief tests passing" counts every test the part runs: its own and those of the parts below it.
 

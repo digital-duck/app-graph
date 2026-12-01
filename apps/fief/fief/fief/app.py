@@ -1,49 +1,70 @@
-from collections.abc import AsyncGenerator
-import contextlib
-from typing import Any, TypedDict
+import os
 
-from fastapi import Depends, FastAPI
+import sentry_sdk
+from fastapi import Depends, FastAPI, HTTPException, status
 from fastapi.responses import RedirectResponse
-from sqlalchemy import text
+from redis.exceptions import RedisError
+from sentry_sdk.integrations.asgi import SentryAsgiMiddleware
+from sentry_sdk.integrations.redis import RedisIntegration
+from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 
-from fief.apps.admin.app import app as admin_app
-from fief.apps.auth.app import app as auth_app
+from fief import __version__
+from fief.apps import api_app, auth_app, dashboard_app
 from fief.db import AsyncSession
-from fief.db.main import main_async_session_maker
 from fief.dependencies.db import get_main_async_session
+from fief.errors import APIErrorCode
+from fief.lifespan import lifespan
 from fief.middlewares.x_forwarded_host import XForwardedHostMiddleware
 from fief.settings import settings
+from fief.tasks.base import redis_broker
 
-
-class AppState(TypedDict):
-    main_async_session_maker: Any
-
-
-@contextlib.asynccontextmanager
-async def lifespan(app: FastAPI) -> AsyncGenerator[AppState, None]:
-    yield {"main_async_session_maker": main_async_session_maker}
-
+sentry_sdk.init(
+    dsn=settings.sentry_dsn_server,
+    environment=settings.environment.value,
+    traces_sample_rate=0.1,
+    release=__version__,
+    integrations=[RedisIntegration()],
+)
 
 app = FastAPI(lifespan=lifespan, openapi_url=None)
+app.add_middleware(SentryAsgiMiddleware)
 app.add_middleware(
-    XForwardedHostMiddleware, trusted_hosts=settings.forwarded_allow_ips
+    XForwardedHostMiddleware,
+    trusted_hosts=os.environ.get("FORWARDED_ALLOW_IPS", "127.0.0.1"),
 )
 
 
 @app.get("/admin")
 async def get_admin() -> RedirectResponse:
-    return RedirectResponse(url="/admin/", status_code=307)
+    return RedirectResponse("/admin/", status_code=status.HTTP_308_PERMANENT_REDIRECT)
 
 
 @app.get("/healthz")
 async def healthz(
     session: AsyncSession = Depends(get_main_async_session),
 ) -> dict[str, str]:
-    await session.execute(text("SELECT 1"))
-    return {"status": "ok"}
+    try:
+        await session.execute(select(1))
+    except SQLAlchemyError as e:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=APIErrorCode.SERVER_DATABASE_NOT_AVAILABLE,
+        ) from e
+
+    try:
+        redis_broker.client.ping()
+    except RedisError as e:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=APIErrorCode.SERVER_REDIS_NOT_AVAILABLE,
+        ) from e
+
+    return {"message": "Everything is ready, my lord 🏰"}
 
 
-app.mount("/admin", admin_app)
+app.mount("/admin/api", api_app)
+app.mount("/admin", dashboard_app)
 app.mount("/", auth_app)
 
 __all__ = ["app"]
