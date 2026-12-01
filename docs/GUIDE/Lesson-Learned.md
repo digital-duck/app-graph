@@ -191,6 +191,40 @@ The `compile_blueprint` recipe (the `--llm` pass) remains useful for small apps.
 half should do much more (structure, interfaces, tests, environment), leaving the model only the contracts, one part
 at a time.
 
+### Where model calls happen with `--layout mirror`
+
+Creating the `.graph.yaml` files uses no model calls; generating Python code at build time does.
+
+| Stage | What happens | Model calls? |
+|---|---|---|
+| 1. `extract --layout mirror` | Reads the source with Python's `ast` parser and writes the `.graph.yaml` files | No |
+| 2. Write contracts | Fill each node's `spec.contract`, which describes its behavior | By hand today, or with a model outside `extract` |
+| 3. `agr build` | Generates each module from its spec, runs the tests, repairs failures | Yes |
+
+Stage 1 needs no model because these can be read straight from the code:
+
+- **Nodes and parts:** one node per module, one graph per folder
+- **Dependencies:** from the `import` statements
+- **Interfaces:** class, function and variable signatures
+- **Tests:** which node each test checks, and what it needs
+- **Defines:** the first line of the module's docstring, or `TODO` if it has none
+
+What `ast` can't tell is **what the code is supposed to do**. So the blueprint comes out structurally complete and
+valid, but each contract reads:
+
+```yaml
+contract: 'TODO: the behavior, written from the source before this part is built'
+```
+
+It isn't ready to build at that point: the model would have only signatures to work from and would have to guess the
+behavior. In the fief port, Claude wrote the contracts from the source during Claude Code sessions, so model work did go
+into that blueprint.
+
+The default layout is different: `extract --llm` does call a model to draft the blueprint. `--layout mirror` rejects
+`--llm` for now. The missing piece is a recipe where a model reads each module and writes its contract. The full flow
+would then be: build the structure with no model, have the model write contracts one part at a time, then build and test
+that part.
+
 ## 7. Checklist for the next large port
 
 1. Read the project's CI workflow before anything else: pins, environment variables, pre-test steps (compile,
