@@ -236,12 +236,7 @@ yarn-error.log*
 pnpm-debug.log*
 .npm/
 .eslintcache
-# Vite: a frontend's .env holds only VITE_API_BASE_URL and is committed (Vite's own convention), so a fresh clone's
-# frontend reaches its backend; secrets belong in .env.local, which stays ignored
-!apps/*/frontend/.env
-# fief's tests read their environment from .env (fief's public CI test values; see apps/fief/scripts/seed.py)
-!apps/fief/fief/.env
-!tests/fixtures/*/.env
+# every .env is ignored, wherever it is; one already tracked stays tracked (see `git ls-files | grep .env`)
 .env.local
 .env.*.local
 .DS_Store
