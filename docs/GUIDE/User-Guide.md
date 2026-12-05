@@ -62,6 +62,12 @@ example apps' frontends use Vite 8 and Vitest 5, which need Node.js 22.12
 or newer. Nothing from your disk is mounted into
 either container: the code goes in on stdin.
 
+Mobile components (`tech_profile: react_native_expo`, React Native with
+Expo) use the same kind of per-lockfile node image: `npm test` (Jest with
+`jest-expo`), then `npm run build` (`tsc --noEmit`). Each node needs a
+`file:`. `apps/todo-mobile/mobile/` is a working project shell. The tests
+run on Node in the container, not on a phone or emulator.
+
 ### Verify your environment
 
 ```bash

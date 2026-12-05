@@ -1,0 +1,92 @@
+# ── Frontend / search feature ────────────────────────────────────────
+domain: software/frontend/vue
+tech_profile: vue_typescript
+
+blueprint:
+  id: todo_sql_frontend_search
+  schema_version: "2.2"
+  graph_schema_version: "2.1"
+  domain_type: software
+  provenance: authored
+  parent_blueprint: null
+  lineage: []
+
+parts:
+  - ./app.graph.yaml
+
+form:
+  nodes:
+    search_api:
+      kind: module
+      file: src/searchApi.ts
+      defines: "TypeScript wrappers for the backend's search and tag endpoints"
+      composed_of: [typescript, http_client, task_api]
+      tier: 4
+      ports:
+        search:
+          signature: "GET /search (q, project_id, tag, status, assignee_id, limit, offset) -> SearchResult"
+          kind: call
+          direction: out
+        list_tags:
+          signature: "GET /projects/{project_id}/tags -> string[]"
+          kind: call
+          direction: out
+      spec:
+        interface: |
+          import { request } from './http'; import type { Task, TaskStatus } from './tasksApi'
+          export interface TaskHit extends Task { project_name: string }
+          export interface SearchResult { total: number; items: TaskHit[] }
+          export interface SearchParams { q?: string; projectId?: number | null; tag?: string; status?: TaskStatus | '';
+            assigneeId?: number | null; limit?: number; offset?: number }
+          export function searchTasks(params: SearchParams): Promise<SearchResult>
+          export function listTags(projectId: number): Promise<string[]>
+        contract: |
+          - searchTasks: GET /search with a query string built by URLSearchParams from only the parameters that are
+            set: q (trimmed; omitted when blank), project_id, tag, status (omitted when ''), assignee_id, limit,
+            offset (omitted when 0 or undefined); no "?" at all when none is set (the URL is exactly "/search")
+          - listTags: GET /projects/{projectId}/tags
+
+    search_view:
+      kind: component
+      file: src/views/SearchView.vue
+      defines: "Search page: words and filters, paged results linking to their project"
+      composed_of: [vuejs, vue_router, typescript, search_api, project_api, auth_api, task_api, task_meta]
+      depends_on: [projects_css, tasks_css]
+      tier: 6
+      spec:
+        interface: |
+          - no props; this file is in src/views/: imports TaskMeta from '../components/TaskMeta.vue',
+            { fetchCurrentUser } from '../authApi', { listProjects } and type Project from '../projectsApi',
+            { listTags, searchTasks } and type TaskHit from '../searchApi', { STATUS_NAMES, STATUSES } from
+            '../tasksApi', { RouterLink } from 'vue-router'
+        contract: |
+          - NO <style> block; <main class="page"> with h1 "Search" and two panels
+          - first panel: <form class="field-form search-form" role="search"> of <label class="field"> with input
+            name="q" (text, maxlength 200; the label is field-wide), select name="project" (first option
+            :value="null" "All projects", then the user's projects by id), select name="tag" (first option value ""
+            "Any tag", then the tags) shown only while a project is chosen AND it has tags, select name="status"
+            (first option value "" "Any status", then STATUSES with STATUS_NAMES), a label.field.search-mine holding
+            <span> with input name="mine" type=checkbox and the text "Assigned to me", and a div.actions with a submit
+            .button-primary "Search"
+          - choosing another project clears the tag and loads that project's tags with listTags (none when no project)
+          - on mount load listProjects() and fetchCurrentUser(), then search once with no filters; submit searches
+            from offset 0; a search calls searchTasks({ q, projectId, tag, status, assigneeId: the user's id when
+            "mine" is ticked else null, limit: 20, offset })
+          - second panel <section class="panel search-results">: a failure shows p.page-error role="alert" "Could not
+            search. Is the backend running?"; p.muted "Searching…" while loading; afterwards p.muted.search-count
+            "FIRST–LAST of TOTAL" (offset + 1 to offset + hits on the page) or "0 results"; p.empty "No tasks match."
+            when there are no hits; else ul.rows of li.row.search-hit: div.row-main with a RouterLink.project-link
+            to { name: 'project', params: { id: project_id } } with the task title, span.muted.search-project with
+            project_name, and <TaskMeta :task="hit">; then a span.badge (also badge-active when done) with the status
+            name
+          - when total exceeds 20, a div.actions with type="button" .button-secondary buttons .search-prev
+            "Previous" (disabled at offset 0) and .search-next "Next" (disabled on the last page) moving the offset by
+            20 and searching again
+
+verification:
+  - node: search_api
+    backend: vitest
+    tests: tests/searchApi.spec.ts
+  - node: search_view
+    backend: vitest
+    tests: tests/SearchView.spec.ts

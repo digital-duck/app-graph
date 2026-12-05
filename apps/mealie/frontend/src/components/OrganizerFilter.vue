@@ -13,6 +13,8 @@ defineEmits<{
 <template>
   <select
     :value="modelValue"
+    :aria-label="label"
+    class="organizer-filter"
     @change="$emit('update:modelValue', ($event.target as HTMLSelectElement).value)"
   >
     <option value="">{{ label }}</option>
@@ -21,11 +23,12 @@ defineEmits<{
 </template>
 
 <style scoped>
-select {
+.organizer-filter {
   padding: 0.375rem 0.75rem;
-  border: 1px solid #ced4da;
-  border-radius: 0.25rem;
+  border: 1px solid #d1d5db;
+  border-radius: 0.375rem;
   background-color: #fff;
-  font-size: 1rem;
+  font: inherit;
+  cursor: pointer;
 }
 </style>

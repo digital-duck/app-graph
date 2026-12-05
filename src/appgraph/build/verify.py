@@ -11,22 +11,34 @@ from pathlib import Path
 from typing import Any
 
 from . import blueprint
-from .text import clean
+from .text import clean, is_tool_call, looks_like_code
 
-PY_PROFILES = ("python_fastapi", "python_library", "curriculum", "python_package")
+JS_PROFILES = ("vue_typescript", "react_native_expo")
+_ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+PY_PROFILES = ("python_fastapi", "python_library", "curriculum", "python_package", "python_streamlit")
+
+
+_REPLY_RULE = ("You have no tools and cannot look anything up: write the complete file from the specification and the "
+               "context alone, and output only its content.")
+NO_TOOLS = "fail: the reply is a tool call. " + _REPLY_RULE
 
 
 def verify_node(graph_yaml: str | Path, node: str, code: str, tech_profile: str) -> str:
     """'ok' or 'fail: ...': not empty, and for python_fastapi code nodes it compiles. Doc nodes are prose."""
     doc = blueprint.is_doc(graph_yaml, node)
     text = clean(code, is_doc=doc)
+    if is_tool_call(code) or is_tool_call(text):
+        return NO_TOOLS
     if not text:
         return "fail: generated code is empty"
-    if not doc and tech_profile in ("python_fastapi", "python_package"):
+    if not doc and tech_profile in ("python_fastapi", "python_package", "python_streamlit") \
+            and not blueprint.node_rel_path(graph_yaml, node).endswith((".sql", ".css")):
         try:
             compile(text, "<generated>", "exec")
         except SyntaxError as e:
             return f"fail: syntax error — {e}"
+    if not doc and not looks_like_code(text, tech_profile, blueprint.node_rel_path(graph_yaml, node)):
+        return "fail: the reply is not the file's content. " + _REPLY_RULE
     if not doc and tech_profile == "python_package":
         if problems := package_import_problems(graph_yaml, node, text):
             return "fail: imports that do not exist in this package — " + "; ".join(problems)
@@ -304,6 +316,11 @@ def verify_edges(graph_yaml: str | Path, node: str, code: str) -> str:
 _EXPORT = re.compile(r"\b(?:export\s+(?:default\s+)?(?:async\s+)?(?:const|let|function|interface|type|class|enum)|def|class)\s+([A-Za-z_]\w*)")
 
 
+_SQL_TABLE = re.compile(r"\bCREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?([A-Za-z_]\w*)", re.IGNORECASE)
+_CSS_VARIABLE = re.compile(r"--[a-z][\w-]*[a-z0-9]")
+_CSS_CLASS = re.compile(r"(?<![\w./])\.([a-z][\w-]*[a-z0-9])")   # not the ".css" of a file name
+
+
 def expected_symbols(graph_yaml: str | Path, graph: Any, dep: str) -> list[str]:
     """What referencing `dep` looks like, from this app's own blueprint: the DEP_SYMBOLS names its spec mentions, the
     names its spec interface exports, and its module name. The shared DEP_SYMBOLS lists merge every app's names: used
@@ -313,7 +330,13 @@ def expected_symbols(graph_yaml: str | Path, graph: Any, dep: str) -> list[str]:
     text = f"{ndata.get('defines') or ''} {blueprint.node_spec(graph_yaml, dep)}"
     found = [s for s in DEP_SYMBOLS.get(dep, []) if re.search(rf"\b{re.escape(s)}\b", text)]
     found += [s for s in _EXPORT.findall(text) if s not in found]
-    stem = Path(blueprint.node_rel_path(graph_yaml, dep)).stem
+    rel = blueprint.node_rel_path(graph_yaml, dep)
+    # declarative files export no functions: their users name tables, CSS variables or classes, not the file
+    if rel.endswith(".sql"):
+        found += [s for s in _SQL_TABLE.findall(text) if s not in found]
+    elif rel.endswith(".css"):
+        found += [s for s in _CSS_VARIABLE.findall(text) + _CSS_CLASS.findall(text) if s not in found]
+    stem = Path(rel).stem
     if stem and stem not in found and stem.lower() not in ("readme", "index", "main", "__init__"):
         found.append(stem)
     return list(dict.fromkeys(found)) or DEP_SYMBOLS.get(dep, [dep])
@@ -328,7 +351,7 @@ def test_command(tech_profile: str, project_dir: str | Path, python: str = sys.e
         if not (workdir / "tests").is_dir():
             return None, no_tests(f"No tests/ directory under {workdir} — nothing to verify.", 4)
         return [python, "-m", "pytest", "tests/", "--tb=short", "-q"], None
-    if tech_profile == "vue_typescript":
+    if tech_profile in JS_PROFILES:
         # npm without package.json fails with ENOENT (254) before any test: a missing scaffold, not a broken component.
         if not (workdir / "package.json").is_file():
             return None, no_tests(f"No package.json under {workdir} — nothing to verify.", 254)
@@ -344,7 +367,10 @@ def parse_test_output(out: str, returncode: int) -> dict[str, Any]:
     """pytest/vitest summary counts. Exit 4/5 with nothing collected is an absent suite, unless the output shows an
     ImportError: then the suite exists and cannot load, a real failure the repair loop can fix."""
     passed = failed = errors = 0
-    for line in out.splitlines():
+    lines = out.splitlines()
+    # jest also counts suites ("Test Suites: 1 failed, 1 passed"): when its "Tests:" total is there, count that alone
+    jest = [line for line in lines if re.match(r"\s*Tests:\s.*\btotal\b", _ANSI.sub("", line))]
+    for line in [_ANSI.sub("", jest[-1])] if jest and not jest[-1].rstrip().endswith(" 0 total") else lines:
         if m := re.search(r"(\d+) passed", line):
             passed = int(m.group(1))
         if m := re.search(r"(\d+) failed", line):
@@ -356,8 +382,9 @@ def parse_test_output(out: str, returncode: int) -> dict[str, Any]:
     failed += errors
     collected = passed + failed
     import_error = any(tok in out for tok in ("ImportError", "ModuleNotFoundError"))
-    # vitest exits 1 with "No test files found" when package.json is there but no spec is
-    no_spec_files = "No test files found" in re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", out)
+    # vitest ("No test files found") and jest ("No tests found") exit 1 when package.json is there but no spec is
+    plain = _ANSI.sub("", out)
+    no_spec_files = "No test files found" in plain or "No tests found, exiting with code 1" in plain
     absent = collected == 0 and (returncode in (4, 5) or no_spec_files) and not import_error
     return {"passed": passed, "failed": failed, "returncode": returncode, "collected": collected,
             "no_tests": absent, "output": out[-3000:]}

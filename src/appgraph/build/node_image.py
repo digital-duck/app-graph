@@ -1,4 +1,4 @@
-"""A Vue/TypeScript component's tests in a container (decision 5): one image per lockfile, then a run with no network.
+"""A TypeScript (Vue or Expo) component's tests and build in a container (decision 5): one image per lockfile, then a run with no network.
 
 GraphLang's `container:` takes a fixed image, but a Vue component's dependencies are its scaffold's package-lock.json, and
 graph-code's apps use two generations of it (Vite 5 + Vitest 1, Vite 8 + Vitest 4). So this step runs docker itself:
@@ -38,7 +38,9 @@ fs.mkdirSync(p.dirname(r),{recursive:true}); fs.writeFileSync(r,v); }'
 mkdir -p node_modules && for d in /deps/node_modules/* /deps/node_modules/.bin; do [ -e "node_modules/$(basename "$d")" ] || ln -s "$d" node_modules/; done
 set +e
 HOME=/tmp npm test 2>&1
-echo "__exit=$?"
+code=$?
+if [ $code -eq 0 ]; then echo "__build"; HOME=/tmp npm run build --if-present 2>&1; code=$?; fi
+echo "__exit=$code"
 """
 
 
@@ -68,7 +70,7 @@ def ensure_image(package_json: str, lock: str, timeout: float = 900) -> str:
 
 
 def run_in_image(tag: str, files: dict[str, str], *, memory_mb: int = 2048, cpus: int = 2, pids: int = 512, timeout: float = 600) -> dict:
-    """Run `npm test` on the project in the image; the result has test_status's keys."""
+    """Run `npm test`, then `npm run build` if the suite passed, on the project in the image; the result has test_status's keys."""
     name = f"appgraph-test-{uuid.uuid4().hex[:10]}"
     argv = ["docker", "run", "--rm", "-i", "--name", name, "--network", "none", "--read-only", "--tmpfs", "/tmp:exec",
             "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--pids-limit", str(pids),
@@ -86,7 +88,24 @@ def run_in_image(tag: str, files: dict[str, str], *, memory_mb: int = 2048, cpus
         except (ValueError, IndexError):
             pass
         out = out[:marker]
-    return verify.parse_test_output(out, code)
+    return parse_run_output(out, code)
+
+
+def parse_run_output(out: str, code: int) -> dict:
+    """The counts come from the suite; when it passed and `npm run build` (the type check) then failed, the output is the
+    build's alone, so that a passing spec's name in the test log does not pick the node to repair."""
+    tests, _, build = out.partition("__build\n")
+    result = verify.parse_test_output(tests, code)
+    if build and code != 0:
+        result["output"] = "npm run build failed (the tests passed):\n" + _build_excerpt(build)
+    return result
+
+
+def _build_excerpt(build: str, limit: int = 2900) -> str:
+    """vue-tsc lists src/ errors first and explains each in long indented lines: keep the error lines, from the start.
+    Any other build failure (vite's) ends with its cause."""
+    errors = [line for line in build.splitlines() if ": error TS" in line]
+    return "\n".join(line[:400] for line in errors)[:limit] if errors else build[-limit:]
 
 
 def run_component_tests(output_dir: str | Path, files: dict[str, str]) -> dict:

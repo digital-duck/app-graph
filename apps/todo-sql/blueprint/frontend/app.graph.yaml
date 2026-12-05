@@ -1,0 +1,391 @@
+# ── Frontend component: entry graph ──────────────────────────────────────────
+# One component written as several graphs (parts:):
+#   styles.graph.yaml  design tokens and element defaults
+#   shell.graph.yaml   HTTP helper, router, App, entry point, README
+#   auth.graph.yaml    session, auth API, login page
+#   projects.graph.yaml  project API, pages, members and style sheet
+#   tasks.graph.yaml   task API, components and style sheet
+#   planning.graph.yaml  milestone API, milestones panel, timeline
+#   search.graph.yaml  search API and page
+#   reports.graph.yaml  report API, chart, panel, page
+#   notes.graph.yaml  notes API, form, card, page
+#   collaboration.graph.yaml  comments and history
+#   contacts.graph.yaml  contacts, links to tasks and notes
+# Build this file to build the whole frontend into apps/todo-sql/frontend/.
+domain: software/frontend/vue
+target_languages: [typescript, css]
+comment: |
+  Project manager frontend: API modules, pages and components, styled by global style sheets
+  built on CSS custom properties (light and dark).
+capstone: App_vue
+tech_profile: vue_typescript
+port: ${{ settings.FRONTEND_VITE_PORT }}
+
+blueprint:
+  id: todo_sql_frontend
+  schema_version: "2.2"
+  graph_schema_version: "2.1"
+  domain_type: software
+  provenance: authored
+  parent_blueprint: null
+  lineage: []
+
+imports:
+  - id: backend
+    graph: ../backend/app.graph.yaml
+
+parts:
+  - ./styles.graph.yaml
+  - ./shell.graph.yaml
+  - ./auth.graph.yaml
+  - ./projects.graph.yaml
+  - ./tasks.graph.yaml
+  - ./planning.graph.yaml
+  - ./search.graph.yaml
+  - ./reports.graph.yaml
+  - ./notes.graph.yaml
+  - ./collaboration.graph.yaml
+  - ./contacts.graph.yaml
+
+form:
+  primitives:
+    vuejs:
+      defines: "Vue.js 3: reactive component framework with Composition API"
+      tier: 0
+      kind: config
+    typescript:
+      defines: "TypeScript: typed superset of JavaScript"
+      tier: 0
+      kind: config
+    vite:
+      defines: "Vite: frontend build tool and dev server"
+      tier: 0
+      kind: config
+    fetch_api:
+      defines: "Browser fetch API: promise-based HTTP client"
+      tier: 0
+      kind: config
+    css:
+      defines: "CSS: custom properties, flexbox, media queries"
+      tier: 0
+      kind: config
+    vue_router:
+      defines: "vue-router 5: client-side routing for Vue 3"
+      tier: 0
+      kind: config
+  nodes: {}
+
+function:
+  calls:
+    - id: auth_api_calls_backend_registration_status
+      from: auth_api.registration_status
+      to: backend.registration_status
+      contract:
+        consumer_requires: "GET /auth/status -> RegistrationStatus"
+        provider_guarantees: "GET /auth/status -> RegistrationStatus"
+    - id: auth_api_calls_backend_register_user
+      from: auth_api.register_user
+      to: backend.register_user
+      contract:
+        consumer_requires: "POST /auth/register (email: string, password: string; bearer of an admin after the first) -> User"
+        provider_guarantees: "POST /auth/register (email: string, password: string; bearer of an admin after the first) -> User"
+    - id: auth_api_calls_backend_login_user
+      from: auth_api.login_user
+      to: backend.login_user
+      contract:
+        consumer_requires: "POST /auth/login (email: string, password: string) -> Token"
+        provider_guarantees: "POST /auth/login (email: string, password: string) -> Token"
+    - id: auth_api_calls_backend_current_user
+      from: auth_api.current_user
+      to: backend.current_user
+      contract:
+        consumer_requires: "GET /auth/me (bearer) -> User"
+        provider_guarantees: "GET /auth/me (bearer) -> User"
+    - id: auth_api_calls_backend_list_users
+      from: auth_api.list_users
+      to: backend.list_users
+      contract:
+        consumer_requires: "GET /auth/users (admin bearer) -> User[]"
+        provider_guarantees: "GET /auth/users (admin bearer) -> User[]"
+    - id: project_api_calls_backend_list_projects
+      from: project_api.list_projects
+      to: backend.list_projects
+      contract:
+        consumer_requires: "GET /projects -> Project[]"
+        provider_guarantees: "GET /projects -> Project[]"
+    - id: project_api_calls_backend_create_project
+      from: project_api.create_project
+      to: backend.create_project
+      contract:
+        consumer_requires: "POST /projects (name, description, status, start_date, due_date) -> Project"
+        provider_guarantees: "POST /projects (name, description, status, start_date, due_date) -> Project"
+    - id: project_api_calls_backend_get_project
+      from: project_api.get_project
+      to: backend.get_project
+      contract:
+        consumer_requires: "GET /projects/{project_id} -> Project"
+        provider_guarantees: "GET /projects/{project_id} -> Project"
+    - id: project_api_calls_backend_update_project
+      from: project_api.update_project
+      to: backend.update_project
+      contract:
+        consumer_requires: "PUT /projects/{project_id} (name, description, status, start_date, due_date) -> Project"
+        provider_guarantees: "PUT /projects/{project_id} (name, description, status, start_date, due_date) -> Project"
+    - id: project_api_calls_backend_delete_project
+      from: project_api.delete_project
+      to: backend.delete_project
+      contract:
+        consumer_requires: "DELETE /projects/{project_id} -> void"
+        provider_guarantees: "DELETE /projects/{project_id} -> void"
+    - id: project_api_calls_backend_list_members
+      from: project_api.list_members
+      to: backend.list_members
+      contract:
+        consumer_requires: "GET /projects/{project_id}/members -> Member[]"
+        provider_guarantees: "GET /projects/{project_id}/members -> Member[]"
+    - id: project_api_calls_backend_add_member
+      from: project_api.add_member
+      to: backend.add_member
+      contract:
+        consumer_requires: "POST /projects/{project_id}/members (email: string, role: Role) -> Member"
+        provider_guarantees: "POST /projects/{project_id}/members (email: string, role: Role) -> Member"
+    - id: project_api_calls_backend_set_member_role
+      from: project_api.set_member_role
+      to: backend.set_member_role
+      contract:
+        consumer_requires: "PUT /projects/{project_id}/members/{user_id} (role: Role) -> Member"
+        provider_guarantees: "PUT /projects/{project_id}/members/{user_id} (role: Role) -> Member"
+    - id: project_api_calls_backend_remove_member
+      from: project_api.remove_member
+      to: backend.remove_member
+      contract:
+        consumer_requires: "DELETE /projects/{project_id}/members/{user_id} -> void"
+        provider_guarantees: "DELETE /projects/{project_id}/members/{user_id} -> void"
+    - id: task_api_calls_backend_list_tasks
+      from: task_api.list_tasks
+      to: backend.list_tasks
+      contract:
+        consumer_requires: "GET /projects/{project_id}/tasks -> Task[]"
+        provider_guarantees: "GET /projects/{project_id}/tasks -> Task[]"
+    - id: task_api_calls_backend_create_task
+      from: task_api.create_task
+      to: backend.create_task
+      contract:
+        consumer_requires: "POST /projects/{project_id}/tasks (title; optional description, status, priority, assignee_id, due_date, milestone_id, tags) -> Task"
+        provider_guarantees: "POST /projects/{project_id}/tasks (title; optional description, status, priority, assignee_id, due_date, milestone_id, tags) -> Task"
+    - id: task_api_calls_backend_update_task
+      from: task_api.update_task
+      to: backend.update_task
+      contract:
+        consumer_requires: "PATCH /projects/{project_id}/tasks/{id} (any of title, description, status, priority, assignee_id, due_date, milestone_id, tags) -> Task"
+        provider_guarantees: "PATCH /projects/{project_id}/tasks/{id} (any of title, description, status, priority, assignee_id, due_date, milestone_id, tags) -> Task"
+    - id: task_api_calls_backend_delete_task
+      from: task_api.delete_task
+      to: backend.delete_task
+      contract:
+        consumer_requires: "DELETE /projects/{project_id}/tasks/{id} -> void"
+        provider_guarantees: "DELETE /projects/{project_id}/tasks/{id} -> void"
+    - id: task_api_calls_backend_add_dependency
+      from: task_api.add_dependency
+      to: backend.add_dependency
+      contract:
+        consumer_requires: "POST /projects/{project_id}/tasks/{id}/dependencies (depends_on_id: integer) -> Task"
+        provider_guarantees: "POST /projects/{project_id}/tasks/{id}/dependencies (depends_on_id: integer) -> Task"
+    - id: task_api_calls_backend_remove_dependency
+      from: task_api.remove_dependency
+      to: backend.remove_dependency
+      contract:
+        consumer_requires: "DELETE /projects/{project_id}/tasks/{id}/dependencies/{depends_on_id} -> Task"
+        provider_guarantees: "DELETE /projects/{project_id}/tasks/{id}/dependencies/{depends_on_id} -> Task"
+    - id: milestone_api_calls_backend_list_milestones
+      from: milestone_api.list_milestones
+      to: backend.list_milestones
+      contract:
+        consumer_requires: "GET /projects/{project_id}/milestones -> Milestone[]"
+        provider_guarantees: "GET /projects/{project_id}/milestones -> Milestone[]"
+    - id: milestone_api_calls_backend_create_milestone
+      from: milestone_api.create_milestone
+      to: backend.create_milestone
+      contract:
+        consumer_requires: "POST /projects/{project_id}/milestones (name: string, due_date: string|null) -> Milestone"
+        provider_guarantees: "POST /projects/{project_id}/milestones (name: string, due_date: string|null) -> Milestone"
+    - id: milestone_api_calls_backend_update_milestone
+      from: milestone_api.update_milestone
+      to: backend.update_milestone
+      contract:
+        consumer_requires: "PUT /projects/{project_id}/milestones/{id} (name: string, due_date: string|null) -> Milestone"
+        provider_guarantees: "PUT /projects/{project_id}/milestones/{id} (name: string, due_date: string|null) -> Milestone"
+    - id: milestone_api_calls_backend_delete_milestone
+      from: milestone_api.delete_milestone
+      to: backend.delete_milestone
+      contract:
+        consumer_requires: "DELETE /projects/{project_id}/milestones/{id} -> void"
+        provider_guarantees: "DELETE /projects/{project_id}/milestones/{id} -> void"
+    - id: search_api_calls_backend_search
+      from: search_api.search
+      to: backend.search
+      contract:
+        consumer_requires: "GET /search (q, project_id, tag, status, assignee_id, limit, offset) -> SearchResult"
+        provider_guarantees: "GET /search (q, project_id, tag, status, assignee_id, limit, offset) -> SearchResult"
+    - id: search_api_calls_backend_list_tags
+      from: search_api.list_tags
+      to: backend.list_tags
+      contract:
+        consumer_requires: "GET /projects/{project_id}/tags -> string[]"
+        provider_guarantees: "GET /projects/{project_id}/tags -> string[]"
+    - id: report_api_calls_backend_project_report
+      from: report_api.project_report
+      to: backend.project_report
+      contract:
+        consumer_requires: "GET /projects/{project_id}/report (today: date) -> ProjectReport"
+        provider_guarantees: "GET /projects/{project_id}/report (today: date) -> ProjectReport"
+    - id: report_api_calls_backend_projects_progress
+      from: report_api.projects_progress
+      to: backend.projects_progress
+      contract:
+        consumer_requires: "GET /reports/projects (today: date) -> ProjectProgress[]"
+        provider_guarantees: "GET /reports/projects (today: date) -> ProjectProgress[]"
+    - id: note_api_calls_backend_list_notes
+      from: note_api.list_notes
+      to: backend.list_notes
+      contract:
+        consumer_requires: "GET /notes (q, kind, tag, project_id, personal, limit, offset) -> NotePage"
+        provider_guarantees: "GET /notes (q, kind, tag, project_id, personal, limit, offset) -> NotePage"
+    - id: note_api_calls_backend_list_note_tags
+      from: note_api.list_note_tags
+      to: backend.list_note_tags
+      contract:
+        consumer_requires: "GET /notes/tags -> string[]"
+        provider_guarantees: "GET /notes/tags -> string[]"
+    - id: note_api_calls_backend_create_note
+      from: note_api.create_note
+      to: backend.create_note
+      contract:
+        consumer_requires: "POST /notes (NoteCreate) -> Note"
+        provider_guarantees: "POST /notes (NoteCreate) -> Note"
+    - id: note_api_calls_backend_update_note
+      from: note_api.update_note
+      to: backend.update_note
+      contract:
+        consumer_requires: "PATCH /notes/{id} (NoteUpdate) -> Note"
+        provider_guarantees: "PATCH /notes/{id} (NoteUpdate) -> Note"
+    - id: note_api_calls_backend_delete_note
+      from: note_api.delete_note
+      to: backend.delete_note
+      contract:
+        consumer_requires: "DELETE /notes/{id} -> 204"
+        provider_guarantees: "DELETE /notes/{id} -> 204"
+    - id: comment_api_calls_backend_list_task_comments
+      from: comment_api.list_task_comments
+      to: backend.list_task_comments
+      contract:
+        consumer_requires: "GET /projects/{project_id}/tasks/{task_id}/comments -> CommentList"
+        provider_guarantees: "GET /projects/{project_id}/tasks/{task_id}/comments -> CommentList"
+    - id: comment_api_calls_backend_add_task_comment
+      from: comment_api.add_task_comment
+      to: backend.add_task_comment
+      contract:
+        consumer_requires: "POST /projects/{project_id}/tasks/{task_id}/comments (CommentCreate) -> Comment"
+        provider_guarantees: "POST /projects/{project_id}/tasks/{task_id}/comments (CommentCreate) -> Comment"
+    - id: comment_api_calls_backend_delete_task_comment
+      from: comment_api.delete_task_comment
+      to: backend.delete_task_comment
+      contract:
+        consumer_requires: "DELETE /projects/{project_id}/tasks/{task_id}/comments/{comment_id} -> 204"
+        provider_guarantees: "DELETE /projects/{project_id}/tasks/{task_id}/comments/{comment_id} -> 204"
+    - id: comment_api_calls_backend_list_note_comments
+      from: comment_api.list_note_comments
+      to: backend.list_note_comments
+      contract:
+        consumer_requires: "GET /notes/{note_id}/comments -> CommentList"
+        provider_guarantees: "GET /notes/{note_id}/comments -> CommentList"
+    - id: comment_api_calls_backend_add_note_comment
+      from: comment_api.add_note_comment
+      to: backend.add_note_comment
+      contract:
+        consumer_requires: "POST /notes/{note_id}/comments (CommentCreate) -> Comment"
+        provider_guarantees: "POST /notes/{note_id}/comments (CommentCreate) -> Comment"
+    - id: comment_api_calls_backend_delete_note_comment
+      from: comment_api.delete_note_comment
+      to: backend.delete_note_comment
+      contract:
+        consumer_requires: "DELETE /notes/{note_id}/comments/{comment_id} -> 204"
+        provider_guarantees: "DELETE /notes/{note_id}/comments/{comment_id} -> 204"
+    - id: activity_api_calls_backend_list_activity
+      from: activity_api.list_activity
+      to: backend.list_activity
+      contract:
+        consumer_requires: "GET /projects/{project_id}/activity (limit, before) -> ActivityPage"
+        provider_guarantees: "GET /projects/{project_id}/activity (limit, before) -> ActivityPage"
+    - id: contact_api_calls_backend_list_contacts
+      from: contact_api.list_contacts
+      to: backend.list_contacts
+      contract:
+        consumer_requires: "GET /contacts (q, kind, tag, organisation, project_id, personal, limit, offset) -> ContactPage"
+        provider_guarantees: "GET /contacts (q, kind, tag, organisation, project_id, personal, limit, offset) -> ContactPage"
+    - id: contact_api_calls_backend_list_contact_tags
+      from: contact_api.list_contact_tags
+      to: backend.list_contact_tags
+      contract:
+        consumer_requires: "GET /contacts/tags -> string[]"
+        provider_guarantees: "GET /contacts/tags -> string[]"
+    - id: contact_api_calls_backend_create_contact
+      from: contact_api.create_contact
+      to: backend.create_contact
+      contract:
+        consumer_requires: "POST /contacts (ContactCreate) -> Contact"
+        provider_guarantees: "POST /contacts (ContactCreate) -> Contact"
+    - id: contact_api_calls_backend_update_contact
+      from: contact_api.update_contact
+      to: backend.update_contact
+      contract:
+        consumer_requires: "PATCH /contacts/{id} (ContactUpdate) -> Contact"
+        provider_guarantees: "PATCH /contacts/{id} (ContactUpdate) -> Contact"
+    - id: contact_api_calls_backend_delete_contact
+      from: contact_api.delete_contact
+      to: backend.delete_contact
+      contract:
+        consumer_requires: "DELETE /contacts/{id} -> 204"
+        provider_guarantees: "DELETE /contacts/{id} -> 204"
+    - id: link_api_calls_backend_list_task_contacts
+      from: link_api.list_task_contacts
+      to: backend.list_task_contacts
+      contract:
+        consumer_requires: "GET /projects/{project_id}/tasks/{task_id}/contacts -> LinkList"
+        provider_guarantees: "GET /projects/{project_id}/tasks/{task_id}/contacts -> LinkList"
+    - id: link_api_calls_backend_link_task_contact
+      from: link_api.link_task_contact
+      to: backend.link_task_contact
+      contract:
+        consumer_requires: "POST /projects/{project_id}/tasks/{task_id}/contacts (LinkCreate) -> LinkList"
+        provider_guarantees: "POST /projects/{project_id}/tasks/{task_id}/contacts (LinkCreate) -> LinkList"
+    - id: link_api_calls_backend_unlink_task_contact
+      from: link_api.unlink_task_contact
+      to: backend.unlink_task_contact
+      contract:
+        consumer_requires: "DELETE /projects/{project_id}/tasks/{task_id}/contacts/{contact_id} -> 204"
+        provider_guarantees: "DELETE /projects/{project_id}/tasks/{task_id}/contacts/{contact_id} -> 204"
+    - id: link_api_calls_backend_list_note_contacts
+      from: link_api.list_note_contacts
+      to: backend.list_note_contacts
+      contract:
+        consumer_requires: "GET /notes/{note_id}/contacts -> LinkList"
+        provider_guarantees: "GET /notes/{note_id}/contacts -> LinkList"
+    - id: link_api_calls_backend_link_note_contact
+      from: link_api.link_note_contact
+      to: backend.link_note_contact
+      contract:
+        consumer_requires: "POST /notes/{note_id}/contacts (LinkCreate) -> LinkList"
+        provider_guarantees: "POST /notes/{note_id}/contacts (LinkCreate) -> LinkList"
+    - id: link_api_calls_backend_unlink_note_contact
+      from: link_api.unlink_note_contact
+      to: backend.unlink_note_contact
+      contract:
+        consumer_requires: "DELETE /notes/{note_id}/contacts/{contact_id} -> 204"
+        provider_guarantees: "DELETE /notes/{note_id}/contacts/{contact_id} -> 204"
+
+  exports:
+    - name: app
+      kind: port
+      from: App_vue.render
+      signature: "() -> void"

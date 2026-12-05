@@ -1,0 +1,125 @@
+# ── Frontend / planning feature ──────────────────────────────────────────────
+domain: software/frontend/vue
+tech_profile: vue_typescript
+
+blueprint:
+  id: todo_sql_frontend_planning
+  schema_version: "2.2"
+  graph_schema_version: "2.1"
+  domain_type: software
+  provenance: authored
+  parent_blueprint: null
+  lineage: []
+
+parts:
+  - ./app.graph.yaml
+
+form:
+  nodes:
+    milestone_api:
+      kind: module
+      file: src/milestonesApi.ts
+      defines: "TypeScript wrappers for the backend's milestone endpoints"
+      composed_of: [typescript, http_client]
+      tier: 3
+      ports:
+        list_milestones:
+          signature: "GET /projects/{project_id}/milestones -> Milestone[]"
+          kind: call
+          direction: out
+        create_milestone:
+          signature: "POST /projects/{project_id}/milestones (name: string, due_date: string|null) -> Milestone"
+          kind: call
+          direction: out
+        update_milestone:
+          signature: "PUT /projects/{project_id}/milestones/{id} (name: string, due_date: string|null) -> Milestone"
+          kind: call
+          direction: out
+        delete_milestone:
+          signature: "DELETE /projects/{project_id}/milestones/{id} -> void"
+          kind: call
+          direction: out
+      spec:
+        interface: |
+          import { request } from './http'
+          export interface MilestoneInput { name: string; due_date: string | null }
+          export interface Milestone extends MilestoneInput { id: number; project_id: number; task_count: number;
+            done_count: number }
+          export function listMilestones(projectId: number): Promise<Milestone[]>
+          export function createMilestone(projectId: number, milestone: MilestoneInput): Promise<Milestone>
+          export function updateMilestone(projectId: number, id: number, milestone: MilestoneInput): Promise<Milestone>
+          export function deleteMilestone(projectId: number, id: number): Promise<void>
+        contract: |
+          - methods and paths exactly: GET /projects/{projectId}/milestones, POST /projects/{projectId}/milestones,
+            PUT /projects/{projectId}/milestones/{id} (not PATCH), DELETE /projects/{projectId}/milestones/{id}
+          - POST and PUT send the milestone as the JSON body, unchanged
+
+    milestones_panel:
+      kind: component
+      file: src/components/MilestonesPanel.vue
+      defines: "A project's milestones with progress; managers add and delete them"
+      composed_of: [vuejs, typescript, milestone_api, project_api]
+      depends_on: [projects_css]
+      tier: 5
+      spec:
+        interface: |
+          - props: { projectId: number; role: Role; revision?: number }   (type Role from '../projectsApi'; the
+            signed-in user's role; revision changes whenever the project's tasks do)
+          - emits: changed() after a successful add or delete
+          - imports { createMilestone, deleteMilestone, listMilestones } and type Milestone from '../milestonesApi'
+        contract: |
+          - NO <style> block; <section class="panel milestones-panel">, h2 "Milestones"
+          - lists on mount, and again whenever revision changes; p.muted "Loading…" until it settles; p.empty "No milestones yet." when none; a failure
+            shows p.page-error role="alert" "Could not load milestones." (add: "Could not add the milestone.",
+            delete: "Could not delete the milestone."); the next success clears it
+          - ul.rows of li.row: div.row-main with <strong> name and <span class="muted milestone-progress">
+            "N of M done" (done_count of task_count), followed by " · due DATE" when it has a due date
+          - owners and managers only: a button type="button" class="button-ghost" "Delete", aria-label
+            "Delete <name>", and <form class="inline-form"> with input name="name" (text, aria-label "Milestone name"),
+            input name="due_date" type=date (aria-label "Milestone due date") and a submit .button-primary "Add",
+            disabled while the trimmed name is empty
+          - submit calls createMilestone(projectId, { name: trimmed, due_date: date or null }), reloads the list,
+            clears the inputs, emits changed; a blank name calls nothing; delete calls deleteMilestone, removes the
+            row, emits changed
+          - other roles see no form and no buttons
+
+    task_timeline:
+      kind: component
+      file: src/components/TaskTimeline.vue
+      defines: "Tasks and milestones laid out by date, grouped by month, with blockers named"
+      composed_of: [vuejs, typescript, task_api, milestone_api, task_dates]
+      depends_on: [tasks_css]
+      tier: 5
+      spec:
+        interface: |
+          - props: { tasks: Task[]; milestones: Milestone[] }
+          - emits: open(id: number)
+          - imports { isOverdue, today } from '../dates', type Milestone from '../milestonesApi', type Task from
+            '../tasksApi'
+        contract: |
+          - NO <style> block; root <div class="timeline">
+          - entries: every milestone, and every task except those that are done and have no due date
+          - entries are grouped by the first 7 characters of their date (YYYY-MM), oldest month first, entries with no
+            date in a last group headed "No date"; each group is <section class="timeline-group"> with
+            <h3 class="timeline-month"> (the month, or "No date") and <ul class="timeline-items"> of
+            <li class="timeline-item timeline-milestone|timeline-task">
+          - within a group by date, a milestone before tasks of the same date, then by id
+          - an item: <span class="timeline-date"> (the date or empty); a task's title in <button type="button"
+            class="task-open"> holding <span class="task-title"> that emits open(id); a milestone's name in
+            <strong class="task-title"> plus <span class="badge">Milestone</span>
+          - <span class="overdue">Overdue</span> for a task when isOverdue(task), and for a milestone whose date is
+            before today() and whose done_count is below its task_count
+          - a note <span class="muted timeline-note">: milestone "N of M done" (done_count of task_count); a blocked
+            task "Blocked by A, B" with the titles of its depends_on tasks that are not done
+          - no entries: <p class="empty">Nothing to show yet.</p>
+
+verification:
+  - node: milestone_api
+    backend: vitest
+    tests: tests/milestonesApi.spec.ts
+  - node: milestones_panel
+    backend: vitest
+    tests: tests/MilestonesPanel.spec.ts
+  - node: task_timeline
+    backend: vitest
+    tests: tests/TaskTimeline.spec.ts

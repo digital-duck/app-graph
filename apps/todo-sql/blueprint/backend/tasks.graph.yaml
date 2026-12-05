@@ -1,0 +1,260 @@
+# ── Backend / tasks feature ──────────────────────────────────────────────────
+domain: software/backend/fastapi
+comment: |
+  Tasks: their migrations, request/response models, SQL and REST routes.
+tech_profile: python_fastapi
+
+blueprint:
+  id: todo_sql_backend_tasks
+  schema_version: "2.2"
+  graph_schema_version: "2.1"
+  domain_type: software
+  provenance: authored
+  parent_blueprint: null
+  lineage: []
+
+parts:
+  - ./app.graph.yaml
+
+form:
+  nodes:
+    migration_001:
+      kind: module
+      file: app/migrations/001_todos.sql
+      defines: "Migration 1: the original todos table"
+      composed_of: [sql_ddl, sqlite]
+      tier: 1
+      spec:
+        interface: |
+          Output: plain SQL (SQLite dialect), NOT Python.
+          CREATE TABLE IF NOT EXISTS todos (
+              id        INTEGER PRIMARY KEY AUTOINCREMENT,
+              title     TEXT    NOT NULL CHECK (length(trim(title)) > 0),
+              completed INTEGER NOT NULL DEFAULT 0 CHECK (completed IN (0, 1))
+          );
+        contract: |
+          - idempotent: databases created before migrations already have a todos table
+          - released migrations are never edited; a change is a new migration
+
+    migration_002:
+      kind: module
+      file: app/migrations/002_tasks.sql
+      defines: "Migration 2: todos become tasks, keeping every row and id"
+      composed_of: [sql_ddl, migration_001]
+      tier: 2
+      spec:
+        interface: |
+          Output: plain SQL (SQLite dialect), NOT Python.
+          CREATE TABLE tasks (
+              id        INTEGER PRIMARY KEY AUTOINCREMENT,
+              title     TEXT    NOT NULL CHECK (length(trim(title)) > 0),
+              completed INTEGER NOT NULL DEFAULT 0 CHECK (completed IN (0, 1))
+          );
+        contract: |
+          - the file starts with the comment "-- todos become tasks. ...", then the CREATE TABLE tasks above (the table must be
+            created here), then INSERT INTO tasks (id, title, completed) SELECT the same columns FROM todos ORDER BY id, then
+            DROP TABLE todos
+          - a rebuild, not RENAME: older todos tables lack the constraints
+          - no BEGIN/COMMIT/PRAGMA: the runner owns the transaction
+      verification:
+        node: |
+          - an old todos table upgrades with rows and ids intact
+          - blank title and completed=2 raise sqlite3.IntegrityError
+
+    migration_005:
+      kind: module
+      file: app/migrations/005_task_fields.sql
+      defines: "Migration 5: tasks gain description, status, priority, assignee, creator and dates"
+      composed_of: [sql_ddl, migration_004]
+      tier: 5
+      uses:
+        - {server: appgraph, tool: sql_schema, args: {directory: app/migrations, before: "005"}, as: "schema before this migration"}
+      spec:
+        interface: |
+          Output: plain SQL (SQLite dialect), NOT Python. Starts with the comment
+          "-- Status, priority, assignment and dates for tasks. Runs after 004_projects."
+          Rebuilds tasks with these columns:
+            id INTEGER PRIMARY KEY AUTOINCREMENT
+            project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE
+            title TEXT NOT NULL CHECK (length(trim(title)) > 0)
+            description TEXT NOT NULL DEFAULT ''
+            status TEXT NOT NULL DEFAULT 'backlog' CHECK (status IN ('backlog','in_progress','done'))
+            priority INTEGER NOT NULL DEFAULT 2 CHECK (priority BETWEEN 1 AND 3)     -- 1 high, 2 normal, 3 low
+            assignee_id INTEGER
+            creator_id INTEGER REFERENCES users(id) ON DELETE SET NULL
+            due_date TEXT
+            created_at TEXT NOT NULL DEFAULT (datetime('now'))
+            completed_at TEXT
+            FOREIGN KEY (project_id, assignee_id) REFERENCES project_members(project_id, user_id)
+          INDEX tasks_by_project (project_id); INDEX tasks_by_assignee (assignee_id)
+          TRIGGER unassign_removed_member; TRIGGER unassign_new_viewer
+        contract: |
+          - create tasks_new, copy id, project_id, title and status (completed 1 -> 'done', 0 -> 'backlog') ordered
+            by id, DROP TABLE tasks, rename; completed_at of migrated rows stays NULL
+          - unassign_removed_member: BEFORE DELETE ON project_members, set assignee_id = NULL on that project's tasks
+            assigned to OLD.user_id
+          - unassign_new_viewer: AFTER UPDATE OF role ON project_members WHEN NEW.role = 'viewer', unassign that
+            project's tasks of that user whose status is not 'done'
+          - no BEGIN/COMMIT/PRAGMA
+      verification:
+        node: |
+          - old tasks upgrade with ids, titles and done-ness intact
+          - priority 4, a blank title, and an assignee who is not a member raise sqlite3.IntegrityError
+
+    task_schemas:
+      kind: concept
+      file: app/task_schemas.py
+      defines: "Pydantic models: TaskCreate and TaskUpdate (input), Task (output)"
+      composed_of: [pydantic, python]
+      tier: 1
+      spec:
+        interface: |
+          Imports: from datetime import date; from typing import Literal;
+          from pydantic import BaseModel, ConfigDict, Field, field_validator
+          TaskStatus = Literal["backlog","in_progress","done"]
+          TaskCreate(title: str (max 200), description: str = "" (max 5000), status: TaskStatus = "backlog",
+            priority: int = 2 (1..3), assignee_id: int | None = None, due_date: date | None = None, milestone_id: int | None = None,
+            tags: list[str] = [])
+          TaskUpdate(title, description, status, priority, assignee_id, due_date, milestone_id, tags — every one `X | None = None`,
+            with the same limits); model_config = ConfigDict(extra="forbid")
+          Task(id: int, project_id: int, title: str, description: str, status: TaskStatus, priority: int,
+            assignee_id: int | None, assignee_email: str | None, creator_id: int | None, due_date: date | None,
+            created_at: str, completed_at: str | None, milestone_id: int | None, depends_on: list[int],
+            blocked: bool, tags: list[str])      # no defaults
+          DependencyAdd(depends_on_id: int)
+        contract: |
+          - tags (create and update): each name is stripped, blanks and names containing chr(31) are dropped, names
+            that differ only in case are one (the first spelling stays); more than 10 tags or a name over 30
+            characters raises ValueError (constants MAX_TAGS = 10, MAX_TAG_LENGTH = 30); on TaskUpdate null tags is
+            a validation error like null title, and [] clears them
+          - titles (create and update) are stripped; empty after stripping raises ValueError
+          - TaskUpdate is a partial change, read with model_dump(exclude_unset=True): an explicit null is accepted
+            only for assignee_id, due_date and milestone_id (it clears them); null title, description, status or priority is
+            a validation error (a mode="before" validator, which pydantic runs only for fields that were sent)
+
+    task_crud:
+      kind: module
+      file: app/task_crud.py
+      defines: "Parameterised SQL on the tasks table, always within one project"
+      composed_of: [migration_005, migration_006, migration_007, task_schemas]
+      tier: 8
+      spec:
+        interface: |
+          Imports: sqlite3; from fastapi import HTTPException; from .task_schemas import Task, TaskCreate, TaskUpdate
+          COLUMNS: str    # the select list of a task read, for other modules that read tasks (see below)
+          FROM: str       # "FROM tasks t LEFT JOIN users u ON u.id = t.assignee_id"
+          task_from_row(row: sqlite3.Row) -> Task
+          get_task(db: sqlite3.Connection, project_id: int, id: int) -> Task
+          get_tasks(db, project_id: int) -> list[Task]
+          create_task(db, project_id: int, item: TaskCreate, creator_id: int) -> Task
+          update_task(db, project_id: int, id: int, change: TaskUpdate) -> Task
+          delete_task(db, project_id: int, id: int) -> None
+          add_dependency(db, project_id: int, id: int, depends_on_id: int) -> Task      # id waits for depends_on_id
+          remove_dependency(db, project_id: int, id: int, depends_on_id: int) -> Task
+        contract: |
+          - a comment names the migrations: "SQL on tasks (005_task_fields), milestones and dependencies (006_planning), tags (007_search)"
+          - plain SQL; every value passed as a ? parameter; writes inside `with db:`; rows are returned as
+            Task.model_validate(dict(row))
+          - reads LEFT JOIN users on assignee_id for assignee_email; every statement filters or sets project_id;
+            get_tasks orders by id
+          - HTTP 404 "Task not found" when no row matches id AND project_id (get, update, delete)
+          - an assignee must have a project_members row for this project with role <> 'viewer', else HTTP 422
+            "The assignee must be a member of the project who can work on tasks"; that condition is part of the
+            INSERT (INSERT ... SELECT ... WHERE) and of the UPDATE's WHERE clause, and applies when assignee_id is
+            not null; after an UPDATE that changed nothing, 404 is checked before 422
+          - update_task changes only change.model_dump(exclude_unset=True, mode="json"); with nothing set it just
+            returns the task; column names come only from TaskUpdate's fields
+          - completed_at: set to datetime('now') when a task is created done or becomes done, kept if already set,
+            NULL whenever the status becomes anything else; untouched when status is not sent
+          - dates are stored as YYYY-MM-DD text
+          - every task read also returns milestone_id, depends_on (the ids it waits for, from a group_concat subquery
+            on task_dependencies, split into a list of ints; [] when none) and blocked (EXISTS a dependency whose
+            task status is not 'done'); rows are turned into Task by a helper that does that split
+          - a milestone_id that is not null must be a milestones row of this project, else HTTP 422 with the same
+            message as for the assignee; the check is part of the INSERT and the UPDATE's WHERE clause, like the
+            assignee's
+          - add_dependency: id == depends_on_id is HTTP 422 "A task cannot depend on itself"; both tasks must belong
+            to the project, else 404 (get_task); one `WITH RECURSIVE upstream` statement `INSERT OR IGNORE`s the row
+            only if id is not among the tasks that depends_on_id already waits for, directly or through others;
+            afterwards, if the row does not exist, HTTP 409 "That dependency would make a cycle"; adding one that
+            exists succeeds; returns the task
+          - COLUMNS is the text between SELECT and FROM of the task read (so it can be reused), FROM the constant above;
+            the read is f"SELECT {COLUMNS} {FROM}" plus its WHERE; task_from_row builds the Task from such a row
+          - the read also returns tags: a subquery with group_concat(name, char(31)) over the task's tags ordered by
+            name (aliased tag_names); task_from_row splits it on chr(31) ([] when NULL)
+          - tags on create and update replace the task's whole set: DELETE its task_tags rows, then for each name
+            INSERT OR IGNORE INTO tags (project_id, name) and INSERT INTO task_tags selecting the tag's id by project
+            and name; on create inside the same `with db:` as the INSERT (only if a row was inserted); on update in
+            a `with db:` after the UPDATE succeeded; tags are taken out of the model_dump before the column list is
+            built, and a change with only tags still 404s for an unknown task
+          - remove_dependency: 404 "Dependency not found" when no row was deleted; returns the task
+      verification:
+        edge:
+          - removing a member or making them a viewer unassigns their tasks (the migration's triggers)
+
+    task_routes:
+      kind: module
+      file: app/task_routes.py
+      defines: "APIRouter exposing a project's tasks"
+      composed_of: [fastapi, task_crud, db_connection, task_schemas, project_deps]
+      tier: 9
+      ports:
+        list_tasks:
+          signature: "GET /projects/{project_id}/tasks -> Task[]"
+          kind: call
+          direction: out
+        create_task:
+          signature: "POST /projects/{project_id}/tasks (title; optional description, status, priority, assignee_id, due_date, milestone_id, tags) -> Task"
+          kind: call
+          direction: out
+        update_task:
+          signature: "PATCH /projects/{project_id}/tasks/{id} (any of title, description, status, priority, assignee_id, due_date, milestone_id, tags) -> Task"
+          kind: call
+          direction: out
+        delete_task:
+          signature: "DELETE /projects/{project_id}/tasks/{id} -> void"
+          kind: call
+          direction: out
+        add_dependency:
+          signature: "POST /projects/{project_id}/tasks/{id}/dependencies (depends_on_id: integer) -> Task"
+          kind: call
+          direction: out
+        remove_dependency:
+          signature: "DELETE /projects/{project_id}/tasks/{id}/dependencies/{depends_on_id} -> Task"
+          kind: call
+          direction: out
+      spec:
+        interface: |
+          Imports: sqlite3; from fastapi import APIRouter, Depends, Response, status;
+          from . import task_crud; from .database import get_db;
+          from .project_deps import WRITERS, Access, get_access, require_role;
+          from .task_schemas import DependencyAdd, Task, TaskCreate, TaskUpdate
+          router = APIRouter(prefix="/projects/{project_id}/tasks", tags=["tasks"])
+          GET    ""       -> list[Task]       (get_access: any member)
+          POST   ""       -> Task  (201)      (require_role(WRITERS))
+          PATCH  "/{id}"  -> Task             (require_role(WRITERS)), body TaskUpdate
+          DELETE "/{id}"  -> None  (204)      (require_role(WRITERS))
+          POST   "/{id}/dependencies" -> Task (201), body DependencyAdd             (require_role(WRITERS))
+          DELETE "/{id}/dependencies/{depends_on_id}" -> Task (200)                 (require_role(WRITERS))
+        contract: |
+          - db: sqlite3.Connection = Depends(get_db); get_db is imported, never redefined
+          - route paths are "" (not "/"), so no redirect
+          - the project id passed to task_crud is access.project.id; create_task also gets access.user.id
+          - 401 without a token, 404 for non-members, 403 for viewers who write
+
+verification:
+  - node: migration_005
+    backend: pytest
+    tests: tests/test_migrations.py
+    needs: [db_connection]
+  - node: task_schemas
+    backend: pytest
+    tests: tests/test_task_schemas.py
+  - node: task_crud
+    backend: pytest
+    tests: tests/test_task_crud.py
+    needs: [db_connection, api_routes, migration_005, migration_006, migration_007, project_crud, user_crud]
+  - node: task_routes
+    backend: pytest
+    tests: tests/test_task_routes.py
+    needs: [api_routes]

@@ -1,0 +1,57 @@
+# ── Frontend / style layer ───────────────────────────────────────────────────
+# Look and feel lives here, not in the components: components only name classes.
+domain: software/frontend/vue
+comment: |
+  Design tokens and element defaults. Feature style sheets live with their feature.
+tech_profile: vue_typescript
+
+blueprint:
+  id: todo_sql_frontend_styles
+  schema_version: "2.2"
+  graph_schema_version: "2.1"
+  domain_type: software
+  provenance: authored
+  parent_blueprint: null
+  lineage: []
+
+parts:
+  - ./app.graph.yaml
+
+form:
+  nodes:
+    tokens_css:
+      kind: module
+      file: src/styles/tokens.css
+      defines: "Design tokens as CSS custom properties: colour, spacing, radius, type, shadow"
+      composed_of: [css]
+      tier: 1
+      spec:
+        interface: |
+          Output: plain CSS only. A :root block defining:
+          --color-bg, --color-surface, --color-surface-hover, --color-text, --color-text-muted,
+          --color-border, --color-accent, --color-accent-hover, --color-on-accent,
+          --color-danger, --color-danger-bg;
+          --space-1..--space-6; --radius-sm, --radius-lg; --font-sans, --font-size-sm,
+          --font-size-md, --font-size-lg, --font-size-xl; --shadow-card; --duration-fast
+        contract: |
+          - a @media (prefers-color-scheme: dark) block overrides the colour tokens and shadow
+          - `color-scheme: light dark` so native controls follow
+          - text and accent colours meet WCAG AA contrast in both schemes
+          - no selectors other than :root
+
+    base_css:
+      kind: module
+      file: src/styles/base.css
+      defines: "Element defaults: box sizing, page background, typography, inputs, buttons, focus ring"
+      composed_of: [css, tokens_css]
+      tier: 2
+      spec:
+        interface: |
+          Output: plain CSS only, styling elements (not app classes), all values from tokens.css
+          variables. Classes: .button-primary, .button-secondary, .button-ghost, .visually-hidden.
+          Text, email, password and date inputs, select and textarea share one look; h1 and h2 sized.
+        contract: |
+          - visible :focus-visible outline in the accent colour
+          - disabled buttons look disabled
+          - transitions removed under prefers-reduced-motion
+

@@ -1,0 +1,119 @@
+# ── Backend / reports feature ───────────────────────────────────────
+domain: software/backend/fastapi
+comment: |
+  Reports: read-only queries over tasks and milestones. No migration: nothing new is stored.
+tech_profile: python_fastapi
+
+blueprint:
+  id: todo_sql_backend_reports
+  schema_version: "2.2"
+  graph_schema_version: "2.1"
+  domain_type: software
+  provenance: authored
+  parent_blueprint: null
+  lineage: []
+
+parts:
+  - ./app.graph.yaml
+
+form:
+  nodes:
+    report_schemas:
+      kind: concept
+      file: app/report_schemas.py
+      defines: "Pydantic models of the project report and the projects overview"
+      composed_of: [pydantic, python]
+      tier: 1
+      spec:
+        interface: |
+          Imports: from datetime import date; from pydantic import BaseModel
+          StatusCounts(backlog: int, in_progress: int, done: int)
+          OverdueTask(id: int, title: str, due_date: date, priority: int, assignee_email: str | None)
+          Workload(assignee_id: int | None, email: str | None, open: int, done: int)   # assignee_id None: unassigned
+          MilestoneProgress(id: int, name: str, due_date: date | None, task_count: int, done_count: int, overdue: bool)
+          BurndownPoint(date: date, remaining: int)
+          ProjectReport(total: int, percent_done: int, by_status: StatusCounts, blocked: int, overdue: list[OverdueTask],
+            workload: list[Workload], milestones: list[MilestoneProgress], burndown: list[BurndownPoint], untracked: int)
+          ProjectProgress(project_id: int, name: str, status: str, total: int, done: int, overdue: int, percent_done: int)
+        contract: |
+          - no defaults and no validators: every field is always filled in
+
+    report_crud:
+      kind: module
+      file: app/report_crud.py
+      defines: "Read-only SQL: a project's report and every project's progress"
+      composed_of: [migration_006, report_schemas]
+      tier: 8
+      spec:
+        interface: |
+          Imports: sqlite3; from datetime import date, timedelta; the models of .report_schemas
+          BURNDOWN_DAYS = 60
+          project_report(db: sqlite3.Connection, project_id: int, today: date) -> ProjectReport
+          projects_progress(db, user_id: int, today: date) -> list[ProjectProgress]
+        contract: |
+          - a comment names the tables: "reads only: tasks as of 006_planning, milestones, users"; plain SQL with ?
+            or named parameters, no writes
+          - "today" is always the argument, never the clock; "overdue" means status <> 'done' and due_date < today
+            (a task due today is not overdue); percent_done = round(100 * done / total), 0 when total is 0
+          - by_status: counts per status from GROUP BY (all three keys present, 0 when none); total is their sum
+          - blocked: unfinished tasks (status <> 'done') that depend on a task whose status is not 'done'
+          - overdue list: id, title, due_date, priority, assignee_email (LEFT JOIN users), ordered by due_date,
+            priority, id
+          - workload: one row per assignee_id (GROUP BY, tasks with no assignee as a row with assignee_id and
+            email None) with open = sum(status <> 'done') and done = sum(status = 'done'); ordered with the
+            unassigned row last, then most open first, then email
+          - milestones: every milestone of the project (LEFT JOIN tasks on milestone_id) with task_count,
+            done_count (0 when no tasks) and overdue = due_date < today and unfinished tasks remain; ordered by due
+            date (none last), id
+          - untracked: finished tasks with completed_at NULL; they are left out of the burndown ("tracked" =
+            NOT (status = 'done' AND completed_at IS NULL))
+          - burndown: no points when there is no tracked task. Otherwise one point per day from
+            max(the day of the oldest tracked task's created_at, today - 59 days) to today, inclusive, from one
+            recursive CTE of days (`WITH RECURSIVE days(d) AS (SELECT :start UNION ALL SELECT date(d, '+1 day')
+            FROM days WHERE d < :today)`); remaining on day d = tracked tasks with date(created_at) <= d and
+            (completed_at IS NULL OR date(completed_at) > d)
+          - projects_progress: the projects the user is a member of (JOIN project_members on user_id) with task total,
+            done and overdue counts (LEFT JOIN tasks, so empty projects appear), ordered by project id
+
+    report_routes:
+      kind: module
+      file: app/report_routes.py
+      defines: "APIRouter: a project's report and the overview of the user's projects"
+      composed_of: [fastapi, report_crud, db_connection, report_schemas, project_deps, auth_deps, user_schemas]
+      tier: 9
+      ports:
+        project_report:
+          signature: "GET /projects/{project_id}/report (today: date) -> ProjectReport"
+          kind: call
+          direction: out
+        projects_progress:
+          signature: "GET /reports/projects (today: date) -> ProjectProgress[]"
+          kind: call
+          direction: out
+      spec:
+        interface: |
+          Imports: sqlite3; from datetime import date; from fastapi import APIRouter, Depends; from . import report_crud;
+          from .auth_deps import get_current_user; from .database import get_db; from .project_deps import Access,
+          get_access; from .report_schemas import ProjectProgress, ProjectReport; from .user_schemas import User
+          router = APIRouter(tags=["reports"])        # no prefix
+          GET "/reports/projects" -> list[ProjectProgress]: today: date | None = None; user = Depends(get_current_user)
+          GET "/projects/{project_id}/report" -> ProjectReport: today: date | None = None; access = Depends(get_access)
+        contract: |
+          - db: sqlite3.Connection = Depends(get_db); get_db is imported, never redefined
+          - `today or date.today()` goes to report_crud; the user's id is user.id, the project id access.project.id
+          - a malformed date is 422 (the type does it); 401 without a token; 404 for a non-member's project report;
+            any member, viewers too, may read
+
+verification:
+  - node: report_schemas
+    backend: pytest
+    tests: tests/test_reports.py
+    needs: [report_crud]
+  - node: report_crud
+    backend: pytest
+    tests: tests/test_reports.py
+    needs: [db_connection, api_routes, project_crud, task_crud, milestone_crud]
+  - node: report_routes
+    backend: pytest
+    tests: tests/test_reports.py
+    needs: [api_routes]

@@ -1,0 +1,257 @@
+# ── Frontend / contacts feature ───────────────────────────────────────
+domain: software/frontend/vue
+comment: |
+  Contacts: the APIs, the page, its form and card, and the contacts of a task or note.
+tech_profile: vue_typescript
+
+blueprint:
+  id: todo_sql_frontend_contacts
+  schema_version: "2.2"
+  graph_schema_version: "2.1"
+  domain_type: software
+  provenance: authored
+  parent_blueprint: null
+  lineage: []
+
+parts:
+  - ./app.graph.yaml
+
+form:
+  nodes:
+    contact_api:
+      kind: module
+      file: src/contactsApi.ts
+      defines: "Types and wrappers for contacts; detail names and safe links"
+      composed_of: [typescript, http_client]
+      tier: 3
+      ports:
+        list_contacts:
+          signature: "GET /contacts (q, kind, tag, organisation, project_id, personal, limit, offset) -> ContactPage"
+          kind: call
+          direction: out
+        list_contact_tags:
+          signature: "GET /contacts/tags -> string[]"
+          kind: call
+          direction: out
+        create_contact:
+          signature: "POST /contacts (ContactCreate) -> Contact"
+          kind: call
+          direction: out
+        update_contact:
+          signature: "PATCH /contacts/{id} (ContactUpdate) -> Contact"
+          kind: call
+          direction: out
+        delete_contact:
+          signature: "DELETE /contacts/{id} -> 204"
+          kind: call
+          direction: out
+      spec:
+        interface: |
+          import { request } from './http'
+          export type ContactKind = 'person' | 'organisation'; export type DetailKind = 'email' | 'phone' | 'address' | 'url'
+          export const CONTACT_KINDS: ContactKind[] = ['person', 'organisation']
+          export const CONTACT_KIND_NAMES: Record<ContactKind, string> = { person: 'Person', organisation: 'Organisation' }
+          export const DETAIL_KINDS: DetailKind[] = ['email', 'phone', 'address', 'url']
+          export const DETAIL_NAMES: Record<DetailKind, string> = { email: 'Email', phone: 'Phone', address: 'Address', url: 'Web address' }
+          export interface Detail { kind: DetailKind; label: string; value: string }
+          export interface ContactInput { name: string; kind: ContactKind; organisation: string; job_title: string;
+            notes: string; details: Detail[]; tags: string[]; projectId: number | null }
+          export interface Contact { id: number; owner_id: number; project_id: number | null; project_name: string | null;
+            kind: ContactKind; name: string; organisation: string; job_title: string; notes: string; details: Detail[];
+            tags: string[]; tasks: { id: number; project_id: number; title: string }[];
+            linked_notes: { id: number; title: string }[]; created_at: string; updated_at: string; can_edit: boolean }
+          export interface ContactPage { total: number; items: Contact[] }
+          export interface ContactParams { q?: string; kind?: ContactKind | ''; tag?: string; organisation?: string;
+            projectId?: number | null; personal?: boolean; limit?: number; offset?: number }
+          export function listContacts(params: ContactParams = {}): Promise<ContactPage>
+          export function listContactTags(): Promise<string[]>
+          export function createContact(input: ContactInput): Promise<Contact>
+          export function updateContact(id: number, input: ContactInput): Promise<Contact>
+          export function deleteContact(id: number): Promise<void>
+          export function detailLink(detail: Detail): string | null
+        contract: |
+          - listContacts: URLSearchParams in this order, only what is set: q (trimmed, not blank), kind, tag, organisation
+            (trimmed, not blank), personal=true if personal ELSE project_id if projectId is not null, limit (if not
+            undefined), offset (if non-zero); exactly "/contacts" with none
+          - listContactTags GET /contacts/tags; create POSTs /contacts with projectId renamed project_id; update PATCHes
+            /contacts/{id} with the input without any project field; delete DELETEs /contacts/{id}
+          - detailLink: url -> the value if it matches /^https?:\/\//i else null; email ->
+            `mailto:${encodeURIComponent(value).replace('%40', '@')}`; phone -> "tel:" + value without every character that
+            is not a digit, +, * or #; address -> null
+
+    link_api:
+      kind: module
+      file: src/linksApi.ts
+      defines: "Wrappers for the contacts of a task or a note"
+      composed_of: [typescript, http_client, contact_api]
+      tier: 4
+      ports:
+        list_task_contacts:
+          signature: "GET /projects/{project_id}/tasks/{task_id}/contacts -> LinkList"
+          kind: call
+          direction: out
+        link_task_contact:
+          signature: "POST /projects/{project_id}/tasks/{task_id}/contacts (LinkCreate) -> LinkList"
+          kind: call
+          direction: out
+        unlink_task_contact:
+          signature: "DELETE /projects/{project_id}/tasks/{task_id}/contacts/{contact_id} -> 204"
+          kind: call
+          direction: out
+        list_note_contacts:
+          signature: "GET /notes/{note_id}/contacts -> LinkList"
+          kind: call
+          direction: out
+        link_note_contact:
+          signature: "POST /notes/{note_id}/contacts (LinkCreate) -> LinkList"
+          kind: call
+          direction: out
+        unlink_note_contact:
+          signature: "DELETE /notes/{note_id}/contacts/{contact_id} -> 204"
+          kind: call
+          direction: out
+      spec:
+        interface: |
+          import type { ContactKind } from './contactsApi'; import { request } from './http'
+          export interface ContactRef { id: number; name: string; kind: ContactKind; organisation: string;
+            email: string | null; phone: string | null }
+          export interface LinkList { can_link: boolean; items: ContactRef[]; candidates: ContactRef[] }
+          export function taskContacts(projectId: number, taskId: number): string   // "/projects/P/tasks/T/contacts"
+          export function noteContacts(noteId: number): string                       // "/notes/N/contacts"
+          export function listLinks(path: string): Promise<LinkList>
+          export function addLink(path: string, contactId: number): Promise<LinkList>   // POST { contact_id }
+          export function removeLink(path: string, contactId: number): Promise<void>    // DELETE `${path}/${contactId}`
+        contract: |
+          - exactly as the interface comments say
+
+    contact_links:
+      kind: component
+      file: src/components/ContactLinks.vue
+      defines: "The contacts linked to a task or a note, with linking and unlinking"
+      composed_of: [vuejs, typescript, link_api, contact_api]
+      depends_on: [tasks_css, projects_css]
+      tier: 5
+      spec:
+        interface: |
+          - props: { path: string }; emits: changed() after a successful link or unlink
+          - imports { detailLink } from '../contactsApi', { addLink, listLinks, removeLink } and type LinkList from '../linksApi'
+        contract: |
+          - NO <style> block; <section class="contact-links"> with <h3 class="editor-heading">Contacts</h3>
+          - loads listLinks(path) on mount and when path changes (clearing first; a reply for an old path is ignored);
+            failure "Could not load the contacts."; errors in p.page-error.link-error role="alert"; p.muted "Loading…"
+          - p.muted.link-empty "No contacts linked."; else ul.link-list of li.linked-contact: span.contact-name,
+            span.muted.linked-organisation (if any), a.linked-email and a.linked-phone (href from detailLink with kind
+            email / phone) when present, and only when can_link a type="button" .button-ghost.link-remove "Unlink" with
+            aria-label `Unlink ${name}`
+          - when can_link and there are candidates: div.inline-form with select name="contact" aria-label "Link a contact"
+            (first option value null "Choose a contact", then each candidate: "NAME (ORGANISATION)" or just the name) and a
+            type="button" .button-secondary.link-add "Link", disabled while nothing is picked
+          - link: addLink(path, picked) replaces the list with the answer, resets the choice; failure "Could not link the
+            contact." Unlink: removeLink(path, id), emits changed and reloads; failure "Could not unlink the contact."
+
+    contact_form:
+      kind: component
+      file: src/components/ContactForm.vue
+      defines: "Form to add or edit a contact, with repeatable detail rows"
+      composed_of: [vuejs, typescript, contact_api, project_api]
+      depends_on: [projects_css, tasks_css]
+      tier: 5
+      spec:
+        interface: |
+          - props: { contact?: Contact | null; projects: Project[] }; emits: save(input: ContactInput), cancel()
+          - imports { CONTACT_KINDS, CONTACT_KIND_NAMES, DETAIL_KINDS, DETAIL_NAMES } and types Contact, ContactInput,
+            DetailKind from '../contactsApi'; type Project from '../projectsApi'
+        contract: |
+          - NO <style> block; <form class="field-form contact-form"> with @submit.prevent; initial state from the contact
+            (tags joined ", "), or for a new one kind 'person', empty texts, projectId null and ONE empty email detail row
+            (an edited contact shows exactly its details, possibly none)
+          - fields: select[name=kind]; input[name=name] required maxlength 200; input[name=organisation]; input[name=job_title];
+            textarea[name=notes] rows 4; input[name=tags] placeholder "comma, separated"; only for a new contact
+            select[name=project] "Belongs to" ("Personal (only me)" value null, then the projects)
+          - fieldset.field-wide.detail-rows with a legend; per detail a div.detail-row (stable :key): select[name=detail-kind]
+            over DETAIL_KINDS showing DETAIL_NAMES; input[name=detail-label] maxlength 40 placeholder "work, home…";
+            [name=detail-value]: a textarea (rows 3, maxlength 500) for an address, else an input whose type is email,
+            tel (phone) or url; a type="button" .button-ghost.detail-remove "Remove". Then a type="button"
+            .button-secondary.detail-add "Add a detail" that appends an empty email row, disabled at 20 rows
+          - submit: a blank name emits nothing; else save with name, organisation, job_title trimmed, kind, notes, details
+            (label and value trimmed, rows with a blank value dropped, order kept), tags (split on commas, trimmed, blanks
+            dropped), projectId
+          - div.actions: submit .button-primary "Save" (editing) or "Add contact"; type="button"
+            .button-secondary.contact-cancel "Cancel"
+
+    contact_item:
+      kind: component
+      file: src/components/ContactItem.vue
+      defines: "One contact: name, role, details, notes, tags, linked tasks and notes"
+      composed_of: [vuejs, vue_router, typescript, contact_api]
+      depends_on: [tasks_css]
+      tier: 5
+      spec:
+        interface: |
+          - props: { contact: Contact }; emits: edit(contact), remove(contact)
+          - imports { DETAIL_KINDS, DETAIL_NAMES, detailLink } and type Contact from '../contactsApi', { RouterLink } from 'vue-router'
+        contract: |
+          - NO <style> block; <li class="row contact-item" :data-kind="contact.kind"> with div.row-main: span.contact-name;
+            span.badge.contact-kind "Organisation" only for an organisation; span.muted.contact-role "JOB · ORGANISATION"
+            (the non-empty ones; absent if both empty); p.muted.contact-scope (project name or "Personal")
+          - dl.contact-details (only if any) of div.contact-detail (data-kind) ordered by DETAIL_KINDS, keeping each
+            kind's order: dt.muted DETAIL_NAMES plus <span> " (label)" when labelled; dd with <a :href="detailLink(d)"
+            rel="noopener noreferrer"> (target="_blank" only for url) holding the value, or span.detail-text when there is
+            no link
+          - p.contact-notes (if any); span.badge.tag per tag; if linked tasks: p.muted.contact-tasks "Tasks:" and per task
+            a RouterLink.contact-task to { name: 'project', params: { id: project_id } } with its title; if linked notes:
+            p.muted.contact-linked-notes "Notes:" and span.contact-note per note title
+          - only when can_edit: div.actions with .button-secondary.contact-edit "Edit" and .button-ghost.contact-delete
+            "Delete" (aria-label `Delete ${name}`), type="button"
+
+    contacts_view:
+      kind: component
+      file: src/views/ContactsView.vue
+      defines: "Contacts page: filter, add, edit, delete, page"
+      composed_of: [vuejs, typescript, contact_api, contact_form, contact_item, project_api, http_client]
+      depends_on: [projects_css, tasks_css]
+      tier: 6
+      spec:
+        interface: |
+          - no props; in src/views/: imports from '../contactsApi' (CONTACT_KINDS, CONTACT_KIND_NAMES, createContact,
+            deleteContact, listContactTags, listContacts, updateContact, types Contact, ContactInput), { ApiError } from
+            '../http', { listProjects } and type Project from '../projectsApi', ContactForm and ContactItem from '../components/'
+        contract: |
+          - NO <style> block; <main class="page">; header.page-header: h1 "Contacts" and, while not adding or editing,
+            .button-primary.contact-new "New contact" (type="button")
+          - mount: listProjects (failure: none), then run() and listContactTags() (failure: none) together
+          - run(): listContacts({ q, kind, tag, organisation, personal: scope === 'personal', projectId: scope if a number
+            else null, limit: 20, offset }); failure "Could not load contacts. Is the backend running?"
+          - adding or editing: section.panel.contact-editor with <ContactForm :key="editing?.id ?? 'new'" :contact="editing"
+            :projects> (projects whose role is not viewer); save: updateContact(id, input) or createContact(input); an
+            ApiError with status 422 shows "Could not save the contact. Check the emails, phone numbers and web
+            addresses.", any other "Could not save the contact."; the form stays open on failure; success closes it and
+            reloads contacts and tags
+          - <form class="field-form search-form" role="search"> (submit: offset 0, run): input[name=q] "Words";
+            select[name=kind] ("Anyone" value '' then CONTACT_KINDS); input[name=organisation]; select[name=scope] "Where"
+            ("Everywhere" '', "Personal" 'personal', then each project by id); select[name=tag] ("Any tag") only when there
+            are tags; submit button "Search"
+          - section.panel.contact-results: p.page-error role="alert"; p.muted "Loading…"; else p.muted.contact-count ("0
+            contacts" or "FIRST–LAST of TOTAL"), p.empty "No contacts found." or ul.rows of <ContactItem> (remove:
+            deleteContact, failure "Could not delete the contact."; reload, stepping back from an emptied later page); over
+            20: .contact-prev / .contact-next buttons moving the offset by 20
+
+verification:
+  - node: contact_api
+    backend: vitest
+    tests: tests/contactsApi.spec.ts
+  - node: link_api
+    backend: vitest
+    tests: tests/linksApi.spec.ts
+  - node: contact_links
+    backend: vitest
+    tests: tests/ContactLinks.spec.ts
+  - node: contact_form
+    backend: vitest
+    tests: tests/ContactForm.spec.ts
+  - node: contact_item
+    backend: vitest
+    tests: tests/ContactItem.spec.ts
+  - node: contacts_view
+    backend: vitest
+    tests: tests/ContactsView.spec.ts

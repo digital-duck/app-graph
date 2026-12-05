@@ -1,0 +1,62 @@
+from __future__ import annotations
+
+import sqlite3
+
+from fastapi import APIRouter, Depends, Response, status
+
+from . import task_crud
+from .database import get_db
+from .project_deps import WRITERS, Access, get_access, require_role
+from .task_schemas import DependencyAdd, Task, TaskCreate, TaskUpdate
+
+router = APIRouter(prefix="/projects/{project_id}/tasks", tags=["tasks"])
+
+
+@router.get("", response_model=list[Task])
+def list_tasks(access: Access = Depends(get_access), db: sqlite3.Connection = Depends(get_db)) -> list[Task]:
+    return task_crud.get_tasks(db, access.project.id)
+
+
+@router.post("", response_model=Task, status_code=status.HTTP_201_CREATED)
+def create_task(
+    item: TaskCreate, access: Access = Depends(require_role(WRITERS)), db: sqlite3.Connection = Depends(get_db)
+) -> Task:
+    return task_crud.create_task(db, access.project.id, item, access.user.id)
+
+
+@router.patch("/{id}", response_model=Task)
+def update_task(
+    id: int,
+    change: TaskUpdate,
+    access: Access = Depends(require_role(WRITERS)),
+    db: sqlite3.Connection = Depends(get_db),
+) -> Task:
+    return task_crud.update_task(db, access.project.id, id, change)
+
+
+@router.delete("/{id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_task(
+    id: int, access: Access = Depends(require_role(WRITERS)), db: sqlite3.Connection = Depends(get_db)
+) -> Response:
+    task_crud.delete_task(db, access.project.id, id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post("/{id}/dependencies", response_model=Task, status_code=status.HTTP_201_CREATED)
+def add_dependency(
+    id: int,
+    item: DependencyAdd,
+    access: Access = Depends(require_role(WRITERS)),
+    db: sqlite3.Connection = Depends(get_db),
+) -> Task:
+    return task_crud.add_dependency(db, access.project.id, id, item.depends_on_id)
+
+
+@router.delete("/{id}/dependencies/{depends_on_id}", response_model=Task)
+def remove_dependency(
+    id: int,
+    depends_on_id: int,
+    access: Access = Depends(require_role(WRITERS)),
+    db: sqlite3.Connection = Depends(get_db),
+) -> Task:
+    return task_crud.remove_dependency(db, access.project.id, id, depends_on_id)

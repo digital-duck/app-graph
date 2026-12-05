@@ -99,6 +99,9 @@ def test_a_failing_suite_is_repaired(tmp_path):
     run = build(out, tmp_path, model, use_cache=False)
     assert run.outputs["tests"].startswith("passed"), run.outputs
     assert any("Module to repair: crud_operations" in p for p in model.prompts)
+    repair = next(p for p in model.prompts if "Module to repair" in p)
+    source = repair.split("Current source of the module to repair:", 1)[1].split("Test failure output:", 1)[0]
+    assert "def toggle_todo_broken" in source                          # the repair edits what is on disk
 
 
 @needs_docker

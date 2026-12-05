@@ -1,10 +1,10 @@
 # Conduit
 
-Conduit is a RealWorld clone: a social blogging platform with JWT-based authentication, where users can publish articles, organize them with tags, favorite articles, comment on them, and follow or unfollow other users' profiles to build a personalized feed.
+Conduit is a RealWorld clone, a social publishing application where users register and log in with JWT authentication, write and browse articles, organize and filter them with tags, favorite and comment on them, and follow or unfollow other users' profiles.
 
 ## Status
 
-Results of the acceptance tests from the most recent integration run:
+Acceptance-test results from the just-completed integration run (7 of 7 passed):
 
 - PASS register_and_login
 - PASS browse_articles
@@ -14,30 +14,25 @@ Results of the acceptance tests from the most recent integration run:
 - PASS comment_on_article
 - PASS follow_and_feed
 
-All 7 acceptance tests passed.
+These results are reported per end-to-end scenario rather than per application.
 
 ## Architecture
 
-The frontend (served on `:5178`) calls the backend (served on `:8007`) over REST, with CORS enabled on the backend and JWT bearer tokens used for authentication. For each component's own setup, run, and test instructions, see its README:
-
-- [Backend](backend/README.md)
-- [Frontend](frontend/README.md)
+The [frontend](frontend/README.md) (port `:5178`) calls the [backend](backend/README.md) (port `:8007`) over REST, with CORS enabled and JWT bearer authentication. See each component's README for its own setup, run, and test instructions.
 
 ## Running the full system
 
-1. **Build the app** from the app-graph repository root (generates the code and runs every test):
+1. From the app-graph repository root, build the system:
 
    ```bash
    appgraph build apps/conduit/blueprint/main.graph.yaml
    ```
 
-   Options such as `--output-dir`, `--llm` and `--max-llm-calls` are listed in `docs/GUIDE/User-Guide.md`.
+2. Start the backend and frontend together, each in its own terminal, following the [backend README](backend/README.md) and [frontend README](frontend/README.md).
 
-2. Start the backend and the frontend together. The backend listens on `http://localhost:8007` and the frontend on `http://localhost:5178`. See the [backend README](backend/README.md) and [frontend README](frontend/README.md) for the exact start commands.
-
-3. Open `http://localhost:5178` in your browser.
+3. Open the frontend at `http://localhost:5178`. It connects to the backend at `http://localhost:8007`.
 
 ## Applications
 
-- **backend** — REST API on port 8007 providing users, JWT authentication, profiles with follow/unfollow, articles, tags, favorites, and comments.
-- **frontend** — Web UI on port 5178 for registering and logging in, browsing and filtering articles by tag, creating articles, favoriting, commenting, and following authors to view a personalized feed.
+- [**backend**](backend/README.md): REST API on `:8007` for JWT authentication, users, profiles and following, articles, tags, favorites, and comments.
+- [**frontend**](frontend/README.md): web client on `:5178` for signing up and logging in, browsing and filtering articles, publishing, favoriting, commenting, and following authors.

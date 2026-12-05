@@ -21,6 +21,7 @@ workflow:
     - {name: use_cache, type: BOOL, default: true}
     - {name: max_test_attempts, type: INTEGER, default: 3}
     - {name: log_dir, type: TEXT, description: "absolute path; the build summary is written here"}
+    - {name: mcp_config, type: TEXT, default: "", description: "absolute path of an mcpServers JSON file: the servers a node's uses: may name besides the built-in one"}
   outputs:
     - {name: manifest, type: TEXT, description: "one line per node: the file written, or why it was not"}
     - {name: tests, type: TEXT, description: "passed | no_tests | failed, with the counts"}
@@ -41,8 +42,8 @@ resources:
 steps:
   - prepare:
       node: SOLVE
-      in: {component_graph: $in.component_graph, tech_profile: $in.tech_profile, output_dir: $in.output_dir}
-      ports: [trigger, complete, in_component_graph, in_tech_profile, in_output_dir, out_plan]
+      in: {component_graph: $in.component_graph, tech_profile: $in.tech_profile, output_dir: $in.output_dir, mcp_config: $in.mcp_config}
+      ports: [trigger, complete, in_component_graph, in_tech_profile, in_output_dir, in_mcp_config, out_plan]
       out: plan
       backend: subprocess
       command: ["python3", "-I", "-m", "appgraph.build.tool", "prepare"]
@@ -59,7 +60,7 @@ steps:
       resource: 'Folder::"output"'
       context_mapping: {write_ok: "json_get(@in_plan, 'write_ok')", profile: "json_get(@in_plan, 'profile')"}
       in: {plan: prepare.plan}
-  - why:     {solve: "'refused by policies/build.cedar: output_dir must be absolute and under your home or the temporary folder, and the profile one of python_fastapi, python_library, curriculum, python_package, vue_typescript (got ' + json_get(@in_plan, 'profile') + ')'", on: allowed.deny, in: {plan: prepare.plan}, out: text}
+  - why:     {solve: "'refused by policies/build.cedar: output_dir must be absolute and under your home or the temporary folder, and the profile one of python_fastapi, python_library, curriculum, python_package, python_streamlit, vue_typescript, react_native_expo (got ' + json_get(@in_plan, 'profile') + ')'", on: allowed.deny, in: {plan: prepare.plan}, out: text}
   - refused: {output: {manifest: why.text, tests: why.text, summary: why.text}, on: why, exit: refused}
 
   # the app's settings.yaml as a config module (app/config.py, src/config.ts), which generated code imports; graph-code
@@ -83,19 +84,20 @@ steps:
       on: settings
       while: "@node_index < @in_n"
       index: node_index
-      in: {component_graph: $in.component_graph, tech_profile: $in.tech_profile, output_dir: $in.output_dir, use_cache: $in.use_cache, guide: guide.guide, n: n.n}
+      in: {component_graph: $in.component_graph, tech_profile: $in.tech_profile, output_dir: $in.output_dir, use_cache: $in.use_cache, mcp_config: $in.mcp_config, guide: guide.guide, n: n.n}
       state:
         manifest: {from: line.manifest, init: ""}
       steps:
         - round:
             node: SOLVE
-            in: {component_graph: $loop.component_graph, node_index: $loop.node_index, output_dir: $loop.output_dir, tech_profile: $loop.tech_profile, use_cache: $loop.use_cache}
-            ports: [trigger, complete, in_component_graph, in_node_index, in_output_dir, in_tech_profile, in_use_cache, out_round]
+            in: {component_graph: $loop.component_graph, node_index: $loop.node_index, output_dir: $loop.output_dir, tech_profile: $loop.tech_profile, use_cache: $loop.use_cache, mcp_config: $loop.mcp_config}
+            ports: [trigger, complete, in_component_graph, in_node_index, in_output_dir, in_tech_profile, in_use_cache, in_mcp_config, out_round]
             out: round
             backend: subprocess
             command: ["python3", "-I", "-m", "appgraph.build.tool", "node_round"]
+            env_passthrough: [HOME]          # MCP servers a node's uses: calls expect it
             out_type: JSON
-            timeout: 60
+            timeout: 300
             label: The node, its spec, its dependencies' files, the cache
         - which:    {solve: "json_get(@in_round, 'node')", in: {round: round.round}, out: node}
         - hit:      {evaluate: "json_get(@in_round, 'hit') == TRUE", in: {round: round.round}, on: which}
@@ -152,7 +154,7 @@ steps:
       loop: "@in_max"
       on: nodes
       while: "@status == 'failed'"
-      in: {component_graph: $in.component_graph, tech_profile: $in.tech_profile, output_dir: $in.output_dir, guide: guide.guide, max: $in.max_test_attempts}
+      in: {component_graph: $in.component_graph, tech_profile: $in.tech_profile, output_dir: $in.output_dir, guide: guide.guide, max: $in.max_test_attempts, mcp_config: $in.mcp_config}
       state:
         status: {from: status.status, init: "failed"}
         result: {from: [run.result, run_node.result], init: {}}
@@ -170,7 +172,7 @@ steps:
         - files:    {solve: "json_get(@in_project, 'files')", in: {project: project.project}, out: files}
         - selected: {solve: "json_get(@in_project, 'tests')", in: {project: project.project}, out: tests}
         - image:    {solve: "json_get(@in_project, 'image')", in: {project: project.project}, out: image}
-        - is_vue:   {evaluate: "@in_tech_profile == 'vue_typescript' or @in_image == 'own'", in: {tech_profile: $loop.tech_profile, image: image.image}}
+        - is_vue:   {evaluate: "@in_tech_profile == 'vue_typescript' or @in_tech_profile == 'react_native_expo' or @in_image == 'own'", in: {tech_profile: $loop.tech_profile, image: image.image}}
         - run_node:
             node: SOLVE
             on: is_vue.pass
@@ -184,7 +186,7 @@ steps:
             timeout: 1500
             memory_mb: 4096
             risky: true
-            label: Run the tests in an image of their own (Vue, per lockfile; Python, per test_requirements)
+            label: Run the tests in an image of their own (Vue and Expo, then npm run build, per lockfile; Python, per test_requirements)
         - run:
             node: SOLVE
             on: is_vue.fail
@@ -204,18 +206,20 @@ steps:
         - output:   {solve: "json_get(@in_result, 'output')", on: failed.pass, in: {result: [run, run_node]}, out: output}
         - target:
             node: SOLVE
-            in: {component_graph: $loop.component_graph, test_output: output.output, output_dir: $loop.output_dir}
-            ports: [trigger, complete, in_component_graph, in_test_output, in_output_dir, out_target]
+            in: {component_graph: $loop.component_graph, test_output: output.output, output_dir: $loop.output_dir, mcp_config: $loop.mcp_config}
+            ports: [trigger, complete, in_component_graph, in_test_output, in_output_dir, in_mcp_config, out_target]
             out: target
             backend: subprocess
             command: ["python3", "-I", "-m", "appgraph.build.tool", "repair_target"]
+            env_passthrough: [HOME]
             out_type: JSON
-            timeout: 60
+            timeout: 300
             label: Which node the failure points at
         - broken:   {solve: "json_get(@in_target, 'node')", in: {target: target.target}, out: node}
         - spec:     {solve: "json_get(@in_target, 'spec')", in: {target: target.target}, out: spec}
         - context:  {solve: "json_get(@in_target, 'context')", in: {target: target.target}, out: context}
-        - repair:   {generate: prompts.repair_node, in: {node: broken.node, guide: $loop.guide, spec: spec.spec, context: context.context, test_failure: output.output}, out: code, label: Repair the broken node}
+        - source:   {solve: "json_get(@in_target, 'source')", in: {target: target.target}, out: source}
+        - repair:   {generate: prompts.repair_node, in: {node: broken.node, guide: $loop.guide, spec: spec.spec, context: context.context, source: source.source, test_failure: output.output}, out: code, label: Repair the broken node}
         - write_fix:
             node: SOLVE
             in: {component_graph: $loop.component_graph, node: broken.node, code: repair.code, output_dir: $loop.output_dir, tech_profile: $loop.tech_profile}
@@ -232,13 +236,14 @@ steps:
   - summary:
       node: SOLVE
       on: tests
-      in: {component_graph: $in.component_graph, tech_profile: $in.tech_profile, output_dir: $in.output_dir, manifest: nodes.manifest, test: tests.result, log_dir: $in.log_dir, contract_warnings: warnings.text}
-      ports: [trigger, complete, in_component_graph, in_tech_profile, in_output_dir, in_manifest, in_test, in_log_dir, in_contract_warnings, out_summary]
+      in: {component_graph: $in.component_graph, tech_profile: $in.tech_profile, output_dir: $in.output_dir, manifest: nodes.manifest, test: tests.result, log_dir: $in.log_dir, contract_warnings: warnings.text, mcp_config: $in.mcp_config}
+      ports: [trigger, complete, in_component_graph, in_tech_profile, in_output_dir, in_manifest, in_test, in_log_dir, in_contract_warnings, in_mcp_config, out_summary]
       out: summary
       backend: subprocess
       command: ["python3", "-I", "-m", "appgraph.build.tool", "build_summary"]
+      env_passthrough: [HOME]
       out_type: JSON
-      timeout: 60
+      timeout: 300
       risky: true
       label: Write the build summary
   - warnings: {solve: "json_get(@in_plan, 'contract_warnings')", on: prepare, in: {plan: prepare.plan}, out: text}

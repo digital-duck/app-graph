@@ -23,7 +23,7 @@ Server runs at **http://localhost:8001**. Interactive API docs are available at 
 ## Running tests
 
 ```bash
-pytest tests/
+python -m pytest tests/
 ```
 
 ## API endpoints

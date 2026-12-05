@@ -1,0 +1,79 @@
+# ── Backend / server ─────────────────────────────────────────────────────────
+domain: software/backend/fastapi
+comment: |
+  The FastAPI app that mounts each feature's router.
+tech_profile: python_fastapi
+
+blueprint:
+  id: todo_sql_backend_server
+  schema_version: "2.2"
+  graph_schema_version: "2.1"
+  domain_type: software
+  provenance: authored
+  parent_blueprint: null
+  lineage: []
+
+parts:
+  - ./app.graph.yaml
+
+form:
+  nodes:
+    requirements:
+      kind: doc
+      file: requirements.txt
+      defines: "requirements.txt: pinned pip dependencies for this backend"
+      composed_of: [python, sqlite, fastapi, pydantic, pyjwt, bcrypt_lib]
+      tier: 1
+      spec:
+        interface: |
+          Output: requirements.txt at the component root — plain pip requirements format.
+        contract: |
+          Exactly these packages with minimum-version pins (>=): fastapi, pydantic,
+          pyjwt, bcrypt, uvicorn[standard], pytest, httpx. No sqlalchemy. No comments, no headers.
+
+    api_routes:
+      kind: module
+      file: app/main.py
+      defines: "The FastAPI app: lifespan migration, CORS, and the feature routers"
+      composed_of: [fastapi, db_connection, auth_routes, project_routes, task_routes, milestone_routes, search_routes, report_routes, note_routes, comment_routes, activity_routes, contact_routes, link_routes]
+      tier: 9
+      spec:
+        interface: |
+          Imports: from .config import FRONTEND_VITE_PORT; from .database import init_db;
+          from .task_routes import router as task_router; from .auth_routes import router as auth_router;
+          from .project_routes import router as project_router; from .milestone_routes import router as milestone_router;
+          from .search_routes import router as search_router; from .report_routes import router as report_router; from .note_routes import router as note_router; from .comment_routes import router as comment_router; from .activity_routes import router as activity_router; from .contact_routes import router as contact_router; from .link_routes import router as link_router
+          app = FastAPI(title="Project Manager API", lifespan=lifespan)
+        contract: |
+          - init_db() runs in an async lifespan context manager, NOT at import: importing the app
+            (as tests do) must not migrate the real database
+          - CORS allowed origin built from FRONTEND_VITE_PORT, not a hardcoded string
+          - app.include_router(auth_router), (project_router), (task_router), (milestone_router), (search_router), (report_router), (note_router), (comment_router), (activity_router), (contact_router) and (link_router)
+      verification:
+        edge: |
+          - CORS headers present
+          - OpenAPI schema matches the frontend task_api signatures
+
+    readme:
+      kind: doc
+      file: README.md
+      defines: "README.md: setup, run, and test instructions for this backend"
+      composed_of: [api_routes]
+      tier: 10
+      spec:
+        interface: |
+          Output: README.md at the component root — plain Markdown.
+        contract: |
+          Sections: title + one-paragraph description; Prerequisites (Python 3.11+,
+          pip install -r requirements.txt); Database (numbered migrations in app/migrations/ applied
+          at server start to todos.db, tracked in PRAGMA user_version, never edited once released;
+          back the file up before upgrading); Running the server (uvicorn app.main:app --reload,
+          http://localhost:8000, docs at /docs); Authentication (set APP_SECRET_KEY, at least 32 bytes;
+          without it sign-ins end at restart; the first account is admin, later ones are added by an
+          admin); Projects and roles (owner, manager, member, viewer: who may do what);
+          Running tests (pytest tests/); API endpoints.
+
+verification:
+  - node: api_routes
+    backend: pytest
+    tests: tests/test_task_routes.py

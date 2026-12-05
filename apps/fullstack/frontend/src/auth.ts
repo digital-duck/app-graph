@@ -1,10 +1,10 @@
 import { ref, computed } from 'vue'
-import { loginForToken, getMe, getSummary } from './api'
-import type { UserPublic, Summary } from './api'
+import { loginForToken, getMe } from './api'
+import type { UserPublic } from './api'
 
+// Module-level so every caller of useAuth shares the same session state
 const token = ref<string | null>(localStorage.getItem('access_token'))
 const currentUser = ref<UserPublic | null>(null)
-const summary = ref<Summary | null>(null)
 
 export function useAuth() {
   const isLoggedIn = computed(() => !!token.value)
@@ -19,16 +19,12 @@ export function useAuth() {
   function logout(): void {
     token.value = null
     currentUser.value = null
-    summary.value = null
     localStorage.removeItem('access_token')
   }
 
   async function fetchCurrentUser(): Promise<void> {
-    if (token.value) {
-      currentUser.value = await getMe(token.value)
-      summary.value = await getSummary(token.value)
-    }
+    if (token.value) currentUser.value = await getMe(token.value)
   }
 
-  return { isLoggedIn, token, currentUser, summary, login, logout, fetchCurrentUser }
+  return { isLoggedIn, token, currentUser, login, logout, fetchCurrentUser }
 }

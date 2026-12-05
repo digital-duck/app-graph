@@ -1,0 +1,189 @@
+# ── Backend / auth feature ───────────────────────────────────────────────────
+# Recreated from apps/fullstack's security_module, auth_deps and user routes, with SQL instead of an ORM.
+domain: software/backend/fastapi
+comment: |
+  Accounts, password hashing, signed access tokens, and the dependency that protects routes.
+tech_profile: python_fastapi
+
+blueprint:
+  id: todo_sql_backend_auth
+  schema_version: "2.2"
+  graph_schema_version: "2.1"
+  domain_type: software
+  provenance: authored
+  parent_blueprint: null
+  lineage: []
+
+parts:
+  - ./app.graph.yaml
+
+form:
+  nodes:
+    migration_003:
+      kind: module
+      file: app/migrations/003_users.sql
+      defines: "Migration 3: the users table"
+      composed_of: [sql_ddl, sqlite]
+      depends_on: [migration_002]
+      tier: 3
+      spec:
+        interface: |
+          Output: plain SQL (SQLite dialect), NOT Python. Runs after migration 2 (the tasks table).
+          CREATE TABLE users (
+              id            INTEGER PRIMARY KEY AUTOINCREMENT,
+              email         TEXT    NOT NULL UNIQUE COLLATE NOCASE CHECK (length(trim(email)) > 0),
+              password_hash TEXT    NOT NULL,
+              is_admin      INTEGER NOT NULL DEFAULT 0 CHECK (is_admin IN (0, 1))
+          );
+        contract: |
+          - creates only this table; it does not change tasks
+          - starts with the SQL comment "-- Accounts. Runs after 002_tasks."
+          - no BEGIN/COMMIT/PRAGMA
+
+    security_module:
+      kind: module
+      file: app/security.py
+      defines: "bcrypt password hashing and HS256 access tokens"
+      composed_of: [python, pyjwt, bcrypt_lib]
+      tier: 1
+      spec:
+        interface: |
+          ALGORITHM = "HS256"; ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 24; SECRET_ENV = "APP_SECRET_KEY"
+          SECRET_KEY: str
+          def get_password_hash(password: str) -> str
+          def verify_password(plain_password: str, hashed_password: str) -> bool
+          def create_access_token(subject: str, expires_delta: timedelta | None = None) -> str
+          def decode_access_token(token: str) -> str | None
+        contract: |
+          - hashing uses the `bcrypt` package directly (import bcrypt; bcrypt.hashpw / bcrypt.checkpw / bcrypt.gensalt),
+            never passlib, which is not installed; the token library is `jwt` (pyjwt)
+          - SECRET_KEY from the APP_SECRET_KEY environment variable (RuntimeError if shorter than 32
+            bytes); when unset, a random key and a logged warning. Never a literal key in the code
+          - verify_password returns False, not an exception, on ValueError
+          - tokens carry sub and exp; decoding requires both, allows only HS256, and returns None for
+            any jwt.InvalidTokenError
+
+    user_schemas:
+      kind: concept
+      file: app/user_schemas.py
+      defines: "Pydantic models: Credentials (login), UserCreate (registration), User, Token, RegistrationStatus"
+      composed_of: [pydantic, python]
+      tier: 1
+      spec:
+        interface: |
+          PASSWORD_MIN_LENGTH = 8; PASSWORD_MAX_BYTES = 72
+          Credentials(email: str, password: str)
+          UserCreate(Credentials)
+          User(id: int, email: str, is_admin: bool)
+          Token(access_token: str, token_type: str = "bearer")
+          RegistrationStatus(open: bool)
+        contract: |
+          - Credentials strips and lower-cases email
+          - UserCreate also rejects non-addresses (regex, no email-validator package; max 254) and
+            passwords shorter than 8 characters or longer than 72 bytes
+          - User has no password or hash field
+
+    user_crud:
+      kind: module
+      file: app/user_crud.py
+      defines: "SQL on the users table: has_users, create_user, get_user, list_users, authenticate"
+      composed_of: [migration_003, security_module, user_schemas]
+      tier: 4
+      spec:
+        interface: |
+          Imports: sqlite3; HTTPException; from .security import get_password_hash, verify_password;
+          from .user_schemas import Credentials, User, UserCreate
+          get_user(db: sqlite3.Connection, id: int) -> User | None
+          REGISTRATION_CLOSED = "Registration is closed: ask an admin for an account"
+          has_users(db) -> bool
+          list_users(db) -> list[User]   (ordered by id)
+          create_user(db: sqlite3.Connection, item: UserCreate, first_only: bool = False) -> User
+          authenticate(db: sqlite3.Connection, credentials: Credentials) -> User | None
+        contract: |
+          - parameterised SQL on users; writes inside `with db:`
+          - is_admin is set by the INSERT itself: NOT EXISTS (SELECT 1 FROM users)
+          - with first_only the same INSERT carries WHERE NOT EXISTS (SELECT 1 FROM users); no row
+            inserted becomes HTTP 403 REGISTRATION_CLOSED
+          - sqlite3.IntegrityError on insert becomes HTTP 409 "Email already registered"
+          - authenticate verifies a password hash even when the email is unknown (same timing)
+
+    auth_deps:
+      kind: module
+      file: app/auth_deps.py
+      defines: "Dependencies: get_optional_user, get_current_user (401), require_admin (403)"
+      composed_of: [fastapi, security_module, user_crud, user_schemas, db_connection, activity]
+      tier: 5
+      spec:
+        interface: |
+          Imports: HTTPAuthorizationCredentials, HTTPBearer from fastapi.security; from . import user_crud;
+          from .database import get_db; from .security import decode_access_token; from .user_schemas import User
+          unauthorized(detail: str = "Not authenticated") -> HTTPException
+          get_optional_user(credentials = Depends(HTTPBearer(auto_error=False)), db = Depends(get_db)) -> User | None
+          get_current_user(user = Depends(get_optional_user), db = Depends(get_db)) -> User
+          also imports: from .activity import watch
+          require_admin(user = Depends(get_current_user)) -> User
+        contract: |
+          - get_optional_user returns None only without credentials; a token that is invalid, has a
+            non-numeric subject or names no user is 401
+          - every 401 carries WWW-Authenticate: Bearer
+          - get_current_user raises unauthorized() when there is no user; otherwise it calls watch(db, user.id) (so that
+            whatever the request changes is recorded as this user's) and returns the user
+          - require_admin: 403 "Admins only"
+
+    auth_routes:
+      kind: module
+      file: app/auth_routes.py
+      defines: "APIRouter at /auth: status, register, login, me, users"
+      composed_of: [fastapi, user_crud, auth_deps, security_module, user_schemas, db_connection]
+      tier: 6
+      ports:
+        registration_status:
+          signature: "GET /auth/status -> RegistrationStatus"
+          kind: call
+          direction: out
+        register_user:
+          signature: "POST /auth/register (email: string, password: string; bearer of an admin after the first) -> User"
+          kind: call
+          direction: out
+        login_user:
+          signature: "POST /auth/login (email: string, password: string) -> Token"
+          kind: call
+          direction: out
+        current_user:
+          signature: "GET /auth/me (bearer) -> User"
+          kind: call
+          direction: out
+        list_users:
+          signature: "GET /auth/users (admin bearer) -> User[]"
+          kind: call
+          direction: out
+      spec:
+        interface: |
+          router = APIRouter(prefix="/auth", tags=["auth"])
+          GET  /status   -> RegistrationStatus (open exactly while there are no users)
+          POST /register (UserCreate) -> User (201), caller = Depends(get_optional_user)
+          POST /login    (Credentials, JSON body) -> Token
+          GET  /me       -> User, via Depends(get_current_user)
+          GET  /users    -> list[User], dependencies=[Depends(require_admin)]
+          Imports: from . import user_crud; from .auth_deps import get_current_user, get_optional_user,
+          require_admin, unauthorized; from .database import get_db; from .security import create_access_token;
+          from .user_schemas import Credentials, RegistrationStatus, Token, User, UserCreate
+        contract: |
+          - register without a token: create_user(first_only=True), so only the first account;
+            with a non-admin token: 403 REGISTRATION_CLOSED; with an admin token: any new account
+          - login failure is 401 "Wrong email or password" for both unknown email and wrong password
+          - the token subject is str(user.id)
+
+verification:
+  - node: security_module
+    backend: pytest
+    tests: tests/test_security.py
+    needs: [db_connection, api_routes]
+  - node: user_crud
+    backend: pytest
+    tests: tests/test_user_crud.py
+    needs: [db_connection, api_routes]
+  - node: auth_routes
+    backend: pytest
+    tests: tests/test_auth_api.py
+    needs: [api_routes]

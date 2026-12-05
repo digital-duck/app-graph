@@ -13,6 +13,12 @@ Install dependencies:
 npm install
 ```
 
+## Running tests
+
+```bash
+npm test
+```
+
 ## Running the dev server
 
 ```bash
@@ -21,11 +27,6 @@ npm run dev
 
 The app is served at http://localhost:5174. It expects the backend to be running at http://localhost:8001.
 
-## Running tests
-
-```bash
-npm test
-```
 
 ## Components
 

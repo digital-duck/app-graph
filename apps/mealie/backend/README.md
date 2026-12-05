@@ -16,7 +16,7 @@ pip install -r requirements.txt
 From the component root:
 
 ```bash
-uvicorn app.main:app --reload
+uvicorn app.main:app --reload --port 8003
 ```
 
 The server listens at http://localhost:8003 by default (pass `--port 8003` if your uvicorn invocation does not already bind to it). Interactive OpenAPI docs are available at http://localhost:8003/docs.
@@ -24,7 +24,7 @@ The server listens at http://localhost:8003 by default (pass `--port 8003` if yo
 ## Running tests
 
 ```bash
-pytest tests/
+python -m pytest tests/
 ```
 
 ## API endpoints

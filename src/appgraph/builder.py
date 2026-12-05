@@ -39,17 +39,21 @@ def call_cap(n_nodes: int, max_test_attempts: int) -> int:
     return 4 * n_nodes + max_test_attempts + 2
 
 
+def _config(mcp_config: str | Path | None) -> str:
+    return str(Path(mcp_config).expanduser().resolve()) if mcp_config else ""
+
+
 def build_component(component_graph: str | Path, *, tech_profile: Optional[str] = None, output_dir: str | Path | None = None,
                     llm: str | Any = "claude_cli", max_llm_calls: Optional[int] = None, use_cache: bool = True,
                     max_test_attempts: int = 3, log_dir: Path = LOG_DIR, llm_timeout: Optional[int] = None,
-                    on_node: Optional[Callable[[dict], None]] = None) -> BuildResult:
+                    on_node: Optional[Callable[[dict], None]] = None, mcp_config: str | Path | None = None) -> BuildResult:
     graph = Path(component_graph).resolve()
     profile = tech_profile or blueprint.load_yaml(graph).get("tech_profile") or "python_fastapi"
     out = Path(output_dir).resolve() if output_dir else default_output_dir(graph)
     n = len(blueprint.order(graph))                       # validates the blueprint; ToolFailed before any model call
     run = run_recipe("build_component", {"component_graph": str(graph), "tech_profile": profile, "output_dir": str(out),
                                          "use_cache": use_cache, "max_test_attempts": max_test_attempts,
-                                         "log_dir": str(Path(log_dir).expanduser().resolve())},
+                                         "log_dir": str(Path(log_dir).expanduser().resolve()), "mcp_config": _config(mcp_config)},
                      llm=llm, max_llm_calls=max_llm_calls if max_llm_calls is not None else call_cap(n, max_test_attempts),
                      max_steps=300 + 30 * n, log_dir=log_dir, llm_timeout=llm_timeout, on_node=on_node)
     tests = str(run.outputs.get("tests", ""))
@@ -81,14 +85,15 @@ def app_call_cap(system_yaml: str | Path, max_test_attempts: int) -> int:
 
 def build_app(system_yaml: str | Path, *, output_dir: str | Path | None = None, llm: str | Any = "claude_cli",
               max_llm_calls: Optional[int] = None, use_cache: bool = True, max_test_attempts: int = 3, log_dir: Path = LOG_DIR,
-              llm_timeout: Optional[int] = None, on_node: Optional[Callable[[dict], None]] = None) -> AppBuildResult:
+              llm_timeout: Optional[int] = None, on_node: Optional[Callable[[dict], None]] = None,
+              mcp_config: str | Path | None = None) -> AppBuildResult:
     """Every component of a system blueprint, then the integration (the build_app recipe)."""
     system = Path(system_yaml).resolve()
     comps = blueprint.components(system)
     nodes = sum(len(blueprint.order(c["graph"])) for c in comps)        # validates every blueprint before any model call
     run = run_recipe("build_app", {"system_yaml": str(system), "output_dir": str(Path(output_dir).resolve()) if output_dir else "",
                                    "use_cache": use_cache, "max_test_attempts": max_test_attempts,
-                                   "log_dir": str(Path(log_dir).expanduser().resolve())},
+                                   "log_dir": str(Path(log_dir).expanduser().resolve()), "mcp_config": _config(mcp_config)},
                      llm=llm, max_llm_calls=max_llm_calls if max_llm_calls is not None else app_call_cap(system, max_test_attempts),
                      max_steps=800 + 40 * nodes, log_dir=log_dir, llm_timeout=llm_timeout, on_node=on_node)
     status = str(run.outputs.get("status", ""))

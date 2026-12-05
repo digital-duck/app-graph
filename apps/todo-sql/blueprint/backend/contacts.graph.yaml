@@ -1,0 +1,285 @@
+# ── Backend / contacts feature ───────────────────────────────────────
+domain: software/backend/fastapi
+comment: |
+  Contacts: people and organisations who are not users, with many emails, phones, addresses and web addresses,
+  personal or in a project, linked to tasks and notes.
+tech_profile: python_fastapi
+
+blueprint:
+  id: todo_sql_backend_contacts
+  schema_version: "2.2"
+  graph_schema_version: "2.1"
+  domain_type: software
+  provenance: authored
+  parent_blueprint: null
+  lineage: []
+
+parts:
+  - ./app.graph.yaml
+
+form:
+  nodes:
+    migration_010:
+      kind: module
+      file: app/migrations/010_contacts.sql
+      defines: "Migration 10: contacts, their details, tags, links and search index; the history learns 'contact'"
+      composed_of: [sql_ddl, migration_009]
+      tier: 10
+      uses:
+        - {server: appgraph, tool: sql_schema, args: {directory: app/migrations, before: "010"}, as: "schema before this migration"}
+      spec:
+        interface: |
+          Output: plain SQL (SQLite dialect), NOT Python. Starts with a comment about contacts that says
+          "Runs after 009_collaboration."
+          contacts(id INTEGER PRIMARY KEY AUTOINCREMENT, owner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            project_id INTEGER REFERENCES projects(id) ON DELETE CASCADE (nullable: personal), kind TEXT NOT NULL DEFAULT
+            'person' CHECK (kind IN ('person', 'organisation')), name TEXT NOT NULL CHECK (length(trim(name)) > 0),
+            organisation TEXT NOT NULL DEFAULT '', job_title TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '',
+            revision INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT
+            NULL DEFAULT (datetime('now')))
+          INDEX contacts_by_owner (owner_id, project_id); INDEX contacts_by_project (project_id)
+          contact_details(id INTEGER PRIMARY KEY AUTOINCREMENT, contact_id INTEGER NOT NULL REFERENCES contacts(id) ON
+            DELETE CASCADE, kind TEXT NOT NULL CHECK (kind IN ('email', 'phone', 'address', 'url')), label TEXT NOT NULL
+            DEFAULT '', value TEXT NOT NULL CHECK (length(trim(value)) > 0), position INTEGER NOT NULL, CHECK (kind <> 'url'
+            OR value LIKE 'http://%' OR value LIKE 'https://%')); INDEX contact_details_by_contact (contact_id, position)
+          contact_tags(contact_id ... REFERENCES contacts(id) ON DELETE CASCADE, name TEXT NOT NULL COLLATE NOCASE CHECK
+            (length(trim(name)) > 0 AND instr(name, char(31)) = 0), PRIMARY KEY (contact_id, name))
+          contact_tasks(contact_id ... contacts ON DELETE CASCADE, task_id ... tasks(id) ON DELETE CASCADE, both NOT NULL,
+            PRIMARY KEY (contact_id, task_id)); INDEX contact_tasks_by_task (task_id)
+          contact_notes(contact_id ... contacts ON DELETE CASCADE, note_id ... notes(id) ON DELETE CASCADE, both NOT NULL,
+            PRIMARY KEY (contact_id, note_id)); INDEX contact_notes_by_note (note_id)
+          TRIGGER contact_task_in_one_project BEFORE INSERT ON contact_tasks: RAISE(ABORT) unless the contact's project_id
+            equals the task's project_id
+          TRIGGER contact_note_in_one_scope BEFORE INSERT ON contact_notes: RAISE(ABORT) unless the note's project_id IS
+            the contact's project_id and (that project is not NULL or both have the same owner_id)
+          CREATE VIRTUAL TABLE contact_search USING fts5(name, organisation, notes, details)   -- a REGULAR table, no
+            content= option; rowid = contacts.id
+          TRIGGERs keeping it: contacts AFTER INSERT inserts (new.id, name, organisation || ' ' || job_title, notes, '');
+            contacts AFTER UPDATE OF name, organisation, job_title, notes updates those three columns of the row;
+            contacts AFTER DELETE deletes the row; contact_details AFTER INSERT, AFTER DELETE and AFTER UPDATE set the
+            row's details = (SELECT coalesce(group_concat(value, ' '), '') of that contact's details)
+          Finally rebuild activity so that its subject CHECK also allows 'contact': CREATE TABLE activity_new with the
+            same columns, constraints and defaults as activity has (see the schema given) and the subjects ('project',
+            'member', 'task', 'dependency', 'milestone', 'comment', 'note', 'contact'); copy every row; DROP TABLE
+            activity; ALTER TABLE activity_new RENAME TO activity; recreate INDEX activity_by_project (project_id, id)
+        contract: |
+          - no BEGIN/COMMIT/PRAGMA: the runner owns the transaction (foreign keys are off while it runs)
+      verification:
+        node: |
+          - a fresh database has contacts, contact_details, contact_tags, contact_tasks, contact_notes, contact_search
+            and user_version 10; history rows that exist before the migration are kept with their ids
+          - a link across projects raises sqlite3.IntegrityError; deleting a project removes its contacts and all of
+            their rows
+
+    contact_schemas:
+      kind: concept
+      file: app/contact_schemas.py
+      defines: "Pydantic models of contacts, their details and links"
+      composed_of: [pydantic, note_schemas, task_schemas]
+      tier: 3
+      spec:
+        interface: |
+          Imports: re; from typing import Literal; from pydantic import BaseModel, ConfigDict, Field, field_validator,
+          model_validator; from .note_schemas import _url (None for blank, else a checked http/https address, ValueError
+          otherwise); from .task_schemas import _tags
+          ContactKind = Literal["person", "organisation"]; DetailKind = Literal["email", "phone", "address", "url"]
+          MAX_DETAILS = 20
+          Detail(kind: DetailKind, label: str = "" (max 40), value: str (max 2000))
+          ContactCreate(name: str (max 200), kind: ContactKind = "person", organisation: str = "" (max 200),
+            job_title: str = "" (max 200), notes: str = "" (max 10000), details: list[Detail] = [], tags: list[str] = [],
+            project_id: int | None = None)
+          ContactUpdate(name, kind, organisation, job_title, notes, details, tags: all optional, default None; extra
+            fields refused)
+          LinkedTask(id: int, project_id: int, title: str); LinkedNote(id: int, title: str)
+          Contact(id: int, owner_id: int, project_id: int | None, project_name: str | None, kind: ContactKind, name: str,
+            organisation: str, job_title: str, notes: str, details: list[Detail], tags: list[str], tasks: list[LinkedTask],
+            linked_notes: list[LinkedNote], created_at: str, updated_at: str, can_edit: bool)
+          ContactPage(total: int, items: list[Contact])
+          ContactRef(id: int, name: str, kind: ContactKind, organisation: str, email: str | None, phone: str | None)
+          LinkList(can_link: bool, items: list[ContactRef], candidates: list[ContactRef]); LinkCreate(contact_id: int)
+        contract: |
+          - Detail (a model validator): label and value are stripped; a blank value is a ValueError; url goes through
+            _url; email must fully match [^@\s]+@[^@\s]+ and be at most 254; phone must be at most 40 and fully match
+            [0-9+()\-./ #*x]*[0-9][0-9+()\-./ #*x]*; an address is at most 500 characters
+          - details lists: repeats (same kind and value ignoring case) are dropped, the first stays, order kept; more
+            than 20 distinct ones are a ValueError
+          - name is stripped and not blank; tags go through _tags
+          - ContactUpdate: null is a ValueError for every field (mode="before"); extra="forbid" (a contact never changes
+            project)
+
+    contact_crud:
+      kind: module
+      file: app/contact_crud.py
+      defines: "SQL for contacts: visibility, create, change, delete, search, tags"
+      composed_of: [migration_010, contact_schemas]
+      tier: 11
+      spec:
+        interface: |
+          Imports: re, sqlite3; from .contact_schemas import Contact, ContactCreate, ContactPage, ContactUpdate, Detail,
+          LinkedNote, LinkedTask
+          get_contact(db, user_id: int, contact_id: int) -> Contact | None          # None if not visible
+          create_contact(db, user_id: int, item: ContactCreate) -> Contact
+          update_contact(db, user_id: int, contact_id: int, change: ContactUpdate) -> Contact
+          delete_contact(db, contact_id: int) -> None
+          search_contacts(db, user_id: int, *, q: str = "", kind: str | None = None, tag: str | None = None,
+            organisation: str | None = None, project_id: int | None = None, personal: bool = False, limit: int = 20,
+            offset: int = 0) -> ContactPage
+          list_tags(db, user_id: int) -> list[str]
+        contract: |
+          - a comment names the tables: "tables: 010_contacts (...), projects, project_members, tasks, notes"
+          - visible: project_id NULL and owner_id is the user, or the user is a member of the contact's project (LEFT
+            JOIN project_members). can_edit: the user is the owner_id, or an owner or manager of its project
+          - a Contact carries: project_name (LEFT JOIN projects); details ordered by position; tags ordered by name;
+            tasks (id, project_id, title through contact_tasks, by id); linked_notes (id, title through contact_notes, by id)
+          - create inserts contact, details (position 0, 1, ... in list order) and tags in one transaction
+          - update: if the change has no field set, nothing is written. Otherwise ONE UPDATE of contacts sets the sent
+            columns, revision = revision + 1 and updated_at = datetime('now') (also when only details or tags were sent),
+            and sent details or tags replace the old ones, all in one transaction
+          - search: text uses contact_search (JOIN contact_search f ON f.rowid = c.id AND contact_search MATCH :match):
+            the words (\w+) of q as quoted terms, all required, the last a prefix; ordered by f.rank then name ignoring
+            case, id; a q without word characters gives total 0. Without text ordered by name COLLATE NOCASE, id.
+            Filters: personal (project_id NULL) or else project_id; kind; organisation (equal ignoring case); tag
+            (ignoring case). total counts all matches; then limit and offset
+          - list_tags: distinct tag names on visible contacts, ordered ignoring case
+
+    contact_routes:
+      kind: module
+      file: app/contact_routes.py
+      defines: "APIRouter /contacts"
+      composed_of: [fastapi, contact_crud, contact_schemas, note_crud, db_connection, auth_deps, user_schemas, project_deps]
+      tier: 13
+      ports:
+        list_contacts:
+          signature: "GET /contacts (q, kind, tag, organisation, project_id, personal, limit, offset) -> ContactPage"
+          kind: call
+          direction: out
+        list_contact_tags:
+          signature: "GET /contacts/tags -> string[]"
+          kind: call
+          direction: out
+        create_contact:
+          signature: "POST /contacts (ContactCreate) -> Contact"
+          kind: call
+          direction: out
+        update_contact:
+          signature: "PATCH /contacts/{id} (ContactUpdate) -> Contact"
+          kind: call
+          direction: out
+        delete_contact:
+          signature: "DELETE /contacts/{id} -> 204"
+          kind: call
+          direction: out
+      spec:
+        interface: |
+          Imports: sqlite3; from fastapi import APIRouter, Depends, HTTPException, Query, Response, status; from . import
+          contact_crud, note_crud; from .auth_deps import get_current_user; from .contact_schemas import Contact,
+          ContactCreate, ContactKind, ContactPage, ContactUpdate; from .database import get_db; from .project_deps import
+          WRITERS; from .user_schemas import User
+          router = APIRouter(prefix="/contacts", tags=["contacts"])
+          GET "" -> ContactPage: q: str = Query("", max_length=200), kind: ContactKind | None, tag (max 30), organisation
+            (max 200), project_id: int | None, personal: bool = False, limit: int = Query(20, ge=1, le=100), offset >= 0
+          GET "/tags" -> list[str] (declared before "/{id}"); POST "" -> 201 Contact; GET, PATCH, DELETE (204) "/{id}"
+        contract: |
+          - all need user = Depends(get_current_user) and db = Depends(get_db)
+          - POST with project_id: note_crud.project_role(db, user.id, project_id) None -> 404 "Project not found"; a role
+            not in WRITERS -> 403
+          - an invisible contact is 404 "Contact not found"; PATCH and DELETE of a visible one without can_edit are 403
+
+    link_crud:
+      kind: module
+      file: app/link_crud.py
+      defines: "SQL for the contacts of a task or a note"
+      composed_of: [migration_010, contact_schemas]
+      tier: 11
+      spec:
+        interface: |
+          Imports: sqlite3; from typing import Literal; from .contact_schemas import ContactRef, LinkList
+          Target = Literal["task", "note"]; MAX_CANDIDATES = 200
+          list_links(db, target: Target, target_id: int, project_id: int | None, owner_id: int, can_link: bool) -> LinkList
+          add_link(db, target, target_id, project_id, owner_id, contact_id: int) -> bool
+          remove_link(db, target, target_id, contact_id: int) -> bool
+        contract: |
+          - a comment names the tables: "tables: 010_contacts (contacts, contact_details, contact_tasks, contact_notes)";
+            the link table is contact_tasks or contact_notes with column task_id or note_id; only target is formatted in
+          - a ContactRef's email and phone are the first detail of that kind by position, or None
+          - the scope of a target: contacts with that project_id, or, when project_id is None, contacts with project_id
+            NULL whose owner_id is the given owner_id
+          - items: the linked contacts, by name ignoring case, id. candidates: contacts of the scope not yet linked,
+            same order, at most 200; empty when can_link is false
+          - add_link returns False for a contact outside the scope; linking what is linked changes nothing and is True
+          - remove_link returns False if there was no such link; writes are transactions
+
+    link_routes:
+      kind: module
+      file: app/link_routes.py
+      defines: "List, link and unlink the contacts of a task or a note"
+      composed_of: [fastapi, link_crud, contact_schemas, note_crud, task_crud, project_deps, auth_deps, user_schemas, db_connection]
+      tier: 13
+      ports:
+        list_task_contacts:
+          signature: "GET /projects/{project_id}/tasks/{task_id}/contacts -> LinkList"
+          kind: call
+          direction: out
+        link_task_contact:
+          signature: "POST /projects/{project_id}/tasks/{task_id}/contacts (LinkCreate) -> LinkList"
+          kind: call
+          direction: out
+        unlink_task_contact:
+          signature: "DELETE /projects/{project_id}/tasks/{task_id}/contacts/{contact_id} -> 204"
+          kind: call
+          direction: out
+        list_note_contacts:
+          signature: "GET /notes/{note_id}/contacts -> LinkList"
+          kind: call
+          direction: out
+        link_note_contact:
+          signature: "POST /notes/{note_id}/contacts (LinkCreate) -> LinkList"
+          kind: call
+          direction: out
+        unlink_note_contact:
+          signature: "DELETE /notes/{note_id}/contacts/{contact_id} -> 204"
+          kind: call
+          direction: out
+      spec:
+        interface: |
+          Imports: sqlite3; from dataclasses import dataclass; from fastapi import APIRouter, Depends, HTTPException,
+          Response, status; from . import link_crud, note_crud, task_crud; from .auth_deps import get_current_user; from
+          .contact_schemas import LinkCreate, LinkList; from .database import get_db; from .project_deps import WRITERS,
+          Access, get_access; from .user_schemas import User
+          router = APIRouter(tags=["contact links"])      # no prefix
+          GET, POST (201) "/projects/{project_id}/tasks/{task_id}/contacts"; DELETE (204) the same plus "/{contact_id}"
+          GET, POST (201) "/notes/{note_id}/contacts"; DELETE (204) the same plus "/{contact_id}"
+        contract: |
+          - task: access = Depends(get_access) (404 for non-members); task_crud.get_task(db, access.project.id, task_id)
+            404s a foreign task; the scope is the project; can_link = role in WRITERS
+          - note: note_crud.get_note(db, user.id, note_id) None -> 404 "Note not found"; the scope is the note's
+            project_id and owner_id; can_link = personal note, or note_crud.project_role in WRITERS
+          - POST body LinkCreate: not can_link -> 403 "Viewers cannot link contacts"; add_link False -> 422 "That contact
+            cannot be linked here"; answers the new LinkList
+          - DELETE: not can_link -> 403; remove_link False -> 404; else Response(status_code=204)
+
+verification:
+  - node: migration_010
+    backend: pytest
+    tests: tests/test_migrations.py
+    needs: [db_connection]
+  - node: contact_schemas
+    backend: pytest
+    tests: tests/test_contacts.py
+    needs: [contact_routes, link_routes, api_routes]
+  - node: contact_crud
+    backend: pytest
+    tests: tests/test_contacts.py
+    needs: [contact_routes, link_routes, api_routes]
+  - node: contact_routes
+    backend: pytest
+    tests: tests/test_contacts.py
+    needs: [link_routes, api_routes]
+  - node: link_crud
+    backend: pytest
+    tests: tests/test_contacts.py
+    needs: [contact_routes, link_routes, api_routes]
+  - node: link_routes
+    backend: pytest
+    tests: tests/test_contacts.py
+    needs: [contact_routes, api_routes]

@@ -1,0 +1,227 @@
+# ── Frontend / projects feature ──────────────────────────────────────────────
+domain: software/frontend/vue
+tech_profile: vue_typescript
+
+blueprint:
+  id: todo_sql_frontend_projects
+  schema_version: "2.2"
+  graph_schema_version: "2.1"
+  domain_type: software
+  provenance: authored
+  parent_blueprint: null
+  lineage: []
+
+parts:
+  - ./app.graph.yaml
+
+form:
+  nodes:
+    project_api:
+      kind: module
+      file: src/projectsApi.ts
+      defines: "TypeScript wrappers for the backend's project and member endpoints"
+      composed_of: [typescript, http_client]
+      tier: 3
+      ports:
+        list_projects:
+          signature: "GET /projects -> Project[]"
+          kind: call
+          direction: out
+        create_project:
+          signature: "POST /projects (name, description, status, start_date, due_date) -> Project"
+          kind: call
+          direction: out
+        get_project:
+          signature: "GET /projects/{project_id} -> Project"
+          kind: call
+          direction: out
+        update_project:
+          signature: "PUT /projects/{project_id} (name, description, status, start_date, due_date) -> Project"
+          kind: call
+          direction: out
+        delete_project:
+          signature: "DELETE /projects/{project_id} -> void"
+          kind: call
+          direction: out
+        list_members:
+          signature: "GET /projects/{project_id}/members -> Member[]"
+          kind: call
+          direction: out
+        add_member:
+          signature: "POST /projects/{project_id}/members (email: string, role: Role) -> Member"
+          kind: call
+          direction: out
+        set_member_role:
+          signature: "PUT /projects/{project_id}/members/{user_id} (role: Role) -> Member"
+          kind: call
+          direction: out
+        remove_member:
+          signature: "DELETE /projects/{project_id}/members/{user_id} -> void"
+          kind: call
+          direction: out
+      spec:
+        interface: |
+          import { request } from './http'
+          export type ProjectStatus = 'planned' | 'active' | 'on_hold' | 'done' | 'archived'
+          export type Role = 'owner' | 'manager' | 'member' | 'viewer'
+          export const STATUS_LABELS: Record<ProjectStatus, string>   // Planned, Active, On hold, Done, Archived
+          export const ROLES: Role[]                                  // owner, manager, member, viewer
+          export interface ProjectInput { name: string; description: string; status: ProjectStatus;
+            start_date: string | null; due_date: string | null }
+          export interface Project extends ProjectInput { id: number; role: Role; task_count: number;
+            open_task_count: number }
+          export interface Member { user_id: number; email: string; role: Role }
+          listProjects(); getProject(projectId); createProject(project: ProjectInput);
+          updateProject(projectId, project); deleteProject(projectId); listMembers(projectId);
+          addMember(projectId, email, role); setMemberRole(projectId, userId, role);
+          removeMember(projectId, userId)      (all return Promises)
+        contract: |
+          - bodies are JSON; methods and paths exactly (never PATCH):
+            GET /projects, GET /projects/{id}, POST /projects, PUT /projects/{id}, DELETE /projects/{id},
+            GET /projects/{id}/members, POST /projects/{id}/members {email, role},
+            PUT /projects/{id}/members/{userId} {role}, DELETE /projects/{id}/members/{userId}
+
+    projects_css:
+      kind: module
+      file: src/styles/projects.css
+      defines: "Pages, panels, rows, badges and forms of the project and user pages"
+      composed_of: [css, tokens_css]
+      tier: 2
+      spec:
+        interface: |
+          Output: plain CSS only, all values from tokens.css variables.
+          Classes: .page, .panel, .page-header, .panel-header, .back-link, .muted, .page-error, .actions,
+          .rows, .row, .row-main, .project-link, .badge, .badge-active, .field-form, .field, .field-wide,
+          .inline-form
+        contract: |
+          - pages are centred, max width about 44rem, usable at 320px; long names and emails wrap, and a row's controls move below a name that would
+            otherwise get less than about 12rem
+
+    project_form:
+      kind: component
+      file: src/components/ProjectForm.vue
+      defines: "Form for creating or editing a project"
+      composed_of: [vuejs, typescript, project_api]
+      depends_on: [projects_css]
+      tier: 4
+      spec:
+        interface: |
+          - props: { initial?: ProjectInput; submitLabel: string }
+          - emits: save(project: ProjectInput), cancel()
+        contract: |
+          - without initial: empty name, description and dates, and status 'active'
+          - NO <style> block; <form class="field-form"> with .field labels: input name="name" (text),
+            textarea description, select status (from STATUS_LABELS), inputs type=date name="start_date"
+            and "due_date"
+          - submit (.button-primary) disabled while the name is blank or due precedes start (which also
+            shows .page-error role="alert" "The due date is before the start date.")
+          - save emits trimmed strings, empty dates as null; a type="button" Cancel emits cancel
+
+    members_panel:
+      kind: component
+      file: src/components/MembersPanel.vue
+      defines: "Member list with role changes, removal, leaving, and adding by email"
+      composed_of: [vuejs, typescript, project_api, auth_api, http_client]
+      depends_on: [projects_css]
+      tier: 4
+      spec:
+        interface: |
+          - props: { projectId: number; role: Role }   (the signed-in user's role)
+          - emits: changed() when the user's own role changed, left() when they removed themselves, updated() after
+            every successful add, role change or removal (not after leaving)
+          - imports { fetchCurrentUser } from '../authApi', { ApiError } from '../http', and
+            addMember, listMembers, removeMember, ROLES, setMemberRole from '../projectsApi'
+        contract: |
+          - NO <style> block; <section class="panel members-panel">, h2 "Members", ul.rows of li.row
+          - a member row is editable for owners, and for managers unless that member is an owner:
+            a <select> of roles (only owners are offered 'owner'), else the role as .badge
+          - own row has a "Leave" button; other editable rows a "Remove" button
+          - owners and managers get <form class="inline-form"> (input type=email, role select, submit)
+          - errors in .page-error role="alert": 404 "There is no account with that email.", 403, 409;
+            a refused role change restores the select
+
+    projects_view:
+      kind: component
+      file: src/views/ProjectsView.vue
+      defines: "Page listing the user's projects, with a new-project form"
+      composed_of: [vuejs, vue_router, typescript, project_api, project_form]
+      depends_on: [projects_css]
+      tier: 5
+      spec:
+        interface: |
+          - no props; this file is in src/views/: import ProjectForm from '../components/ProjectForm.vue'
+            and from '../projectsApi'
+        contract: |
+          - NO <style> block; <main class="page"> with a .panel, h1 "Projects"
+          - button.new-project (.button-primary) shows ProjectForm; saving calls createProject and pushes
+            {name: 'project', params: {id}}
+          - each row: RouterLink.project-link to the project, "N open of M tasks" (and " · due DATE"),
+            status label and the user's role as badges
+          - "Loading…", then "No projects yet. ..." when empty; load failure shows .page-error
+            "Could not load projects. Is the backend running?" instead of the empty text
+
+    project_view:
+      kind: component
+      file: src/views/ProjectView.vue
+      defines: "One project: summary, edit and delete, its tasks and members"
+      composed_of: [vuejs, vue_router, typescript, project_api, project_form, tasks_panel, milestones_panel, report_panel, members_panel, activity_panel, http_client]
+      depends_on: [projects_css]
+      tier: 8
+      spec:
+        interface: |
+          - props: { projectId: number }; reloads when it changes
+          - this file is in src/views/: import ActivityPanel, MembersPanel, MilestonesPanel, ProjectForm, ReportPanel and TasksPanel from
+            '../components/<Name>.vue', ApiError from '../http', the API from '../projectsApi'
+        contract: |
+          - NO <style> block; <main class="page"> with RouterLink.back-link to projects
+          - 404 shows .page-error exactly "Project not found." and nothing else of the project
+          - h1 is the project name; status badge; description and dates
+          - owners and managers: button.edit-project opens ProjectForm (initial = project), save calls
+            updateProject
+          - owners: button.delete-project reveals button.confirm-delete (and a keep button); only the
+            second calls deleteProject, then goes to projects. No window.confirm
+          - in this order: <TasksPanel :project-id :readonly="role === 'viewer'" :revision>, <ReportPanel :project-id
+            :revision> (the same number as MilestonesPanel's), <MilestonesPanel :project-id :role> and <MembersPanel
+            :project-id :role>, each with its own :key per project;
+            MembersPanel changed reloads, left goes to projects, updated increments the number passed to
+            TasksPanel as revision (starts at 0); MilestonesPanel changed increments it too; TasksPanel changed increments a second number
+            passed to MilestonesPanel as revision (starts at 0)
+          - last, after MembersPanel: <ActivityPanel :project-id :revision> with its own :key per project; its revision is
+            the sum of the two numbers above and a third that starts at 0 and grows after a successful project save
+
+    users_view:
+      kind: component
+      file: src/views/UsersView.vue
+      defines: "Admin page: accounts, and adding one"
+      composed_of: [vuejs, typescript, auth_api, http_client]
+      depends_on: [projects_css]
+      tier: 4
+      spec:
+        interface: |
+          - no props; imports { listUsers, register } from '../authApi', { ApiError } from '../http'
+        contract: |
+          - NO <style> block; <main class="page">, h1 "Users", rows with email and an "admin" badge
+          - second panel "Add an account": inputs type=email and type=password, submit calls register
+          - after register succeeds the user it returns is appended to the list (no reload), and the
+            inputs are cleared
+          - errors in .page-error role="alert": 403 admin only, 409 "That email is already registered.", 422
+
+verification:
+  - node: project_api
+    backend: vitest
+    tests: tests/projectsApi.spec.ts
+  - node: project_form
+    backend: vitest
+    tests: tests/ProjectForm.spec.ts
+  - node: members_panel
+    backend: vitest
+    tests: tests/MembersPanel.spec.ts
+  - node: projects_view
+    backend: vitest
+    tests: tests/ProjectsView.spec.ts
+  - node: project_view
+    backend: vitest
+    tests: tests/ProjectView.spec.ts
+  - node: users_view
+    backend: vitest
+    tests: tests/UsersView.spec.ts

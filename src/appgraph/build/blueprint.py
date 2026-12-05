@@ -178,6 +178,7 @@ def node_rel_path(graph_yaml: str | Path, node: str) -> str:
 
 # Test file name -> node id. Longer, app-specific names first: they would match shorter todo names as substrings.
 TEST_FILE_TO_NODE: dict[str, str] = {
+    "test_incidents_view": "incidents_view", "test_reference_view": "reference_view", "test_streamlit_app": "streamlit_app",
     "test_crud_dispatch": "incident_crud", "test_routes_dispatch": "api_routes",
     "test_crud_items": "crud_operations", "test_routes_items": "api_routes",
     "test_auth_routes": "api_routes", "test_profile_routes": "api_routes", "test_article_routes": "api_routes",
@@ -199,6 +200,21 @@ TEST_FILE_TO_NODE: dict[str, str] = {
     "test_reports": "report_aggregator", "test_expense_routes": "api_routes",
     "ExpenseForm.spec": "ExpenseForm", "ExpenseItem.spec": "ExpenseItem", "CategoryFilter.spec": "CategoryFilter",
     "ExpenseList.spec": "ExpenseList", "SummaryView.spec": "SummaryView", "ExpenseDashboard.spec": "ExpenseDashboard",
+    "test_task_schemas": "task_schemas", "test_task_crud": "task_crud", "test_task_routes": "task_routes",
+    "test_migrations": "migration_010", "test_contacts": "contact_routes", "contactsApi.spec": "contact_api", "linksApi.spec": "link_api",
+    "ContactLinks.spec": "contact_links", "ContactForm.spec": "contact_form", "ContactItem.spec": "contact_item",
+    "ContactsView.spec": "contacts_view", "test_collaboration": "comment_routes", "commentsApi.spec": "comment_api",
+    "activityApi.spec": "activity_api", "CommentThread.spec": "comment_thread", "ActivityPanel.spec": "activity_panel", "test_notes": "note_routes", "notesApi.spec": "note_api",
+    "NoteForm.spec": "note_form", "NoteItem.spec": "note_item", "NotesView.spec": "notes_view", "test_search": "search_routes", "test_reports": "report_routes",
+    "reportsApi.spec": "report_api", "BurndownChart.spec": "burndown_chart", "ReportPanel.spec": "report_panel",
+    "ReportsView.spec": "reports_view",
+    "searchApi.spec": "search_api", "SearchView.spec": "search_view", "test_milestone_crud": "milestone_crud", "test_planning_api": "milestone_routes",
+    "milestonesApi.spec": "milestone_api", "MilestonesPanel.spec": "milestones_panel", "TaskTimeline.spec": "task_timeline", "test_user_crud": "user_crud", "test_auth_api": "auth_routes",
+    "TaskMeta.spec": "task_meta", "TaskItem.spec": "task_item", "TaskBoard.spec": "task_board", "TaskEditor.spec": "task_editor",
+    "TasksPanel.spec": "tasks_panel", "tasksApi.spec": "task_api", "dates.spec": "task_dates",
+    "test_project_schemas": "project_schemas", "test_project_crud": "project_crud", "test_project_api": "project_routes",
+    "projectsApi.spec": "project_api", "ProjectForm.spec": "project_form", "MembersPanel.spec": "members_panel",
+    "ProjectsView.spec": "projects_view", "ProjectView.spec": "project_view", "UsersView.spec": "users_view",
     "test_schemas": "data_schema", "test_crud": "crud_operations", "test_routes": "api_routes",
     "test_database": "db_connection", "test_models": "orm_model",
     "test_api": "api_client", "test_TodoList": "list_component", "test_TodoItem": "item_component",
@@ -206,7 +222,8 @@ TEST_FILE_TO_NODE: dict[str, str] = {
 
 
 _ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
-_VITEST_FAIL = re.compile(r"FAIL\s+(?:\S*/)?([\w-]+)\.(?:spec|test)\.[jt]s\b")
+_VITEST_FAIL = re.compile(r"FAIL\s+(?:\S*/)?([\w-]+)\.(?:spec|test)\.[jt]sx?\b")
+_TSC_ERROR = re.compile(r"^(\S+?)\(\d+,\d+\): error TS\d+", re.MULTILINE)
 _CANNOT_IMPORT = re.compile(r"cannot import name '(\w+)' from '[\w.]+' \(([^)]+)\)")
 _FRAME = re.compile(r'File "[^"]+", line \d+|^\s*\S+\.\w+:\d+: in ')
 
@@ -220,17 +237,21 @@ def identify_broken_node(graph_yaml: str | Path, test_output: str) -> str:
     # vitest 5 colours its output: "\x1b[41m\x1b[1m FAIL \x1b[22m\x1b[49m tests/TodoItem.spec.ts" did not match the FAIL
     # pattern below, so the repair went to TodoList.vue, the last path in the text (2026-11-30)
     test_output = _ANSI.sub("", test_output)
-    for test_file, node_id in TEST_FILE_TO_NODE.items():
-        if test_file in test_output and node_id in all_nodes:
-            return node_id
     rel_to_node = {node_rel_path(graph_yaml, nid): nid for nid in all_nodes}
+    # vue-tsc: "src/auth.ts(2,32): error TS2305: ..." names the file that does not type-check
+    for path in _TSC_ERROR.findall(test_output):
+        if path in rel_to_node:
+            return rel_to_node[path]
     # vitest: "FAIL  tests/TodoItem.spec.ts > ..." names the component under test, the node whose file is TodoItem.vue
     # or TodoItem.ts. The table above has only pytest names, and without this a TodoItem failure was "repaired" by
     # rewriting TodoList.vue, the last path in the output (2026-11-30).
     for stem in _VITEST_FAIL.findall(test_output):
         for rel_path, node_id in rel_to_node.items():
-            if Path(rel_path).stem == stem and Path(rel_path).suffix in (".vue", ".ts", ".js"):
+            if Path(rel_path).stem == stem and Path(rel_path).suffix in (".vue", ".ts", ".tsx", ".js"):
                 return node_id
+    for test_file, node_id in TEST_FILE_TO_NODE.items():
+        if test_file in test_output and node_id in all_nodes:
+            return node_id
     # "cannot import name X from 'app.crud' (.../app/crud.py)": the module imported from is broken when its own spec
     # promises X (todo's crud missing toggle_todo); otherwise the importer asked for a name nothing promises (fastapi's
     # main.py importing kanban's create_card, 2026-11-30), and the last traceback frame below names it.
@@ -355,7 +376,9 @@ def app_backend_endpoints(system_yaml: str | Path, app_id: str) -> str:
     header = f"Live backend base URL: http://localhost:{backend.get('port', 8000)}"
     body = header + "\n" + "\n".join(lines) if lines else header
     blocks = []
-    for node_id, node in (backend.get("form", {}).get("nodes") or {}).items():
+    # the merged graph: a component written as parts: declares its schema nodes in other files
+    for node_id, node in load(component_graph_path(system_yaml, entry)).nodes.items():
+        node = node or {}
         if "schema" in node_id.lower() or "schema" in (node.get("defines") or "").lower():
             interface = (node.get("spec") or {}).get("interface")
             if interface:

@@ -1,0 +1,191 @@
+# ── Backend / projects feature ───────────────────────────────────────────────
+# New in this app; the owned-items CRUD pattern follows apps/fullstack.
+domain: software/backend/fastapi
+comment: |
+  Projects, their members and per-project roles, and the dependency that decides who may do what.
+tech_profile: python_fastapi
+
+blueprint:
+  id: todo_sql_backend_projects
+  schema_version: "2.2"
+  graph_schema_version: "2.1"
+  domain_type: software
+  provenance: authored
+  parent_blueprint: null
+  lineage: []
+
+parts:
+  - ./app.graph.yaml
+
+form:
+  nodes:
+    migration_004:
+      kind: module
+      file: app/migrations/004_projects.sql
+      defines: "Migration 4: projects and members; every task moves into a project"
+      composed_of: [sql_ddl, migration_002, migration_003]
+      tier: 4
+      spec:
+        interface: |
+          Output: plain SQL (SQLite dialect), NOT Python. Starts with the comment
+          "-- Projects and membership. Runs after 003_users."
+          projects(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL CHECK (length(trim(name)) > 0),
+            description TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'active'
+            CHECK (status IN ('planned','active','on_hold','done','archived')), start_date TEXT, due_date TEXT,
+            CHECK (start_date IS NULL OR due_date IS NULL OR due_date >= start_date))
+          project_members(project_id NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+            user_id NOT NULL REFERENCES users(id) ON DELETE CASCADE, role TEXT NOT NULL DEFAULT 'member'
+            CHECK (role IN ('owner','manager','member','viewer')), PRIMARY KEY (project_id, user_id))
+          tasks(id INTEGER PRIMARY KEY AUTOINCREMENT, project_id INTEGER NOT NULL REFERENCES projects(id)
+            ON DELETE CASCADE, title and completed with the same constraints as migration 2)
+          INDEX tasks_by_project; TRIGGER first_admin_owns_unowned_projects
+        contract: |
+          - only if tasks has rows: insert a project named 'Inbox'; the existing admin (lowest id), if
+            any, becomes its owner
+          - rebuild tasks (create tasks_new, copy id/title/completed into the Inbox, drop, rename)
+          - trigger AFTER INSERT ON users WHEN NEW.is_admin = 1: make that user owner of every project
+            that has no members
+          - no BEGIN/COMMIT/PRAGMA
+      verification:
+        node: |
+          - an old database upgrades with rows and ids intact, all in the Inbox
+          - the admin owns the Inbox whether registered before or after the upgrade
+          - deleting a project deletes its tasks and memberships
+
+    project_schemas:
+      kind: concept
+      file: app/project_schemas.py
+      defines: "Pydantic models: ProjectIn, Project, MemberAdd, MemberRole, Member; ProjectStatus and Role"
+      composed_of: [pydantic, python]
+      tier: 1
+      spec:
+        interface: |
+          ProjectStatus = Literal["planned","active","on_hold","done","archived"]
+          Role = Literal["owner","manager","member","viewer"]
+          ProjectIn(name: str (max 200), description: str = "" (max 2000), status: ProjectStatus = "active",
+            start_date: date | None = None, due_date: date | None = None)
+          Project(id, name, description, status, start_date: date | None, due_date: date | None,
+            role: Role, task_count: int, open_task_count: int)
+          MemberAdd(email: str, role: Role = "member"); MemberRole(role: Role)
+          Member(user_id: int, email: str, role: Role)
+        contract: |
+          - name is stripped and must not be blank; due_date must not precede start_date
+          - MemberAdd strips and lower-cases email
+
+    project_crud:
+      kind: module
+      file: app/project_crud.py
+      defines: "SQL on projects and project_members, including the owner rules"
+      composed_of: [migration_004, project_schemas, migration_005]
+      tier: 6
+      spec:
+        interface: |
+          Imports: sqlite3; HTTPException; from .project_schemas import Member, MemberAdd, Project, ProjectIn, Role
+          list_projects(db, user_id) -> list[Project]
+          get_project(db, project_id, user_id) -> Project | None
+          create_project(db, item: ProjectIn, owner_id) -> Project
+          update_project(db, project_id, item: ProjectIn) -> None
+          delete_project(db, project_id) -> None
+          list_members(db, project_id) -> list[Member]      (ordered by email)
+          get_member(db, project_id, user_id) -> Member      (404 "Member not found")
+          add_member(db, project_id, item: MemberAdd) -> Member
+          set_member_role(db, project_id, user_id, role: Role, by_owner: bool) -> Member
+          remove_member(db, project_id, user_id, by_owner: bool) -> None
+        contract: |
+          - a comment names the migration defining the tables: "tables: 004_projects, tasks as of 005_task_fields"
+          - parameterised SQL; writes inside `with db:`
+          - projects are read joined on the caller's project_members row (role comes from it), with
+            task_count and open_task_count (status <> 'done') from tasks
+          - create_project also inserts the creator as owner, in the same transaction
+          - add_member: 404 "No account with that email"; 409 "Already a member"
+          - without by_owner nobody may change or remove an owner or make one (403); the last owner can be
+            neither demoted nor removed (409). Both conditions belong in the UPDATE/DELETE WHERE clause
+
+    project_deps:
+      kind: module
+      file: app/project_deps.py
+      defines: "get_access / require_role: the caller's membership of the project in the path"
+      composed_of: [fastapi, project_crud, project_schemas, auth_deps, db_connection, user_schemas]
+      tier: 7
+      spec:
+        interface: |
+          Imports: from . import project_crud; from .auth_deps import get_current_user; from .database import get_db;
+          from .project_schemas import Project, Role; from .user_schemas import User
+          WRITERS = ("owner","manager","member"); MANAGERS = ("owner","manager"); OWNERS = ("owner",)
+          @dataclass(frozen=True) class Access: project: Project; user: User
+          get_access(project_id: int, user = Depends(get_current_user), db = Depends(get_db)) -> Access
+          check_role(access: Access, roles) -> None
+          require_role(roles) -> dependency returning Access
+        contract: |
+          - a project the caller is not a member of is 404 "Project not found", the same as a missing one
+          - a member whose role is not listed gets 403
+
+    project_routes:
+      kind: module
+      file: app/project_routes.py
+      defines: "APIRouter at /projects: projects and their members"
+      composed_of: [fastapi, project_crud, project_deps, project_schemas, auth_deps, db_connection, user_schemas]
+      tier: 8
+      ports:
+        list_projects:
+          signature: "GET /projects -> Project[]"
+          kind: call
+          direction: out
+        create_project:
+          signature: "POST /projects (name, description, status, start_date, due_date) -> Project"
+          kind: call
+          direction: out
+        get_project:
+          signature: "GET /projects/{project_id} -> Project"
+          kind: call
+          direction: out
+        update_project:
+          signature: "PUT /projects/{project_id} (name, description, status, start_date, due_date) -> Project"
+          kind: call
+          direction: out
+        delete_project:
+          signature: "DELETE /projects/{project_id} -> void"
+          kind: call
+          direction: out
+        list_members:
+          signature: "GET /projects/{project_id}/members -> Member[]"
+          kind: call
+          direction: out
+        add_member:
+          signature: "POST /projects/{project_id}/members (email: string, role: Role) -> Member"
+          kind: call
+          direction: out
+        set_member_role:
+          signature: "PUT /projects/{project_id}/members/{user_id} (role: Role) -> Member"
+          kind: call
+          direction: out
+        remove_member:
+          signature: "DELETE /projects/{project_id}/members/{user_id} -> void"
+          kind: call
+          direction: out
+      spec:
+        interface: |
+          router = APIRouter(prefix="/projects", tags=["projects"])
+          Imports: from . import project_crud; from .auth_deps import get_current_user; from .database import get_db;
+          from .project_deps import MANAGERS, OWNERS, Access, check_role, get_access, require_role;
+          from .project_schemas import Member, MemberAdd, MemberRole, Project, ProjectIn; from .user_schemas import User
+          GET ""; POST "" (201); GET, PUT, DELETE (204) "/{project_id}"
+          GET, POST (201) "/{project_id}/members"; PUT, DELETE (204) "/{project_id}/members/{user_id}"
+        contract: |
+          - any signed-in user may create a project and lists only their own
+          - read project and members: any member; update project and add or change members: MANAGERS;
+            delete project: OWNERS; adding someone as owner: OWNERS
+          - removing a member: yourself with any role, others MANAGERS
+
+verification:
+  - node: project_schemas
+    backend: pytest
+    tests: tests/test_project_schemas.py
+  - node: project_crud
+    backend: pytest
+    tests: tests/test_project_crud.py
+    needs: [db_connection, api_routes, user_crud, task_crud]
+  - node: project_routes
+    backend: pytest
+    tests: tests/test_project_api.py
+    needs: [api_routes]

@@ -11,6 +11,7 @@ from appgraph.settings import load_settings as _load_app_settings
 
 from . import blueprint
 from .text import clean, is_tool_call, looks_like_code
+from .verify import JS_PROFILES
 
 _log = logging.getLogger(__name__)
 
@@ -30,7 +31,7 @@ def write_node_file(graph_yaml: str | Path, node: str, code: str, output_dir: st
     if doc and is_tool_call(text):
         _log.warning("SKIP WRITE: output for %s is a tool call, not a document; first 120 chars: %r", node, text[:120])
         return {"written": False, "path": "", "reason": f"skip: LLM output for {node} is a tool call, not a document — file not overwritten"}
-    if not doc and not looks_like_code(text, tech_profile):
+    if not doc and not looks_like_code(text, tech_profile, blueprint.node_rel_path(graph_yaml, node)):
         _log.warning("SKIP WRITE: output for %s does not look like code; first 120 chars: %r", node, text[:120])
         return {"written": False, "path": "", "reason": f"skip: LLM output for {node} does not look like code — file not overwritten"}
     target = inside(output_dir, blueprint.node_rel_path(graph_yaml, node))
@@ -41,14 +42,17 @@ def write_node_file(graph_yaml: str | Path, node: str, code: str, output_dir: st
 
 def write_settings_config(graph_yaml: str | Path, output_dir: str | Path, profile: str) -> str:
     """settings.yaml as a config module (app/config.py or src/config.ts) so generated code imports values instead of a
-    model baking them in. Plain templating; returns the path or 'skipped: ...'."""
+    model baking them in. Plain templating; returns the path or 'skipped: ...'. A Vue component also gets
+    src/vite-env.d.ts if it has none, with or without settings."""
+    if profile == "vue_typescript":
+        write_vite_env(output_dir)
     settings = _load_app_settings(str(graph_yaml))
     if not settings:
         return "skipped: no settings.yaml for this app"
-    if profile in ("python_fastapi", "python_library"):
+    if profile in ("python_fastapi", "python_library", "python_streamlit"):
         rel = "app/config.py"
         lines = ["from __future__ import annotations", ""] + [f"{k} = {v!r}" for k, v in settings.items()]
-    elif profile == "vue_typescript":
+    elif profile in JS_PROFILES:
         rel = "src/config.ts"
         lines = [f"export const {k} = {json.dumps(v)};" for k, v in settings.items()]
     else:
@@ -56,11 +60,23 @@ def write_settings_config(graph_yaml: str | Path, output_dir: str | Path, profil
     return _write(Path(output_dir) / rel, "\n".join(lines) + "\n")
 
 
+VITE_ENV_DTS = '/// <reference types="vite/client" />\n'
+
+
+def write_vite_env(output_dir: str | Path) -> None:
+    """src/vite-env.d.ts types `import.meta.env`; without it `npm run build` fails at vue-tsc. An existing one is kept."""
+    path = Path(output_dir) / "src/vite-env.d.ts"
+    if not path.exists():
+        _write(path, VITE_ENV_DTS)
+
+
 # Pre-authored scaffold seeded into a redirected output dir (node_modules is never copied: `npm install` it there).
 SCAFFOLD_PATHS: dict[str, list[str]] = {
     "python_fastapi": ["tests"],
-    "vue_typescript": ["tests", "package.json", "package-lock.json", "vite.config.ts", "tsconfig.json", "index.html", ".env"],
+    "vue_typescript": ["tests", "package.json", "package-lock.json", "vite.config.ts", "tsconfig.json", "index.html", ".env", "src/vite-env.d.ts"],
+    "react_native_expo": ["tests", "package.json", "package-lock.json", "app.json", "tsconfig.json", "index.ts", "assets"],
     "python_library": ["tests"],
+    "python_streamlit": ["tests", "requirements-test.txt"],
     "python_package": ["tests", "requirements-test.txt"],
 }
 

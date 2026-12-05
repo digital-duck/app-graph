@@ -1,0 +1,128 @@
+# ── Frontend / application shell ───────────────────────────────────────────
+domain: software/frontend/vue
+tech_profile: vue_typescript
+
+blueprint:
+  id: todo_sql_frontend_shell
+  schema_version: "2.2"
+  graph_schema_version: "2.1"
+  domain_type: software
+  provenance: authored
+  parent_blueprint: null
+  lineage: []
+
+parts:
+  - ./app.graph.yaml
+
+form:
+  nodes:
+    http_client:
+      kind: module
+      file: src/http.ts
+      defines: "Shared fetch wrapper: base URL, bearer token, errors with their status"
+      composed_of: [fetch_api, typescript, session]
+      tier: 2
+      spec:
+        interface: |
+          import { endSession, sessionToken } from './session'
+          export class ApiError extends Error { readonly status: number }
+          export async function request<T>(path: string, init?: RequestInit): Promise<T>
+        contract: |
+          - base URL from VITE_API_BASE_URL
+          - sends Content-Type: application/json, and Authorization: Bearer <token> when signed in
+          - non-2xx throws ApiError; a 401 also calls endSession(), but only if the token the request
+            sent is still the current one
+          - reads a successful body with response.text() (never response.json()): empty or status 204
+            resolves undefined, otherwise JSON.parse of the text
+
+    shell_css:
+      kind: module
+      file: src/styles/shell.css
+      defines: "The app bar: navigation, signed-in user, sign out"
+      composed_of: [css, tokens_css]
+      tier: 2
+      spec:
+        interface: |
+          Output: plain CSS only, all values from tokens.css variables.
+          Classes: .app-bar, .app-nav, .app-user, .app-signout
+        contract: |
+          - max-width 44rem, centred; wraps on narrow screens; the active link uses the accent
+          - .app-nav is a flex row that takes the free space (flex: 1) and WRAPS its links (flex-wrap: wrap) with a small
+            row gap and the usual column gap, so a long list of links never makes the page scroll sideways
+
+    app_router:
+      kind: module
+      file: src/router.ts
+      defines: "vue-router routes and the guard that keeps signed-out visitors on the login page"
+      composed_of: [vue_router, typescript, session, login_view, projects_view, project_view, users_view, search_view, reports_view, notes_view, contacts_view]
+      tier: 7
+      spec:
+        interface: |
+          export function createAppRouter(history: RouterHistory = createWebHistory()): Router
+          imports: './views/LoginView.vue', './views/ProjectsView.vue', './views/ProjectView.vue',
+          './views/UsersView.vue', './views/SearchView.vue', './views/NotesView.vue', './views/ContactsView.vue', './views/ReportsView.vue', './session'
+          routes: /login (name 'login', LoginView, meta.public), /projects (name 'projects', ProjectsView),
+          /projects/:id(\d+) (name 'project', ProjectView, props: projectId = Number(id)),
+          /search (name 'search', SearchView), /notes (name 'notes', NotesView), /contacts (name 'contacts', ContactsView), /reports (name 'reports', ReportsView), /users (name 'users', UsersView), anything else redirects to /projects
+        contract: |
+          - beforeEach: a non-public route without a session goes to {name: 'login', query: {redirect: to.fullPath}};
+            login with a session goes to projects
+
+    App_vue:
+      kind: component
+      file: src/App.vue
+      defines: "Root component: app bar when signed in, and the routed page"
+      composed_of: [vuejs, vue_router, typescript, session, auth_api]
+      depends_on: [shell_css, app_router]
+      tier: 8
+      spec:
+        interface: |
+          - no props; <RouterView />; imports { fetchCurrentUser } from './authApi' and
+            { endSession, sessionToken } from './session'
+        contract: |
+          - NO <style> block
+          - when sessionToken is set: <header class="app-bar"> with in nav.app-nav a RouterLink to
+            /projects ("Projects"), one to /search ("Search"), one to /notes ("Notes"), one to /contacts ("Contacts"), one to /reports ("Reports") and, for an admin, one to /users labelled "Users", the user's email in .app-user, and a type="button" .app-signout "Sign out"
+            that calls endSession
+          - loads the user whenever the token changes (and on mount); errors are ignored
+          - when the token goes away on a non-public route, push {name: 'login', query: {redirect}}
+
+    main_ts:
+      kind: module
+      file: src/main.ts
+      defines: "Vite entry point: style sheets, router, mount"
+      composed_of: [vuejs, typescript, App_vue, app_router, tokens_css, base_css, shell_css, auth_css, tasks_css, projects_css]
+      tier: 9
+      spec:
+        interface: |
+          - no exports, side effects only
+        contract: |
+          - imports ./styles/tokens.css, base.css, shell.css, auth.css, tasks.css, projects.css in that order
+          - createApp(App).use(createAppRouter()).mount('#app')
+
+    readme:
+      kind: doc
+      file: README.md
+      defines: "README.md: setup, run, styling and test instructions for this frontend"
+      composed_of: [main_ts]
+      tier: 10
+      spec:
+        interface: |
+          Output: README.md at the component root — plain Markdown.
+        contract: |
+          Sections: title + description; Prerequisites (Node.js 22.12 or newer, npm install);
+          Running the dev server (npm run dev, http://localhost:5173, backend expected at
+          http://localhost:8000); Running tests (npm test); Pages (/login, /projects, /projects/:id, /users); Authentication
+          (token in localStorage, sent as a bearer header, a 401 signs out); Components (LoginView,
+          ProjectsView, ProjectView, UsersView, ProjectForm, MembersPanel, MilestonesPanel, SearchView, TaskTimeline, TasksPanel, TaskBoard, TaskEditor, TaskItem, TaskMeta, App); Styling (tokens.css, base.css, one sheet per area).
+
+verification:
+  - node: http_client
+    backend: vitest
+    tests: tests/http.spec.ts
+  - node: app_router
+    backend: vitest
+    tests: tests/router.spec.ts
+  - node: App_vue
+    backend: vitest
+    tests: tests/App.spec.ts

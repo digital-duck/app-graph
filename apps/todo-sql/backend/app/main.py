@@ -1,0 +1,51 @@
+from __future__ import annotations
+
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from .activity_routes import router as activity_router
+from .auth_routes import router as auth_router
+from .comment_routes import router as comment_router
+from .config import FRONTEND_VITE_PORT
+from .contact_routes import router as contact_router
+from .database import init_db
+from .link_routes import router as link_router
+from .milestone_routes import router as milestone_router
+from .project_routes import router as project_router
+from .note_routes import router as note_router
+from .report_routes import router as report_router
+from .search_routes import router as search_router
+from .task_routes import router as task_router
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    # at server start, not at import: importing the app (as tests do) must not migrate the real database
+    init_db()
+    yield
+
+
+app = FastAPI(title="Project Manager API", lifespan=lifespan)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[f"http://localhost:{FRONTEND_VITE_PORT}"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+app.include_router(auth_router)
+app.include_router(project_router)
+app.include_router(task_router)
+app.include_router(milestone_router)
+app.include_router(search_router)
+app.include_router(report_router)
+app.include_router(note_router)
+app.include_router(comment_router)
+app.include_router(activity_router)
+app.include_router(contact_router)
+app.include_router(link_router)

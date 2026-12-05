@@ -1,0 +1,70 @@
+# ── Backend / database infrastructure ────────────────────────────────────────
+domain: software/backend/fastapi
+comment: |
+  The migration runner and sqlite3 connections. Tables are declared by each feature's migrations.
+tech_profile: python_fastapi
+test_scope: verification
+
+blueprint:
+  id: todo_sql_backend_db
+  schema_version: "2.2"
+  graph_schema_version: "2.1"
+  domain_type: software
+  provenance: authored
+  parent_blueprint: null
+  lineage: []
+
+parts:
+  - ./app.graph.yaml
+
+form:
+  nodes:
+    migrator:
+      kind: module
+      file: app/migrate.py
+      defines: "Applies numbered SQL migrations, tracking progress in PRAGMA user_version"
+      composed_of: [python, sqlite]
+      tier: 1
+      spec:
+        interface: |
+          Imports: standard library only (re, sqlite3, collections.abc, contextlib, pathlib).
+          MIGRATIONS_DIR = Path(__file__).with_name("migrations")
+          load_migrations(directory: Path = MIGRATIONS_DIR) -> list[Path]
+          migrate(path: str | Path, directory: Path = MIGRATIONS_DIR) -> int   # the number of migrations
+        contract: |
+          - files are named NNN_name.sql, numbered from 001 without gaps, else ValueError
+          - a connection with isolation_level=None and PRAGMA foreign_keys = OFF
+          - a database whose user_version exceeds the number of files raises RuntimeError("... newer ...")
+          - each pending file runs in its own BEGIN IMMEDIATE transaction, user_version re-read under
+            the lock; statements executed one at a time (never executescript, which commits), split with
+            sqlite3.complete_statement so semicolons in strings and comments are safe; a final
+            statement without a semicolon still runs
+          - before commit, PRAGMA foreign_key_check must return nothing, then user_version is set
+          - any failure rolls that migration back, leaving the database at the previous version
+      verification:
+        node: |
+          - pending files apply once; a failing file changes nothing
+
+    db_connection:
+      kind: module
+      file: app/database.py
+      defines: "sqlite3 connections to todos.db, migration at startup, and the get_db dependency"
+      composed_of: [python, sqlite, migrator]
+      tier: 2
+      spec:
+        interface: |
+          Imports: sqlite3, collections.abc, pathlib; from .migrate import migrate. No SQLAlchemy.
+          DATABASE_PATH = "todos.db"      # literal, relative to the working directory
+          connect(path: str | Path = DATABASE_PATH) -> sqlite3.Connection
+          init_db(path: str | Path = DATABASE_PATH) -> None
+          get_db() -> Generator[sqlite3.Connection, None, None]
+        contract: |
+          - connect: check_same_thread=False, row_factory=sqlite3.Row, PRAGMA foreign_keys = ON
+          - init_db calls migrate(path)
+          - get_db yields one connection per request and always closes it
+          - no table definition appears in Python
+
+verification:
+  - node: db_connection
+    backend: pytest
+    tests: tests/test_database.py

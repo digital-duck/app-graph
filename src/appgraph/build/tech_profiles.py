@@ -242,11 +242,18 @@ VERIFY_CMDS: dict[str, dict] = {
         "node": "npm test 2>&1 | tail -10",
         "type": "npx vue-tsc --noEmit 2>&1 | tail -5",
     },
+    "react_native_expo": {
+        "node": "npm test 2>&1 | tail -10",
+        "type": "npx tsc --noEmit 2>&1 | tail -5",
+    },
     "python_library": {
         "node": "python -m pytest tests/ -x -q 2>&1 | tail -5",
         "type": "python -m mypy app/ --ignore-missing-imports -q 2>&1 | tail -5",
     },
     "curriculum": {
+        "node": "python -m pytest tests/ -x -q 2>&1 | tail -5",
+    },
+    "python_streamlit": {
         "node": "python -m pytest tests/ -x -q 2>&1 | tail -5",
     },
     "python_package": {
@@ -260,6 +267,10 @@ PROFILES: dict[str, str] = {
 
 "python_fastapi": """\
 TECH PROFILE: Python / FastAPI / SQLAlchemy 2.0 / Pydantic v2 / SQLite
+
+Persistence: if a node's spec declares the database as SQL DDL (a .sql file) used through stdlib
+sqlite3, follow the spec: the SQLAlchemy rules below (models, Base, sessions, create_all) do not apply.
+A .sql node's output is plain SQL, not Python.
 
 Language & runtime:
 - Python 3.11+, strict typing throughout
@@ -364,6 +375,40 @@ File structure (one node per file):
 - main.ts             → createApp().mount() only
 """,
 
+"react_native_expo": """\
+TECH PROFILE: React Native / Expo SDK 58 / TypeScript (a mobile app, run in Expo Go)
+
+Language & runtime:
+- TypeScript with strict mode; no `any` types
+- React 19 function components and hooks; local state only (no Redux, Zustand or React Query)
+
+Framework conventions:
+- UI is built from `react-native` components (`View`, `Text`, `TextInput`, `Pressable`, `FlatList`) and
+  `StyleSheet.create`; never HTML elements, CSS files or web-only APIs (`window`, `document`, `localStorage`)
+- All text is inside `<Text>`; long lists use `FlatList`, with `refreshing`/`onRefresh` for pull to refresh
+- Safe areas: `SafeAreaProvider` and `SafeAreaView` from `react-native-safe-area-context`, not `react-native`
+- Touchables are `Pressable` with `accessibilityRole`; an icon-only one also has `accessibilityLabel`
+- Only packages already in package.json: Expo Go cannot load other native modules
+- One screen unless the spec asks for more; do not add a router or navigation library on your own
+- The backend's address comes from `process.env.EXPO_PUBLIC_API_URL`, else the host Expo loaded the app from
+  (`Constants.expoConfig?.hostUri` from `expo-constants`), else `localhost`: on a phone, `localhost` is the phone
+
+Tests (Jest with the jest-expo preset and @testing-library/react-native 14):
+- `render` and `fireEvent` are async and must be awaited
+
+Code style:
+- No comments explaining WHAT the code does
+- One short comment only when the WHY is non-obvious
+- PascalCase for component names and their files; camelCase for functions and variables
+- NEVER use a dependency graph/blueprint node id as a variable name or comment
+
+File structure (one node per file, at the path the node's `file:` gives):
+- src/api.ts           → fetch wrappers only; exports TypeScript types
+- src/components/*.tsx → presentational; props in, callbacks out; no fetch calls
+- src/screens/*.tsx    → stateful; call the api and coordinate components
+- App.tsx              → the default export: providers and the root screen
+""",
+
 "python_library": """\
 TECH PROFILE: Plain Python library (no web framework, no ORM, no database)
 
@@ -418,6 +463,37 @@ Code style:
   defaults; other modules and the tests use them by name
 - Full type annotations; no comments restating the code; docstrings only where the spec has one
 - NEVER use a blueprint node id as a Python identifier unless the spec names it that way
+""",
+
+"python_streamlit": """\
+TECH PROFILE: Python / Streamlit web frontend / httpx
+
+Language & runtime:
+- Python 3.11+, strict typing throughout
+- Use `from __future__ import annotations` at the top of every Python file
+
+Layout:
+- The entrypoint is streamlit_app.py at the component root (`streamlit run streamlit_app.py`); every
+  other module lives in app/. Imports of the component's modules are absolute (`from app import
+  api_client`, `from app.api_client import ApiClient`), never relative.
+- The frontend talks to the backend only over HTTP through the API client module; it never imports
+  backend code, and only the API client module imports httpx.
+
+Streamlit conventions (Streamlit >= 1.57):
+- Follow the spec's widget keys, labels and messages exactly: the tests find widgets by key
+- Never pass `use_container_width` (deprecated); use `width="stretch"` where needed
+- Group inputs that are submitted together in `st.form`; give every form submit button the key the spec names
+- No custom HTML or CSS, no `unsafe_allow_html`; Material Symbols (`:material/name:`) if an icon is needed
+- No caching of API responses: every rerun shows the backend's current state
+- After a successful change, store the success message in `st.session_state["flash"]` and call
+  `st.rerun()`, so lists above the form are redrawn with the new data
+- Call `st.rerun()` outside any `try` block that catches broad exceptions
+
+Code style:
+- No comments explaining WHAT the code does; one short comment only when the WHY is non-obvious
+- Full type annotations
+- NEVER use a dependency graph/blueprint node id as a variable name or comment unless the spec
+  names a module or function that way
 """,
 
 "curriculum": """\

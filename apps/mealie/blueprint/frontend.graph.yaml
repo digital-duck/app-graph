@@ -107,7 +107,7 @@ form:
           export interface RecipeCategory { id: UUID; slug: string; name: string }
           export interface RecipeTool     { id: UUID; slug: string; name: string; on_hand: boolean }
           export interface RecipeIngredient { quantity: number | null; unit: string | null; food: string | null; note: string | null; display: string }
-          export interface RecipeStep     { id: UUID; title: string; text: string }
+          export interface RecipeStep     { id?: UUID; title: string; text: string }
           export interface RecipeNote     { title: string; text: string }
           export interface Nutrition      { calories?: string; fatContent?: string; proteinContent?: string }
           export interface RecipeSummary  { slug: string; name: string; description?: string; tags: RecipeTag[]; recipe_category: RecipeCategory[]; tools: RecipeTool[] }
@@ -140,11 +140,13 @@ form:
           export async function createTool(item: ToolSave): Promise<RecipeTool>
           export async function deleteTool(slug: string): Promise<RecipeTool>
         contract: |
-          const BASE_URL = import.meta.env.VITE_API_BASE_URL
+          const BASE_URL = import.meta.env.VITE_API_BASE_URL ?? `http://localhost:${BACKEND_FASTAPI_PORT}`
+            (import { BACKEND_FASTAPI_PORT } from './config'; without the fallback a missing .env sends every request
+            to "undefined/...", which never reaches the backend)
           getRecipes: GET ${BASE_URL}/recipes with query params serialised as ?page=1&per_page=50&tags=slug&categories=slug
             (omit params with undefined value); returns PaginationResponse<RecipeSummary>.
           getRecipe: GET ${BASE_URL}/recipes/${slug}; returns Recipe.
-          createRecipe: POST ${BASE_URL}/recipes with JSON { name }; response is a plain string (the slug), NOT JSON object.
+          createRecipe: POST ${BASE_URL}/recipes with JSON { name }; response is the slug as a JSON string (not an object).
           updateRecipe: PUT ${BASE_URL}/recipes/${slug} with JSON body; returns updated Recipe.
           deleteRecipe: DELETE ${BASE_URL}/recipes/${slug}; returns deleted Recipe (status 200).
           getTags: GET ${BASE_URL}/tags; returns RecipeTag[] (not paginated for simplicity — reference paginates).
@@ -153,7 +155,8 @@ form:
           Same pattern for categories and tools.
           All functions: if (!response.ok) throw new Error(`HTTP ${response.status}`).
           Content-Type: application/json on POST and PUT.
-          IMPORTANT: createRecipe returns a plain text slug, not JSON — use response.text() not .json().
+          IMPORTANT: createRecipe's response is a JSON string — use response.json(); .text() would keep the quotes.
+          RecipeStep.id is optional: the backend assigns ids and rejects ids that are not UUIDs.
       verification:
         node: |
           - all functions exported
@@ -161,7 +164,7 @@ form:
           - PaginationResponse<RecipeSummary> type exported
         edge: |
           - HTTP methods and paths match backend api_routes contract
-          - createRecipe uses text() not json()
+          - createRecipe uses json(), so the slug has no quotes
       docs: |
         - Source: mealie/frontend/app/lib/api/user/recipes/recipe.ts, organizer-tags.ts, organizer-categories.ts, organizer-tools.ts
 
@@ -294,14 +297,39 @@ form:
             newIngredient: Ref<{ quantity: string; unit: string; food: string; note: string }>
             ingredients: Ref<RecipeIngredient[]>
             steps: Ref<Array<{title: string; text: string}>>
+          Template (keep these class names, controls and labels):
+            <form @submit.prevent="submit">
+              <div class="field"><label>Name</label><input v-model="name" type="text" required /></div>
+              <div class="field"><label>Description</label><textarea v-model="description" rows="3" /></div>
+              <section class="ingredients"> <h3>Ingredients</h3>
+                one <div class="ingredient-row"> per ingredient: <span> with quantity unit food (note in parentheses
+                  when set), then a type="button" "Remove" button
+                <div class="new-ingredient">: four inputs with placeholders Quantity, Unit, Food, Note (in that
+                  order), then a type="button" "Add ingredient" button
+              </section>
+              <section class="steps"> <h3>Steps</h3>
+                one <div class="step-row"> per step: title <input> (placeholder "Step N title"), text <textarea>
+                  (placeholder "Step N instructions"), a type="button" "Remove" button
+                a type="button" "Add step" button
+              </section>
+              <div class="actions">: type="submit" button labelled "Create" in create mode, "Save" in edit mode;
+                type="button" "Cancel" button
+            </form>
+            Scoped styles: fields and step rows stacked vertically, ingredient inputs in a wrapping row.
         contract: |
           On mount (onMounted): if recipe prop is not null, populate all fields from recipe data.
-          Create mode (recipe == null): submit calls createRecipe(name.value); emit('saved', slug).
-          Edit mode (recipe != null): submit calls updateRecipe(recipe.slug, { name, description,
-            recipe_ingredient: ingredients, recipe_instructions: steps }); emit('saved', result.slug).
+          Create mode (recipe == null): submit calls slug = createRecipe(name.value); if description, ingredients
+            or steps are non-empty it then calls updateRecipe(slug, { slug, name, description,
+            recipe_ingredient: ingredients, recipe_instructions: steps }) (POST takes only the name); emit('saved', slug).
+          Edit mode (recipe != null): submit calls updateRecipe(recipe.slug, { ...recipe, name, description,
+            recipe_ingredient: ingredients, recipe_instructions: steps }) (PUT replaces the whole recipe);
+            emit('saved', result.slug).
+          Steps are sent without an id.
+          A failed request is caught and shown with alert(); 'saved' is not emitted.
           Name field is required; alert on empty.
           "Add ingredient" button appends to ingredients list from newIngredient fields; clears fields after add.
-          "Add step" button appends text area to steps list.
+          "Add step" button appends { title: '', text: '' } to steps.
+          Each "Remove" button deletes its own ingredient or step.
           Cancel button: emit('cancelled').
           Import createRecipe, updateRecipe, Recipe from '../api'.
       verification:

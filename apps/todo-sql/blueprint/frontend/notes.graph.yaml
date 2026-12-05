@@ -1,0 +1,189 @@
+# ── Frontend / notes feature ──────────────────────────────────────────
+domain: software/frontend/vue
+comment: |
+  Notes: the API, a form, a card and the page.
+tech_profile: vue_typescript
+
+blueprint:
+  id: todo_sql_frontend_notes
+  schema_version: "2.2"
+  graph_schema_version: "2.1"
+  domain_type: software
+  provenance: authored
+  parent_blueprint: null
+  lineage: []
+
+parts:
+  - ./app.graph.yaml
+
+form:
+  nodes:
+    note_api:
+      kind: module
+      file: src/notesApi.ts
+      defines: "TypeScript wrappers for the backend's notes endpoints"
+      composed_of: [typescript, http_client]
+      tier: 3
+      ports:
+        list_notes:
+          signature: "GET /notes (q, kind, tag, project_id, personal, limit, offset) -> NotePage"
+          kind: call
+          direction: out
+        list_note_tags:
+          signature: "GET /notes/tags -> string[]"
+          kind: call
+          direction: out
+        create_note:
+          signature: "POST /notes (NoteCreate) -> Note"
+          kind: call
+          direction: out
+        update_note:
+          signature: "PATCH /notes/{id} (NoteUpdate) -> Note"
+          kind: call
+          direction: out
+        delete_note:
+          signature: "DELETE /notes/{id} -> 204"
+          kind: call
+          direction: out
+      spec:
+        interface: |
+          import { request } from './http'
+          export type NoteKind = 'note' | 'article' | 'video' | 'book' | 'link'
+          export const KINDS: NoteKind[] = ['note', 'article', 'video', 'book', 'link']
+          export const KIND_NAMES: Record<NoteKind, string> = { note: 'Note', article: 'Article', video: 'Video', book: 'Book', link: 'Link' }
+          export interface NoteInput { title: string; kind: NoteKind; body: string; url: string | null; author: string;
+            tags: string[]; projectId: number | null }
+          export interface Note { id: number; owner_id: number; owner_email: string; project_id: number | null;
+            project_name: string | null; kind: NoteKind; title: string; body: string; url: string | null; author: string;
+            tags: string[]; created_at: string; updated_at: string; can_edit: boolean }
+          export interface NotePage { total: number; items: Note[] }
+          export interface NoteParams { q?: string; kind?: NoteKind | ''; tag?: string; projectId?: number | null;
+            personal?: boolean; limit?: number; offset?: number }
+          export function listNotes(params: NoteParams = {}): Promise<NotePage>
+          export function listNoteTags(): Promise<string[]>
+          export function createNote(input: NoteInput): Promise<Note>
+          export function updateNote(id: number, input: NoteInput): Promise<Note>
+          export function deleteNote(id: number): Promise<void>
+        contract: |
+          - listNotes builds the query with URLSearchParams in this order, setting only what is set: q (trimmed, only
+            if not blank), kind, tag, then `personal=true` when personal is true OR ELSE project_id when projectId is not
+            null/undefined (personal wins), then limit (when not undefined), offset (only when non-zero). The URL is
+            exactly `/notes` with no parameters and `/notes?` plus the text otherwise
+          - listNoteTags GETs /notes/tags
+          - createNote POSTs /notes with the input's fields as JSON, projectId renamed project_id (null for a personal note)
+          - updateNote PATCHes /notes/{id} with the input's fields as JSON and WITHOUT the project (a note never changes
+            project); deleteNote DELETEs /notes/{id}
+
+    note_form:
+      kind: component
+      file: src/components/NoteForm.vue
+      defines: "Form to add or edit a note"
+      composed_of: [vuejs, typescript, note_api, project_api]
+      depends_on: [projects_css]
+      tier: 4
+      spec:
+        interface: |
+          - props: { note?: Note | null; projects: Project[] } (the projects a NEW note may belong to); import { KINDS,
+            KIND_NAMES } and types Note, NoteInput from '../notesApi'; type Project from '../projectsApi'
+          - emits: save(input: NoteInput), cancel()
+        contract: |
+          - NO <style> block; <form class="field-form note-form"> with @submit.prevent
+          - state initialised once from the note (kind, title, url '' for none, author, body, tags joined with ", ") or,
+            for a new note, kind 'note', empty strings and projectId null
+          - fields, each in a <label class="field"> (the wide ones "field field-wide"): select[name=kind] with one option
+            per KINDS showing KIND_NAMES; input[name=title] type=text maxlength 200 required; input[name=url] type=url
+            maxlength 2000 labelled "Address" with placeholder "https://"; input[name=author] labelled "Author";
+            textarea[name=body] rows 5 maxlength 20000 labelled "Notes"; input[name=tags] labelled "Tags" with placeholder
+            "comma, separated"; and, ONLY when no note is being edited, select[name=project] labelled "Belongs to" whose first
+            option (value null) is "Personal (only me)" followed by one option per project (value its id, text its name)
+          - submit: a blank (after trim) title emits nothing; otherwise emits save with { title (trimmed), kind, body, url
+            (trimmed, or null when blank), author (trimmed), tags (the text split on commas, each trimmed, blanks dropped),
+            projectId }
+          - div.actions: button[type=submit].button-primary "Save" when editing and "Add note" when adding, and
+            button[type=button].button-secondary.note-cancel "Cancel" which emits cancel
+
+    note_item:
+      kind: component
+      file: src/components/NoteItem.vue
+      defines: "One note: kind, title (a link when it has a web address), meta, text, tags, edit and delete"
+      composed_of: [vuejs, typescript, note_api, comment_thread, comment_api, contact_links, link_api]
+      depends_on: [tasks_css]
+      tier: 6
+      spec:
+        interface: |
+          - props: { note: Note }; import { KIND_NAMES } and type Note from '../notesApi', { noteComments } from
+            '../commentsApi', CommentThread from './CommentThread.vue', { noteContacts } from '../linksApi', ContactLinks from
+            './ContactLinks.vue'
+          - emits: edit(note: Note), remove(note: Note)
+        contract: |
+          - NO <style> block; root <li class="row note-item" :data-kind="note.kind"> holding div.row-main and, only
+            when note.can_edit, div.actions
+          - link: the url counts only when it matches /^https?:\/\//i (anything else, such as javascript:, is not a
+            link); host = new URL(link).hostname, '' if it cannot be parsed
+          - div.row-main in order: span.badge.note-kind (KIND_NAMES of the kind); then <a class="note-title note-link"
+            :href target="_blank" rel="noopener noreferrer"> with the title when there is a link, else
+            span.note-title; span.muted.note-host with the host (only when there is one); p.muted.note-meta containing
+            span.note-author "AUTHOR · " (only when there is an author), span.note-scope (the project name or "Personal")
+            and, only for a project note, a plain span " · OWNER_EMAIL"; p.note-body with the body (only when not
+            empty); one span.badge.tag per tag with the tag as its text
+          - after the tags, still in div.row-main, first: button[type=button].button-ghost.note-contacts with
+            aria-expanded, "Contacts" ("Hide contacts" while open), and while open <ContactLinks
+            :path="noteContacts(note.id)" /> (closed at first; before the comments)
+          - then button[type=button].button-ghost.note-discuss with aria-expanded,
+            "Comments" (or "Hide comments" while open), and while open <CommentThread :path="noteComments(note.id)" />;
+            closed at first. This button is outside div.actions, so everyone who sees the note has it
+          - div.actions: button[type=button].button-secondary.note-edit "Edit" emits edit(note); button[type=button].
+            button-ghost.note-delete "Delete" with aria-label `Delete ${note.title}` emits remove(note)
+
+    notes_view:
+      kind: component
+      file: src/views/NotesView.vue
+      defines: "Notes page: filter, add, edit, delete, page through notes"
+      composed_of: [vuejs, typescript, note_api, note_form, note_item, project_api]
+      depends_on: [projects_css, tasks_css]
+      tier: 7
+      spec:
+        interface: |
+          - no props; this file is in src/views/: imports { KINDS, KIND_NAMES, createNote, deleteNote, listNoteTags,
+            listNotes, updateNote } and types Note, NoteInput from '../notesApi', { listProjects } and type Project
+            from '../projectsApi', NoteForm from '../components/NoteForm.vue', NoteItem from '../components/NoteItem.vue'
+        contract: |
+          - NO <style> block; <main class="page"> with header.page-header: h1 "Notes" and, while neither adding nor
+            editing, button[type=button].button-primary.note-new "New note"
+          - state: filters { q: '', kind: '', tag: '', scope: '' (or 'personal' or a project id) }, projects, tags, notes,
+            total, offset 0 (PAGE = 20), loading true, error '', adding false, editing (a note or null)
+          - on mount: listProjects (a failure leaves none) then, together, run() and loadTags() (listNoteTags; a failure
+            leaves none)
+          - run() calls listNotes({ q, kind, tag, personal: scope === 'personal', projectId: scope when it is a number
+            else null, limit: 20, offset }); success stores items and total and clears the error; failure sets
+            "Could not load notes. Is the backend running?"; loading is false afterwards
+          - while adding or editing, <section class="panel note-editor"> holds <NoteForm :key="editing?.id ?? 'new'"
+            :note="editing" :projects="..."> with only the projects whose role is not 'viewer'; save: updateNote(editing.id,
+            input) when editing, else createNote(input); a failure sets "Could not save the note." and leaves the form
+            open; success closes the form and runs run() and loadTags() together; cancel closes it
+          - the filter <section class="panel"> holds <form class="field-form search-form" role="search"> (submit
+            resets offset to 0 and runs run()) with: input[name=q] type=text maxlength 200 labelled "Words"; select[name=kind]
+            ("Any kind" value '' then one option per KINDS); select[name=scope] labelled "Where" with options "Everywhere"
+            (value ''), "Personal" (value 'personal') and one per project (value its id, its name); select[name=tag] ("Any tag"
+            then the tags) shown only when there are tags; button[type=submit].button-primary "Search"
+          - <section class="panel note-results">: p.page-error role="alert" with the error; p.muted "Loading…" while
+            loading; otherwise p.muted.note-count ("0 notes", else "FIRST–LAST of TOTAL" with FIRST = offset + 1 and LAST =
+            offset + items shown), p.empty "No notes yet. Add a thought, an article, a video or a book." when there are none,
+            else ul.rows of <NoteItem :note> (edit: close the add form and start editing; remove: deleteNote(id), a failure
+            sets "Could not delete the note.", success reloads, stepping back a page when the last note of a later page was
+            deleted); when total > 20 div.actions with button.button-secondary.note-prev "Previous" (disabled at offset 0) and
+            button.button-secondary.note-next "Next" (disabled on the last page), each moving offset by 20 and reloading
+
+verification:
+  - node: note_api
+    backend: vitest
+    tests: tests/notesApi.spec.ts
+  - node: note_form
+    backend: vitest
+    tests: tests/NoteForm.spec.ts
+  - node: note_item
+    backend: vitest
+    tests: tests/NoteItem.spec.ts
+  - node: notes_view
+    backend: vitest
+    tests: tests/NotesView.spec.ts

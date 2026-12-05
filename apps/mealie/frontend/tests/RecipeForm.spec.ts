@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { mount } from "@vue/test-utils";
+import { mount, flushPromises } from "@vue/test-utils";
 import RecipeForm from "../src/components/RecipeForm.vue";
 import type { Recipe } from "../src/api";
 
@@ -46,6 +46,37 @@ describe("RecipeForm — create mode (recipe=null)", () => {
     expect(createRecipe).toHaveBeenCalledWith("Banana Bread");
     expect(wrapper.emitted("saved")).toBeTruthy();
     expect(wrapper.emitted("saved")![0][0]).toBe("banana-bread");
+  });
+
+  it("saves description and steps with a follow-up updateRecipe", async () => {
+    const { createRecipe, updateRecipe } = await import("../src/api");
+    vi.mocked(createRecipe).mockResolvedValue("bake-bread");
+
+    const wrapper = mount(RecipeForm, { props: { recipe: null } });
+    await wrapper.find("input[type='text']").setValue("Bake Bread");
+    await wrapper.find(".field textarea").setValue("homemade");
+    await wrapper.find("form").trigger("submit.prevent");
+    await flushPromises();
+
+    expect(updateRecipe).toHaveBeenCalledWith(
+      "bake-bread",
+      expect.objectContaining({ slug: "bake-bread", description: "homemade" }),
+    );
+    expect(wrapper.emitted("saved")![0][0]).toBe("bake-bread");
+  });
+
+  it("alerts when saving fails", async () => {
+    const alertSpy = vi.spyOn(window, "alert").mockImplementation(() => {});
+    const { createRecipe } = await import("../src/api");
+    vi.mocked(createRecipe).mockRejectedValue(new Error("HTTP 409"));
+
+    const wrapper = mount(RecipeForm, { props: { recipe: null } });
+    await wrapper.find("input[type='text']").setValue("Bake Bread");
+    await wrapper.find("form").trigger("submit.prevent");
+    await flushPromises();
+
+    expect(alertSpy).toHaveBeenCalledWith(expect.stringContaining("HTTP 409"));
+    expect(wrapper.emitted("saved")).toBeFalsy();
   });
 
   it("alerts and does not call createRecipe when name is empty", async () => {

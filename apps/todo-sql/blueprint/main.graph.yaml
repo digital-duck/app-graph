@@ -1,0 +1,483 @@
+# ── Unified Duality Graph Schema v2.1 — Integrated Profile (Graph of Graphs) ─
+# Migrated from graph-driven-workflow/apps/SPL/task/system.yaml
+#
+# The original system.yaml hand-merged backend/graph.yaml and frontend/graph.yaml
+# under a bespoke `components:` registry. Here the two component graphs stay
+# fully independent files and are composed declaratively via `imports:` —
+# resolve_imports() pulls each component's `function.exports` in, namespaced
+# as `<alias>.<export_name>`, with no copy/merge of either file's content.
+domain: software/apps/project_manager
+target_languages: [python, sql, typescript, css]
+comment: |
+  Project management app, grown from apps/task; projects with members and roles, each with its tasks. Database declared in
+  SQL migrations (no ORM), UI styled by style sheets. Vue.js frontend + FastAPI backend + SQLite.
+capstone: manage_projects
+
+# ── Blueprint provenance (schema v2.2 addition, see docs/DEV/BUILD/blueprint-schema-v2.2.md) ──
+# Source of truth for id/version/domain_type — see
+# docs/DEV/BUILD/refactoring-plan-v1.md §1.1 for why the legacy root-level
+# graph:/version:/domain_type: keys are no longer authored here.
+blueprint:
+  id: todo_sql_app
+  schema_version: "2.2"
+  graph_schema_version: "2.1"
+  domain_type: integrated
+  provenance: authored
+  parent_blueprint: null
+  lineage: []
+
+imports:
+  - id: backend
+    graph: ./backend/app.graph.yaml
+    comment: |
+      FastAPI REST API at :8000, OpenAPI schema at /docs, CORS enabled for :5173.
+      Mandatory — the frontend cannot function without it.
+  - id: frontend
+    graph: ./frontend/app.graph.yaml
+    comment: |
+      Vue.js SPA served by Vite at :5173. Already imports backend.graph.yaml
+      itself to verify task_api's call contracts; this top-level graph only
+      needs both components present to assemble the system-level applications.
+
+# ── Port configuration (system-level, orchestration metadata) ────────────────
+# Declared once here as the system's single source of truth; each component's
+# own graph.yaml also carries a `port:` field (backend/app.graph.yaml,
+# frontend/app.graph.yaml) for standalone use — spl/tools.py's
+# check_port_consistency() (wired into integrate_system.spl) warns if a
+# component's own declared port ever drifts from what's declared here, e.g. if
+# one file gets edited without the other. This exists because of a real,
+# manually-debugged incident (2026-08-12): the generated backend's CORS
+# middleware hardcodes `allow_origins=["http://localhost:5173"]`, and running
+# two frontend dev-server instances at once caused Vite to silently fall back
+# to :5174 for the second one, breaking CORS with no error pointing at the
+# actual cause. This block doesn't prevent that (a live port collision is a
+# runtime condition, not a yaml-authoring drift), but does give a single place
+# to check "what port should each component be on" and a way to catch the
+# yaml itself disagreeing with its own components — same class of problem
+# check_call_contracts() (§9.1) catches for function.calls contracts, applied
+# here to ports instead.
+#
+# Both values are pulled from settings.yaml (docs/DEV/BUILD/refactoring-plan-v1.md
+# §1.2) — changing a port now means editing one key in settings.yaml, not this
+# block and every component's own port: field separately.
+ports:
+  backend: ${{ settings.BACKEND_FASTAPI_PORT }}
+  frontend: ${{ settings.FRONTEND_VITE_PORT }}
+
+form:
+  nodes:
+    app_shell:
+      kind: component
+      defines: "System integration shell: frontend at :5173 consuming backend REST API at :8000 via CORS"
+      tier: 1
+      depends_on: [backend, frontend]
+      comment: |
+        frontend depends on backend's OpenAPI contract; task_api (in frontend)
+        is verified against backend's exported endpoints before this shell
+        is considered complete — see frontend/app.graph.yaml's function.calls.
+
+    readme:
+      kind: doc
+      defines: "README.md: product-level overview, setup, and run instructions for the whole app"
+      composed_of: [app_shell]
+      tier: 2
+      spec:
+        interface: |
+          Output: README.md at the system root (the same directory as this graph.yaml,
+          or the build's --output-dir when one was given) — plain Markdown, not code.
+        contract: |
+          Must include, as Markdown sections:
+          - Title + one-paragraph description of the whole app (Vue frontend + FastAPI
+            backend + SQLite, the applications it supports)
+          - Architecture: frontend (:5173) calls backend (:8000) over REST, CORS enabled —
+            one sentence, link to each component's own README.md for its own setup/run/test
+            instructions rather than repeating them
+          - Running the full system: build it from the app-graph repo root (`appgraph build apps/todo-sql/blueprint/main.graph.yaml`), then start backend and frontend together
+          - Applications: one line per application from this graph's `applications:` block
+            (register_and_sign_in, manage_a_project, share_a_project, work_on_tasks, manage_projects) — the
+            user-facing capabilities, not implementation detail
+        content_outline: |
+          # <App name>
+          One paragraph description.
+          ## Architecture
+          ## Running the full system
+          ## Applications
+      verification:
+        node: |
+          - README.md exists at the system root
+          - contains headings for architecture, running the full system, and applications
+      docs: |
+        - Generated last, by integrate_system.spl, after both components are built and
+          acceptance tests have run — so it can report real pass/fail results, not just
+          intent (see integrate_system.spl's write_system_readme)
+        - Not verified against code (kind: doc nodes skip compile/edge-symbol checks — see
+          spl/tools.py verify_node/verify_edges); also not build_component.spl-generated
+          like the per-component readmes, since this system graph.yaml is never passed to
+          build_component.spl directly — see docs/DEV/BUILD/README.md §11 for why
+
+function:
+  exports:
+    - name: manage_projects
+      kind: port
+      from: app_shell.main
+      signature: "() -> void"
+      comment: |
+        Single entry point. Serves the frontend, starts the backend, and wires
+        CORS between them. The system capstone — every node in both component
+        graphs exists in service of this workflow.
+
+# ── System-level applications ────────────────────────────────────────────────
+# Applications span components — they are the cross-component use-cases.
+# Each needs at least one node from backend AND one from frontend.
+applications:
+
+  register_and_sign_in:
+    defines: |
+      - The first visitor creates the admin account; the admin adds others
+    needs:
+      backend: [auth_routes]
+      frontend: [login_view, users_view]
+    tier: 1
+    spec:
+      user_story: |
+        - As an admin I decide who has an account
+      contract: |
+        - sign-in: if GET /auth/status says open, register the admin admin@example.com / "correct horse battery";
+          otherwise log in with exactly those. The admin creates any further account (unique email) by calling
+          POST /auth/register WITH the admin's bearer token; each account logs in with POST /auth/login (JSON)
+        - every other request, GET requests (search, report, list) included, sends Authorization: Bearer <access_token>; the database may already hold data from
+          earlier scripts, so assert only on what this script created
+        - POST /auth/register without a token once an account exists → 403
+        - with the admin token: new email → 201, the same email again → 409
+        - the new account logs in; wrong password → 401; GET /auth/me returns its email, without a token → 401
+        - the new (non-admin) account gets 403 from GET /auth/users and from registering anyone
+    verification: |
+      - e2e: admin signs in → adds an account → that account signs in
+
+  manage_a_project:
+    defines: |
+      - A user creates, edits and deletes a project
+    needs:
+      backend: [project_routes, auth_routes]
+      frontend: [projects_view, project_view]
+    tier: 1
+    spec:
+      user_story: |
+        - As a user I can set up a project and keep it up to date
+      contract: |
+        - sign-in: if GET /auth/status says open, register the admin admin@example.com / "correct horse battery";
+          otherwise log in with exactly those. The admin creates any further account (unique email) by calling
+          POST /auth/register WITH the admin's bearer token; each account logs in with POST /auth/login (JSON)
+        - every other request, GET requests (search, report, list) included, sends Authorization: Bearer <access_token>; the database may already hold data from
+          earlier scripts, so assert only on what this script created
+        - POST /projects {name} → 201 with role owner, task_count 0; blank name → 422; due before start → 422
+        - GET /projects lists it; PUT /projects/{id} with the full body changes name and status
+        - DELETE → 204, then GET /projects/{id} → 404
+    verification: |
+      - e2e: create → edit → delete
+
+  share_a_project:
+    defines: |
+      - An owner adds people to a project with roles
+    needs:
+      backend: [project_routes, task_routes, auth_routes]
+      frontend: [members_panel, project_view]
+    tier: 1
+    spec:
+      user_story: |
+        - As an owner I control who sees and changes my project
+      contract: |
+        - sign-in: if GET /auth/status says open, register the admin admin@example.com / "correct horse battery";
+          otherwise log in with exactly those. The admin creates any further account (unique email) by calling
+          POST /auth/register WITH the admin's bearer token; each account logs in with POST /auth/login (JSON)
+        - every other request, GET requests (search, report, list) included, sends Authorization: Bearer <access_token>; the database may already hold data from
+          earlier scripts, so assert only on what this script created
+        - an account that is not a member gets 404 for the project, its members and its tasks
+        - POST /projects/{id}/members {email, role: viewer} → 201; the viewer reads tasks (200) but creating one → 403
+        - PUT members/{user_id} {role: member} → then creating a task → 201
+        - the last owner cannot be removed or demoted → 409; unknown email → 404
+    verification: |
+      - e2e: owner adds viewer → viewer is read-only → promoted → can add tasks
+
+  work_on_tasks:
+    defines: |
+      - A member creates, completes and deletes tasks in a project
+    needs:
+      backend: [task_routes, project_routes, auth_routes]
+      frontend: [tasks_panel, task_item]
+    tier: 1
+    spec:
+      user_story: |
+        - As a member I can manage the tasks of my project
+      contract: |
+        - sign-in: if GET /auth/status says open, register the admin admin@example.com / "correct horse battery";
+          otherwise log in with exactly those. The admin creates any further account (unique email) by calling
+          POST /auth/register WITH the admin's bearer token; each account logs in with POST /auth/login (JSON)
+        - every other request, GET requests (search, report, list) included, sends Authorization: Bearer <access_token>; the database may already hold data from
+          earlier scripts, so assert only on what this script created
+        - POST /projects/{id}/tasks {title} → 201 with status "backlog", priority 2, assignee_id null, completed_at
+          null; blank title → 422
+        - PATCH /projects/{id}/tasks/{task_id} {status: "done"} → completed_at set; {status: "backlog"} → null again;
+          DELETE → 204
+        - a task id used under another project → 404
+        - GET /projects/{id} reports task_count and open_task_count
+    verification: |
+      - e2e: create 3 → complete 1 → delete 1 → counts are 2 tasks, 1 open
+
+  assign_and_move:
+    defines: |
+      - A member is assigned a task and moves it across the board
+    needs:
+      backend: [task_routes, project_routes, auth_routes]
+      frontend: [tasks_panel, task_board, task_editor]
+    tier: 1
+    spec:
+      user_story: |
+        - As a team we can see who does what and how far it is
+      contract: |
+        - sign-in: if GET /auth/status says open, register the admin admin@example.com / "correct horse battery";
+          otherwise log in with exactly those. The admin creates any further account (unique email) by calling
+          POST /auth/register WITH the admin's bearer token; each account logs in with POST /auth/login (JSON)
+        - every other request, GET requests (search, report, list) included, sends Authorization: Bearer <access_token>; the database may already hold data from
+          earlier scripts, so assert only on what this script created
+        - POST /projects/{id}/tasks {title, priority: 1, due_date: "2030-01-31"} → 201
+        - PATCH .../tasks/{task_id} {assignee_id: <id of an account that is not a member>} → 422; add it with
+          POST /projects/{id}/members {email, role: member} (the response has user_id), then the same PATCH → 200
+          with assignee_email
+        - the assigned member PATCHes {status: "in_progress"} then {status: "done"} → 200 each; priority and
+          due_date are unchanged
+        - after DELETE /projects/{id}/members/{user_id} the task's assignee_id is null
+    verification: |
+      - e2e: assign → in progress → done → remove the member → unassigned
+
+  plan_with_milestones:
+    defines: |
+      - A manager plans work in milestones and dependencies; a blocked task is flagged until its blockers are done
+    needs:
+      backend: [milestone_routes, task_routes, project_routes, auth_routes]
+      frontend: [milestones_panel, task_timeline, task_editor]
+    tier: 1
+    spec:
+      user_story: |
+        - As a manager I can see what waits for what, and what is due when
+      contract: |
+        - sign-in: if GET /auth/status says open, register the admin admin@example.com / "correct horse battery";
+          otherwise log in with exactly those. The admin creates any further account (unique email) by calling
+          POST /auth/register WITH the admin's bearer token; each account logs in with POST /auth/login (JSON)
+        - every other request, GET requests (search, report, list) included, sends Authorization: Bearer <access_token>; the database may already hold data from
+          earlier scripts, so assert only on what this script created
+        - POST /projects/{id}/milestones {name, due_date: "2030-06-01"} → 201 with task_count 0; a blank name → 422
+        - POST /projects/{id}/tasks {title, milestone_id} → 201 with that milestone_id; the milestone then reports
+          task_count 1 and done_count 0; a milestone_id that does not exist → 422
+        - three tasks a, b, c: POST /projects/{id}/tasks/{b}/dependencies {depends_on_id: a} → 201 with depends_on [a]
+          and blocked true; the same for c on b; then a depending on c → 409 (a cycle); a on itself → 422
+        - PATCH a {status: "done"} → GET the tasks: b is no longer blocked, c still is; PATCH b {status: "done"}: c
+          is not blocked either
+        - DELETE /projects/{id}/tasks/{b}/dependencies/{a} → 200 with depends_on []
+        - a member (role member) gets 403 creating a milestone; DELETE the milestone → 204 and the task's milestone_id
+          is null
+    verification: |
+      - e2e: milestone → tasks → dependencies → completion unblocks → cycle refused
+
+  find_tasks:
+    defines: |
+      - Tags and full-text search find tasks across the projects a user belongs to
+    needs:
+      backend: [search_routes, task_routes, project_routes, auth_routes]
+      frontend: [search_view, task_editor]
+    tier: 1
+    spec:
+      user_story: |
+        - As a member I can find a task by its words, tag, status or assignee
+      contract: |
+        - sign-in: if GET /auth/status says open, register the admin admin@example.com / "correct horse battery";
+          otherwise log in with exactly those. The admin creates any further account (unique email) by calling
+          POST /auth/register WITH the admin's bearer token; each account logs in with POST /auth/login (JSON)
+        - every other request, GET requests (search, report, list) included, sends Authorization: Bearer <access_token>; the database may already hold data from
+          earlier scripts, so assert only on what this script created
+        - use a random word (for example a uuid hex) as the unique token of this run, and put it in every title
+        - in a new project create tasks "<token> fix login" with tags ["Bug", "bug", "ui"] (the response has tags
+          ["Bug", "ui"]), "<token> fix colours" with tags ["ui"], "<token> write docs" with status "in_progress"
+        - GET /search?q=<token> finds 3; q="<token> fix" finds 2; q="<token> logi" (a prefix) finds 1; the items carry
+          project_name; q with punctuation such as '"(' answers 200
+        - GET /search?q=<token>&tag=BUG finds 1 (tags ignore case); &status=in_progress finds 1
+        - PATCH a task {tags: []} clears them; PATCH a task's title to include "<token> zebra" then q "zebra" finds
+          it; deleting it makes q "zebra" find nothing
+        - GET /projects/{id}/tags lists the tags in use, by name
+        - a second account that is not a member finds 0 with the same q, and gets 404 for the project's tags; limit=0
+          is 422; limit=2 with q=<token> returns 2 items and total 3, and offset=2 returns the third
+    verification: |
+      - e2e: tags → text, prefix, tag, status filters → edits and deletes follow → non-members see nothing
+
+  report_on_progress:
+    defines: |
+      - Progress, overdue work, workload and a burndown are reported per project
+    needs:
+      backend: [report_routes, task_routes, project_routes, auth_routes]
+      frontend: [report_panel, reports_view]
+    tier: 1
+    spec:
+      user_story: |
+        - As a member I can see how far a project has come, and what is late
+      contract: |
+        - sign-in: if GET /auth/status says open, register the admin admin@example.com / "correct horse battery";
+          otherwise log in with exactly those. The admin creates any further account (unique email) by calling
+          POST /auth/register WITH the admin's bearer token; each account logs in with POST /auth/login (JSON)
+        - every other request, GET requests (search, report, list) included, sends Authorization: Bearer <access_token>; the database may already hold data from
+          earlier scripts, so assert only on what this script created
+        - in a new project, with today = "2030-06-15" passed as the `today` query parameter of every report request:
+          tasks a (due 2030-06-01, priority 1, assigned to the admin), b (due 2030-06-15), c (no date), d created with
+          status "done"
+        - GET /projects/{id}/report?today=2030-06-15: total 4, percent_done 25, by_status backlog 3 / in_progress 0 /
+          done 1; overdue lists only a (b is due today, not overdue); workload has the admin with open 1 and an
+          unassigned row (assignee_id null) with open 2 and done 1
+        - make b depend on a (POST .../tasks/{b}/dependencies) → blocked is 1; PATCH a {status: "done"} → blocked 0,
+          overdue empty, percent_done 50
+        - a milestone with due_date "2030-06-01" holding task c: the report shows it with task_count 1, done_count 0,
+          overdue true
+        - burndown points are one per day, the last has date 2030-06-15; every date is a valid day; remaining is never
+          negative
+        - GET /reports/projects?today=2030-06-15 lists the project with total 4 and the right done count; a second
+          account that is not a member gets 404 for the project's report and does not see the project in the overview
+        - today=garbage is 422; no token is 401
+    verification: |
+      - e2e: report numbers follow task changes; overdue by the given date; members only
+
+  keep_notes:
+    defines: |
+      - Notes of any kind (note, article, video, book, link) are kept, tagged, searched, and shared with a project or kept private
+    needs:
+      backend: [note_routes, project_routes, auth_routes]
+      frontend: [notes_view, note_form, note_item]
+    tier: 1
+    spec:
+      user_story: |
+        - As a user I keep notes, links, videos and books, privately or in a project
+      contract: |
+        - sign-in: if GET /auth/status says open, register the admin admin@example.com / "correct horse battery";
+          otherwise log in with exactly those. The admin creates any further account (unique email) by calling
+          POST /auth/register WITH the admin's bearer token; each account logs in with POST /auth/login (JSON)
+        - every other request, GET requests (search, report, list) included, sends Authorization: Bearer <access_token>; the database may already hold data from
+          earlier scripts, so use a unique token word (for example a random hex string) in every title and assert only
+          on what this script created
+        - the admin adds personal notes (POST /notes, no project_id): a kind "article" with url
+          "https://blog.example.com/post" and author "Ann", a "video" with url "https://video.example.com/v1", a "book"
+          with author "Ursula Le Guin" and body "chapter three", a plain note with tags ["Rust", "rust", "talk"] (the answer
+          has the two tags once: the first spelling) and a "link"; each answer is 201 with project_id null, can_edit true
+          and the kind sent; GET /notes/{id} returns the same note
+        - url "javascript:alert(1)", kind "poem", a blank title and eleven different tags are each 422
+        - GET /notes?q=<token> finds them all; q="<token> le gu" (a prefix of the author) finds only the book; kind=video
+          finds only the video; tag=RUST finds only the tagged note (tags ignore case); personal=true lists them all
+        - PATCH /notes/{id} {"title": new, "url": null} changes the title and clears the url but keeps the kind and author;
+          {"project_id": 1} is 422; DELETE /notes/{id} is 204, then GET is 404 and the note is gone from search
+        - a second account that the admin invited as a "member" of a new project and a third as a "viewer": a note
+          the admin adds with that project_id is visible to both (GET /notes?project_id=<id>) with project_name set; the member
+          cannot PATCH or DELETE it (403, can_edit false); the viewer cannot POST a note to the project (403) but the
+          member can, and then the admin (the project's owner) can PATCH it; an account outside the project gets 404 for a
+          project note and for the admin's personal note, and sees neither in GET /notes
+        - no token is 401
+    verification: |
+      - e2e: notes of every kind; private by default; shared through a project's members and roles
+
+  collaborate:
+    defines: |
+      - Members comment on tasks and project notes, and each project keeps a history of who changed what
+    needs:
+      backend: [comment_routes, activity_routes, task_routes, project_routes, note_routes, auth_routes]
+      frontend: [comment_thread, activity_panel]
+    tier: 1
+    spec:
+      user_story: |
+        - As a member I discuss a task where it is, and can see who changed what
+      contract: |
+        - sign-in: if GET /auth/status says open, register the admin admin@example.com / "correct horse battery";
+          otherwise log in with exactly those. The admin creates any further account (unique email) by calling
+          POST /auth/register WITH the admin's bearer token; each account logs in with POST /auth/login (JSON)
+        - every request after sign-in, GET requests included, sends Authorization: Bearer <access_token>; the database
+          may already hold data from earlier scripts, so assert only on what this script created
+        - the admin creates a project and invites a new account as "member" and another as "viewer"; the member creates a
+          task titled with a unique word
+        - POST /projects/{p}/tasks/{t}/comments {"body": "  first  "} by the member is 201 with body "first",
+          author_email the member's and can_delete true; the viewer's POST is 403; the viewer's GET answers can_write
+          false with that one comment, can_delete false; a blank body is 422
+        - the admin comments too; the member cannot DELETE the admin's comment (403); the admin (owner) deletes the
+          member's comment (204); an account outside the project gets 404 for the comments and for the history
+        - PATCH the task {"status": "done"} by the member. GET /projects/{p}/activity?limit=100 lists newest first, each
+          with actor_email, subject, action and summary: the newest is the member's, subject "task", action "changed",
+          summary exactly: changed the task "TITLE": status backlog → done   (TITLE the task's title)
+          and there are entries by the admin for adding the members and by the member for adding the task; no summary
+          contains a comment's body
+        - GET ...?limit=2 returns two items and more true; with before=<id of the second> the next ones have smaller ids
+        - a note added to the project with a comment on it (POST /notes/{n}/comments) shows in the history; a comment on
+          a personal note is 201 for its owner and 404 for others
+        - no token is 401
+    verification: |
+      - e2e: comments follow roles; the history names who did each change
+
+  keep_contacts:
+    defines: |
+      - Contacts with many emails, phones, addresses and web addresses, searchable, private or shared with a project,
+        linked to tasks and notes
+    needs:
+      backend: [contact_routes, link_routes, task_routes, note_routes, project_routes, auth_routes]
+      frontend: [contacts_view, contact_links]
+    tier: 1
+    spec:
+      user_story: |
+        - As a member I keep the people and organisations a project deals with, and see them where the work is
+      contract: |
+        - sign-in: if GET /auth/status says open, register the admin admin@example.com / "correct horse battery";
+          otherwise log in with exactly those. The admin creates any further account (unique email) by calling
+          POST /auth/register WITH the admin's bearer token; each account logs in with POST /auth/login (JSON)
+        - every request after sign-in, GET requests included, sends Authorization: Bearer <access_token>; the database
+          may already hold data from earlier scripts: put a unique random hex token in every name and email and assert
+          only on what this script created. Error answers may be read as text
+        - the admin creates a project, invites a new account as "viewer", and creates a contact in the project (POST
+          /contacts with project_id) with organisation, two emails labelled work and home, a phone "+1 (555) 010-7788", a
+          multi-line address and a web address https://...: 201, details in the order sent
+        - bad details are 422 each: email "nobody", phone "call me", url "javascript:alert(1)"
+        - GET /contacts?q=<the whole local part of the second email, i.e. everything before the @; search matches the start of
+          words, never a fragment from the middle of one> finds it; the viewer sees it with can_edit false and gets
+          403 on PATCH; an account outside the project gets 404 and does not see it
+        - a personal contact of the admin is invisible to the viewer
+        - a task (assigned to the admin, in a milestone) and a project note: GET .../contacts on each offers the project
+          contact as candidate and not the personal one; POST {"contact_id"} links it (201); linking the personal contact
+          to the task is 422; the viewer's POST is 403
+        - GET /contacts/{id} lists the linked task and note; PATCH with a new details list replaces them and the old email
+          no longer finds it
+        - GET /projects/{p}/activity?limit=100 has entries with subject "contact" for adding, changing and linking; no
+          summary contains any of the emails
+        - at the end DELETE the project: 204; the project contact is gone (404) and the personal one remains
+    verification: |
+      - e2e: contacts with many details, shared like notes, linked to tasks and notes, in the history
+
+  manage_projects:
+    defines: |
+      - Accounts, projects, membership and tasks together: the full workflow
+    needs:
+      applications: [register_and_sign_in, manage_a_project, share_a_project, work_on_tasks, assign_and_move, plan_with_milestones, find_tasks, report_on_progress, keep_notes, collaborate, keep_contacts]
+    tier: 2
+    capstone: true
+    spec:
+      user_story: |
+        - As a team we can organise our work into projects and tasks
+      contract: |
+        - sign-in: if GET /auth/status says open, register the admin admin@example.com / "correct horse battery";
+          otherwise log in with exactly those. The admin creates any further account (unique email) by calling
+          POST /auth/register WITH the admin's bearer token; each account logs in with POST /auth/login (JSON)
+        - every other request, GET requests (search, report, list) included, sends Authorization: Bearer <access_token>; the database may already hold data from
+          earlier scripts, so assert only on what this script created
+        - full lifecycle: create project → add a member → member is assigned a task and completes it → delete project
+    verification: |
+      - golden path across two accounts
+
+verification:
+  - node: app_shell
+    tool: integrate_system.spl
+    checks:
+      - CORS headers present on all backend responses
+      - frontend loads without console errors
+      - all applications pass acceptance tests against live system
+    docs: |
+      - README.md (product-level) — see the `readme` node above
+      - deployment guide

@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { mount, flushPromises } from "@vue/test-utils";
 import KanbanBoard from "../src/components/KanbanBoard.vue";
-import { getBoard, moveCard, deleteCard } from "../src/api";
+import { getBoard, moveCard, deleteCard, type BoardView, type Card } from "../src/api";
 
 vi.mock("../src/api", () => ({
   getBoard: vi.fn(),
@@ -11,7 +11,7 @@ vi.mock("../src/api", () => ({
   deleteCard: vi.fn(),
 }));
 
-const mockBoard = {
+const mockBoard: BoardView = {
   backlog: [
     { id: 1, title: "B1", description: "", status: "backlog", position: 0, created_at: "2026-08-02T00:00:00" },
   ],
@@ -68,7 +68,7 @@ describe("KanbanBoard", () => {
   });
 
   it("calls deleteCard and reloads board on delete event", async () => {
-    const afterDelete = { backlog: [], in_progress: [], done: [] };
+    const afterDelete: BoardView = { backlog: [], in_progress: [], done: [] };
     vi.mocked(getBoard)
       .mockResolvedValueOnce(mockBoard)
       .mockResolvedValueOnce(afterDelete);
@@ -85,7 +85,7 @@ describe("KanbanBoard", () => {
   });
 
   it("reloads board when CardForm emits created", async () => {
-    const newCard = { id: 2, title: "New", description: "", status: "backlog", position: 0, created_at: "" };
+    const newCard: Card = { id: 2, title: "New", description: "", status: "backlog", position: 0, created_at: "" };
     const afterCreate = { ...mockBoard, backlog: [...mockBoard.backlog, newCard] };
     vi.mocked(getBoard)
       .mockResolvedValueOnce(mockBoard)

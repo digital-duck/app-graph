@@ -1,0 +1,283 @@
+# ── Backend component: entry graph ───────────────────────────────────────────
+# One component written as several graphs (parts:), one per feature:
+#   db.graph.yaml      migration runner, connection
+#   auth.graph.yaml    users, passwords, tokens, route protection
+#   projects.graph.yaml  projects, members, who may do what
+#   tasks.graph.yaml   task migrations, schemas, SQL, routes
+#   planning.graph.yaml  milestones, task dependencies
+#   search.graph.yaml  tags, full-text index, search routes
+#   reports.graph.yaml  project report, projects overview
+#   notes.graph.yaml  notes, their tags and search
+#   collaboration.graph.yaml  comments and the activity history
+#   contacts.graph.yaml  contacts, their details and links
+#   server.graph.yaml  the FastAPI app that mounts the features, requirements, README
+# Build this file to build the whole backend into apps/todo-sql/backend/.
+domain: software/backend/fastapi
+target_languages: [python, sql]
+comment: |
+  Project manager backend: FastAPI over SQLite. The database is declared in numbered SQL
+  migrations and accessed with the standard library's sqlite3; there is no ORM.
+capstone: api_routes
+tech_profile: python_fastapi
+port: ${{ settings.BACKEND_FASTAPI_PORT }}
+
+blueprint:
+  id: todo_sql_backend
+  schema_version: "2.2"
+  graph_schema_version: "2.1"
+  domain_type: software
+  provenance: authored
+  parent_blueprint: null
+  lineage: []
+
+parts:
+  - ./db.graph.yaml
+  - ./auth.graph.yaml
+  - ./projects.graph.yaml
+  - ./tasks.graph.yaml
+  - ./planning.graph.yaml
+  - ./search.graph.yaml
+  - ./reports.graph.yaml
+  - ./notes.graph.yaml
+  - ./collaboration.graph.yaml
+  - ./contacts.graph.yaml
+  - ./server.graph.yaml
+
+form:
+  primitives:
+    python:
+      defines: "Python 3.x runtime and standard library (including the sqlite3 module)"
+      tier: 0
+      kind: config
+    sqlite:
+      defines: "SQLite embedded relational database engine"
+      tier: 0
+      kind: config
+    sql_ddl:
+      defines: "SQL data definition and manipulation language, SQLite dialect"
+      tier: 0
+      kind: config
+    fastapi:
+      defines: "FastAPI web framework: routing, dependency injection, OpenAPI generation"
+      tier: 0
+      kind: config
+    pydantic:
+      defines: "Pydantic: runtime data validation and serialization via type hints"
+      tier: 0
+      kind: config
+    pyjwt:
+      defines: "PyJWT: JSON Web Token signing and verification"
+      tier: 0
+      kind: config
+    bcrypt_lib:
+      defines: "bcrypt: salted password hashing"
+      tier: 0
+      kind: config
+  nodes: {}
+
+function:
+  exports:
+    - name: registration_status
+      kind: port
+      from: auth_routes.registration_status
+      signature: "GET /auth/status -> RegistrationStatus"
+    - name: register_user
+      kind: port
+      from: auth_routes.register_user
+      signature: "POST /auth/register (email: string, password: string; bearer of an admin after the first) -> User"
+    - name: login_user
+      kind: port
+      from: auth_routes.login_user
+      signature: "POST /auth/login (email: string, password: string) -> Token"
+    - name: current_user
+      kind: port
+      from: auth_routes.current_user
+      signature: "GET /auth/me (bearer) -> User"
+    - name: list_users
+      kind: port
+      from: auth_routes.list_users
+      signature: "GET /auth/users (admin bearer) -> User[]"
+    - name: list_projects
+      kind: port
+      from: project_routes.list_projects
+      signature: "GET /projects -> Project[]"
+    - name: create_project
+      kind: port
+      from: project_routes.create_project
+      signature: "POST /projects (name, description, status, start_date, due_date) -> Project"
+    - name: get_project
+      kind: port
+      from: project_routes.get_project
+      signature: "GET /projects/{project_id} -> Project"
+    - name: update_project
+      kind: port
+      from: project_routes.update_project
+      signature: "PUT /projects/{project_id} (name, description, status, start_date, due_date) -> Project"
+    - name: delete_project
+      kind: port
+      from: project_routes.delete_project
+      signature: "DELETE /projects/{project_id} -> void"
+    - name: list_members
+      kind: port
+      from: project_routes.list_members
+      signature: "GET /projects/{project_id}/members -> Member[]"
+    - name: add_member
+      kind: port
+      from: project_routes.add_member
+      signature: "POST /projects/{project_id}/members (email: string, role: Role) -> Member"
+    - name: set_member_role
+      kind: port
+      from: project_routes.set_member_role
+      signature: "PUT /projects/{project_id}/members/{user_id} (role: Role) -> Member"
+    - name: remove_member
+      kind: port
+      from: project_routes.remove_member
+      signature: "DELETE /projects/{project_id}/members/{user_id} -> void"
+    - name: list_tasks
+      kind: port
+      from: task_routes.list_tasks
+      signature: "GET /projects/{project_id}/tasks -> Task[]"
+    - name: create_task
+      kind: port
+      from: task_routes.create_task
+      signature: "POST /projects/{project_id}/tasks (title; optional description, status, priority, assignee_id, due_date, milestone_id, tags) -> Task"
+    - name: update_task
+      kind: port
+      from: task_routes.update_task
+      signature: "PATCH /projects/{project_id}/tasks/{id} (any of title, description, status, priority, assignee_id, due_date, milestone_id, tags) -> Task"
+    - name: delete_task
+      kind: port
+      from: task_routes.delete_task
+      signature: "DELETE /projects/{project_id}/tasks/{id} -> void"
+    - name: add_dependency
+      kind: port
+      from: task_routes.add_dependency
+      signature: "POST /projects/{project_id}/tasks/{id}/dependencies (depends_on_id: integer) -> Task"
+    - name: remove_dependency
+      kind: port
+      from: task_routes.remove_dependency
+      signature: "DELETE /projects/{project_id}/tasks/{id}/dependencies/{depends_on_id} -> Task"
+    - name: list_milestones
+      kind: port
+      from: milestone_routes.list_milestones
+      signature: "GET /projects/{project_id}/milestones -> Milestone[]"
+    - name: create_milestone
+      kind: port
+      from: milestone_routes.create_milestone
+      signature: "POST /projects/{project_id}/milestones (name: string, due_date: string|null) -> Milestone"
+    - name: update_milestone
+      kind: port
+      from: milestone_routes.update_milestone
+      signature: "PUT /projects/{project_id}/milestones/{id} (name: string, due_date: string|null) -> Milestone"
+    - name: delete_milestone
+      kind: port
+      from: milestone_routes.delete_milestone
+      signature: "DELETE /projects/{project_id}/milestones/{id} -> void"
+    - name: search
+      kind: port
+      from: search_routes.search
+      signature: "GET /search (q, project_id, tag, status, assignee_id, limit, offset) -> SearchResult"
+    - name: list_tags
+      kind: port
+      from: search_routes.list_tags
+      signature: "GET /projects/{project_id}/tags -> string[]"
+    - name: project_report
+      kind: port
+      from: report_routes.project_report
+      signature: "GET /projects/{project_id}/report (today: date) -> ProjectReport"
+    - name: projects_progress
+      kind: port
+      from: report_routes.projects_progress
+      signature: "GET /reports/projects (today: date) -> ProjectProgress[]"
+    - name: list_notes
+      kind: port
+      from: note_routes.list_notes
+      signature: "GET /notes (q, kind, tag, project_id, personal, limit, offset) -> NotePage"
+    - name: list_note_tags
+      kind: port
+      from: note_routes.list_note_tags
+      signature: "GET /notes/tags -> string[]"
+    - name: create_note
+      kind: port
+      from: note_routes.create_note
+      signature: "POST /notes (NoteCreate) -> Note"
+    - name: update_note
+      kind: port
+      from: note_routes.update_note
+      signature: "PATCH /notes/{id} (NoteUpdate) -> Note"
+    - name: delete_note
+      kind: port
+      from: note_routes.delete_note
+      signature: "DELETE /notes/{id} -> 204"
+    - name: list_activity
+      kind: port
+      from: activity_routes.list_activity
+      signature: "GET /projects/{project_id}/activity (limit, before) -> ActivityPage"
+    - name: list_task_comments
+      kind: port
+      from: comment_routes.list_task_comments
+      signature: "GET /projects/{project_id}/tasks/{task_id}/comments -> CommentList"
+    - name: add_task_comment
+      kind: port
+      from: comment_routes.add_task_comment
+      signature: "POST /projects/{project_id}/tasks/{task_id}/comments (CommentCreate) -> Comment"
+    - name: delete_task_comment
+      kind: port
+      from: comment_routes.delete_task_comment
+      signature: "DELETE /projects/{project_id}/tasks/{task_id}/comments/{comment_id} -> 204"
+    - name: list_note_comments
+      kind: port
+      from: comment_routes.list_note_comments
+      signature: "GET /notes/{note_id}/comments -> CommentList"
+    - name: add_note_comment
+      kind: port
+      from: comment_routes.add_note_comment
+      signature: "POST /notes/{note_id}/comments (CommentCreate) -> Comment"
+    - name: delete_note_comment
+      kind: port
+      from: comment_routes.delete_note_comment
+      signature: "DELETE /notes/{note_id}/comments/{comment_id} -> 204"
+    - name: list_contacts
+      kind: port
+      from: contact_routes.list_contacts
+      signature: "GET /contacts (q, kind, tag, organisation, project_id, personal, limit, offset) -> ContactPage"
+    - name: list_contact_tags
+      kind: port
+      from: contact_routes.list_contact_tags
+      signature: "GET /contacts/tags -> string[]"
+    - name: create_contact
+      kind: port
+      from: contact_routes.create_contact
+      signature: "POST /contacts (ContactCreate) -> Contact"
+    - name: update_contact
+      kind: port
+      from: contact_routes.update_contact
+      signature: "PATCH /contacts/{id} (ContactUpdate) -> Contact"
+    - name: delete_contact
+      kind: port
+      from: contact_routes.delete_contact
+      signature: "DELETE /contacts/{id} -> 204"
+    - name: list_task_contacts
+      kind: port
+      from: link_routes.list_task_contacts
+      signature: "GET /projects/{project_id}/tasks/{task_id}/contacts -> LinkList"
+    - name: link_task_contact
+      kind: port
+      from: link_routes.link_task_contact
+      signature: "POST /projects/{project_id}/tasks/{task_id}/contacts (LinkCreate) -> LinkList"
+    - name: unlink_task_contact
+      kind: port
+      from: link_routes.unlink_task_contact
+      signature: "DELETE /projects/{project_id}/tasks/{task_id}/contacts/{contact_id} -> 204"
+    - name: list_note_contacts
+      kind: port
+      from: link_routes.list_note_contacts
+      signature: "GET /notes/{note_id}/contacts -> LinkList"
+    - name: link_note_contact
+      kind: port
+      from: link_routes.link_note_contact
+      signature: "POST /notes/{note_id}/contacts (LinkCreate) -> LinkList"
+    - name: unlink_note_contact
+      kind: port
+      from: link_routes.unlink_note_contact
+      signature: "DELETE /notes/{note_id}/contacts/{contact_id} -> 204"

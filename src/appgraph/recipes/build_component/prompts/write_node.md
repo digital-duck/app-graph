@@ -13,3 +13,6 @@ Rules:
 - Follow the conventions in the tech profile above
 
 Output only the implementation. No preamble, no explanation.
+
+You have no tools and cannot read files or search: everything you may rely on is in this message.
+Never reply with a tool call.

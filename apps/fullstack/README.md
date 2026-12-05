@@ -1,10 +1,10 @@
 # Fullstack App
 
-A fullstack web application built with a Vue frontend, a FastAPI backend, and a SQLite database. Users authenticate with JWT bearer tokens and can register, log in, manage their own items, and reset a forgotten password. Superusers get additional administrative capabilities for managing other users.
+Fullstack App is a web application with a Vue frontend, a FastAPI backend and a SQLite database, secured with JWT authentication. It supports user registration, login, item management (including authenticated access to items), user administration by superusers, and password reset.
 
 ## Status
 
-Results of the most recent integration acceptance run:
+Acceptance-test results from the just-completed integration run:
 
 - PASS user_registers
 - PASS user_logs_in
@@ -12,39 +12,41 @@ Results of the most recent integration acceptance run:
 - PASS superuser_manages_users
 - PASS user_resets_password
 
+No result was reported for `manage_items_authenticated` in this run, so it should be treated as unverified.
+
 ## Architecture
 
-The Vue frontend (`:5177`) calls the FastAPI backend (`:8004`) over REST under `/api/v1`, with CORS enabled and JWT bearer authentication; see each component's own README for its setup, run, and test instructions:
+The [frontend](./frontend/README.md) (port `5177`) calls the [backend](./backend/README.md) (port `8004`) over REST under `/api/v1`, with CORS enabled and JWT bearer authentication.
 
-- Frontend: [`frontend/README.md`](frontend/README.md)
-- Backend: [`backend/README.md`](backend/README.md)
+See each component's README for its own setup, run and test instructions.
 
 ## Running the full system
 
-1. Build the system from the app-graph repo root:
+1. From the app-graph repository root, build the system:
 
    ```bash
    appgraph build apps/fullstack/blueprint/main.graph.yaml
    ```
 
-2. Start the backend and the frontend together (see the component READMEs linked above for the exact start commands):
-   - Backend: http://localhost:8004 (API under `/api/v1`)
-   - Frontend: http://localhost:5177
+2. Start the backend and frontend together, each in its own terminal, following the [backend README](./backend/README.md) and the [frontend README](./frontend/README.md). The backend listens on port `8004` and the frontend on port `5177`.
+
+3. Open the frontend at `http://localhost:5177` and sign in.
 
 ### Default login
 
-On first startup, the backend's lifespan handler automatically creates a default superuser:
+| Email | Password |
+| --- | --- |
+| `admin@example.com` | `adminpassword` |
 
-- Email: `admin@example.com`
-- Password: `adminpassword`
-
-Change this password for any non-local deployment.
+The backend's lifespan handler creates this account automatically on first startup. These credentials are publicly documented, so change the password before exposing the system beyond local development.
 
 ## Applications
 
-- **user_registers**: A new visitor can create an account with their email and password.
-- **user_logs_in**: A registered user can log in and receive a JWT to access protected features.
-- **user_manages_items**: A logged-in user can create, view, update, and delete their own items.
-- **superuser_manages_users**: A superuser can list, create, update, and delete user accounts.
-- **user_resets_password**: A user who has forgotten their password can reset it and regain access.
-- **manage_items_authenticated**: Item management that requires authentication, so items are only accessible to signed-in users.
+| Application | What you can do |
+| --- | --- |
+| `user_registers` | Create a new user account. |
+| `user_logs_in` | Sign in to an existing account. |
+| `user_manages_items` | Create and manage your items. |
+| `superuser_manages_users` | Administer user accounts as a superuser. |
+| `user_resets_password` | Reset your account password. |
+| `manage_items_authenticated` | Manage items as a signed-in user. |

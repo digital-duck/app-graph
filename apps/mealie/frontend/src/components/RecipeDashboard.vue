@@ -1,80 +1,80 @@
 <script setup lang="ts">
-import { ref, watch, onMounted } from 'vue'
-import {
-  getRecipes, getRecipe, deleteRecipe, getTags, getCategories,
-  type Recipe, type RecipeSummary, type RecipeTag, type RecipeCategory,
-} from '../api'
+import { onMounted, ref, watch } from 'vue'
+import { deleteRecipe, getCategories, getRecipe, getRecipes, getTags } from '../api'
+import type { Recipe, RecipeCategory, RecipeSummary, RecipeTag } from '../api'
 import OrganizerFilter from './OrganizerFilter.vue'
-import RecipeList from './RecipeList.vue'
 import RecipeDetailView from './RecipeDetailView.vue'
 import RecipeForm from './RecipeForm.vue'
+import RecipeList from './RecipeList.vue'
 
 const recipes = ref<RecipeSummary[]>([])
 const tags = ref<RecipeTag[]>([])
 const categories = ref<RecipeCategory[]>([])
-const selectedTag = ref('')
-const selectedCategory = ref('')
+const selectedTag = ref<string>('')
+const selectedCategory = ref<string>('')
 const view = ref<'list' | 'detail' | 'form'>('list')
 const activeSlug = ref<string | null>(null)
 const editRecipe = ref<Recipe | null>(null)
 
-async function loadData() {
-  recipes.value = (await getRecipes({
-    tags: selectedTag.value || undefined,
-    categories: selectedCategory.value || undefined,
-  })).items
+async function loadData(): Promise<void> {
+  recipes.value = (
+    await getRecipes({
+      tags: selectedTag.value || undefined,
+      categories: selectedCategory.value || undefined,
+    })
+  ).items
   tags.value = await getTags()
   categories.value = await getCategories()
 }
 
-watch([selectedTag, selectedCategory], () => loadData())
-
-onMounted(() => loadData())
-
-function handleCardClick(slug: string) {
+function handleCardClick(slug: string): void {
   activeSlug.value = slug
   view.value = 'detail'
   editRecipe.value = null
 }
 
-async function handleCardDelete(slug: string) {
+async function handleCardDelete(slug: string): Promise<void> {
   await deleteRecipe(slug)
   await loadData()
 }
 
-function handleCreateClick() {
+function handleCreateClick(): void {
   editRecipe.value = null
   activeSlug.value = null
   view.value = 'form'
 }
 
-async function handleEditClick(slug: string) {
+async function handleEditClick(slug: string): Promise<void> {
   editRecipe.value = await getRecipe(slug)
   view.value = 'form'
 }
 
-async function handleFormSaved(slug: string) {
+async function handleFormSaved(slug: string): Promise<void> {
   view.value = 'detail'
   activeSlug.value = slug
   await loadData()
 }
 
-function handleFormCancelled() {
+function handleFormCancelled(): void {
   view.value = activeSlug.value ? 'detail' : 'list'
 }
 
-function handleBack() {
+function handleBack(): void {
   view.value = 'list'
   activeSlug.value = null
 }
+
+onMounted(loadData)
+
+watch([selectedTag, selectedCategory], () => loadData())
 </script>
 
 <template>
-  <div class="dashboard">
+  <div class="recipe-dashboard">
     <div class="toolbar">
       <OrganizerFilter v-model="selectedTag" :options="tags" label="Filter by Tag" />
       <OrganizerFilter v-model="selectedCategory" :options="categories" label="Filter by Category" />
-      <button @click="handleCreateClick">New Recipe</button>
+      <button type="button" @click="handleCreateClick">New Recipe</button>
     </div>
 
     <RecipeList
@@ -91,8 +91,10 @@ function handleBack() {
       @edit="handleEditClick"
     />
 
+    <!-- RecipeForm copies its prop only on mount, so switching from edit to create must remount it -->
     <RecipeForm
       v-if="view === 'form'"
+      :key="editRecipe?.slug ?? ''"
       :recipe="editRecipe"
       @saved="handleFormSaved"
       @cancelled="handleFormCancelled"
@@ -101,26 +103,15 @@ function handleBack() {
 </template>
 
 <style scoped>
-.dashboard {
+.recipe-dashboard {
   display: flex;
   flex-direction: column;
   gap: 1rem;
-  padding: 1rem;
 }
 
 .toolbar {
   display: flex;
-  align-items: center;
-  gap: 0.75rem;
   flex-wrap: wrap;
-}
-
-button {
-  padding: 0.375rem 0.75rem;
-  border: 1px solid #ced4da;
-  border-radius: 0.25rem;
-  background: #fff;
-  font-size: 1rem;
-  cursor: pointer;
+  gap: 0.5rem;
 }
 </style>

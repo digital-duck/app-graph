@@ -1,0 +1,148 @@
+# ── Frontend / collaboration feature ─────────────────────────────────
+domain: software/frontend/vue
+comment: |
+  Collaboration: comment threads and a project's history.
+tech_profile: vue_typescript
+
+blueprint:
+  id: todo_sql_frontend_collaboration
+  schema_version: "2.2"
+  graph_schema_version: "2.1"
+  domain_type: software
+  provenance: authored
+  parent_blueprint: null
+  lineage: []
+
+parts:
+  - ./app.graph.yaml
+
+form:
+  nodes:
+    comment_api:
+      kind: module
+      file: src/commentsApi.ts
+      defines: "TypeScript wrappers for the comment endpoints"
+      composed_of: [typescript, http_client]
+      tier: 3
+      ports:
+        list_task_comments:
+          signature: "GET /projects/{project_id}/tasks/{task_id}/comments -> CommentList"
+          kind: call
+          direction: out
+        add_task_comment:
+          signature: "POST /projects/{project_id}/tasks/{task_id}/comments (CommentCreate) -> Comment"
+          kind: call
+          direction: out
+        delete_task_comment:
+          signature: "DELETE /projects/{project_id}/tasks/{task_id}/comments/{comment_id} -> 204"
+          kind: call
+          direction: out
+        list_note_comments:
+          signature: "GET /notes/{note_id}/comments -> CommentList"
+          kind: call
+          direction: out
+        add_note_comment:
+          signature: "POST /notes/{note_id}/comments (CommentCreate) -> Comment"
+          kind: call
+          direction: out
+        delete_note_comment:
+          signature: "DELETE /notes/{note_id}/comments/{comment_id} -> 204"
+          kind: call
+          direction: out
+      spec:
+        interface: |
+          import { request } from './http'
+          export interface Comment { id: number; author_id: number; author_email: string; body: string; created_at: string;
+            can_delete: boolean }
+          export interface CommentList { can_write: boolean; items: Comment[] }
+          export function taskComments(projectId: number, taskId: number): string   // "/projects/P/tasks/T/comments"
+          export function noteComments(noteId: number): string                       // "/notes/N/comments"
+          export function listComments(path: string): Promise<CommentList>
+          export function addComment(path: string, body: string): Promise<Comment>
+          export function deleteComment(path: string, id: number): Promise<void>
+        contract: |
+          - list GETs path; add POSTs path with JSON { body }; delete DELETEs `${path}/${id}`
+
+    activity_api:
+      kind: module
+      file: src/activityApi.ts
+      defines: "TypeScript wrapper for a project's history"
+      composed_of: [typescript, http_client]
+      tier: 3
+      ports:
+        list_activity:
+          signature: "GET /projects/{project_id}/activity (limit, before) -> ActivityPage"
+          kind: call
+          direction: out
+      spec:
+        interface: |
+          import { request } from './http'
+          export interface Activity { id: number; actor_email: string | null; subject: string;
+            action: 'added' | 'changed' | 'removed'; summary: string; created_at: string }
+          export interface ActivityPage { items: Activity[]; more: boolean }
+          export function listActivity(projectId: number, before?: number): Promise<ActivityPage>
+        contract: |
+          - GET /projects/{projectId}/activity, adding ?before=N only when before is given
+
+    comment_thread:
+      kind: component
+      file: src/components/CommentThread.vue
+      defines: "The comments of a task or a note, with a form to add one"
+      composed_of: [vuejs, typescript, comment_api, task_dates]
+      depends_on: [tasks_css, projects_css]
+      tier: 4
+      spec:
+        interface: |
+          - props: { path: string } (from taskComments or noteComments); emits: changed() after a comment was added or deleted
+          - imports { addComment, deleteComment, listComments } and type Comment from '../commentsApi',
+            { localTime } from '../dates'
+        contract: |
+          - NO <style> block; root <section class="comments"> with <h3 class="editor-heading">Comments</h3>
+          - loads listComments(path) on mount and again when path changes (clearing the thread and draft first); a reply
+            for an old path is ignored; failure: "Could not load the comments."
+          - errors in <p class="page-error comment-error" role="alert">, cleared by the next success; p.muted "Loading…";
+            p.muted.comment-empty "No comments yet."; else ul.comment-list of li.comment: p.muted.comment-meta
+            "EMAIL · localTime(created_at)", p.comment-body, and only when can_delete a type="button"
+            .button-ghost.comment-delete "Delete" with aria-label `Delete comment by ${author_email}`
+          - only when the list's can_write: <form class="comment-form"> with textarea name="comment" rows 2 maxlength 4000
+            aria-label "Write a comment" and a submit .button-secondary.comment-add "Comment", disabled while the trimmed
+            draft is empty or while sending; submit calls addComment(path, trimmed), appends the result and clears the
+            draft; a failure shows "Could not add the comment." and keeps the draft
+          - delete calls deleteComment(path, id) and removes it; failure "Could not delete the comment."
+          - emits changed only after a successful add or delete
+
+    activity_panel:
+      kind: component
+      file: src/components/ActivityPanel.vue
+      defines: "A project's history: who changed what, newest first"
+      composed_of: [vuejs, typescript, activity_api, task_dates]
+      depends_on: [tasks_css, projects_css]
+      tier: 4
+      spec:
+        interface: |
+          - props: { projectId: number; revision?: number }
+          - imports { listActivity } and type Activity from '../activityApi', { localTime } from '../dates'
+        contract: |
+          - NO <style> block; root <section class="panel activity-panel">; header.page-header with h2 "History" and a
+            type="button" .button-ghost.activity-refresh "Refresh"
+          - loads listActivity(projectId) (one argument) on mount, on Refresh and whenever revision changes, replacing the
+            entries; p.page-error role="alert" "Could not load the history." on failure; p.muted "Loading…";
+            p.empty "No changes recorded yet." when there are none and no error
+          - ol.activity-list of li.activity-entry (data-action): span.activity-who (actor_email, else "someone"),
+            span.activity-what (summary), time.muted.activity-when (localTime(created_at))
+          - while the last page said more: div.actions with .button-secondary.activity-older "Older", which calls
+            listActivity(projectId, id of the last entry shown) and appends
+
+verification:
+  - node: comment_api
+    backend: vitest
+    tests: tests/commentsApi.spec.ts
+  - node: activity_api
+    backend: vitest
+    tests: tests/activityApi.spec.ts
+  - node: comment_thread
+    backend: vitest
+    tests: tests/CommentThread.spec.ts
+  - node: activity_panel
+    backend: vitest
+    tests: tests/ActivityPanel.spec.ts

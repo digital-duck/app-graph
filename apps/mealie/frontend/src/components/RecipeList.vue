@@ -13,8 +13,8 @@ defineEmits<{
 </script>
 
 <template>
-  <div v-if="recipes.length === 0">No recipes found.</div>
-  <div v-for="recipe in recipes" :key="recipe.slug">
+  <div v-if="recipes.length === 0" class="empty-state">No recipes found.</div>
+  <div v-for="recipe in recipes" :key="recipe.slug" class="recipe-list-entry">
     <RecipeCard
       :recipe="recipe"
       @click="$emit('click', $event)"
@@ -24,4 +24,12 @@ defineEmits<{
 </template>
 
 <style scoped>
+.empty-state {
+  padding: 1rem;
+  color: #555;
+}
+
+.recipe-list-entry {
+  margin-bottom: 0.75rem;
+}
 </style>

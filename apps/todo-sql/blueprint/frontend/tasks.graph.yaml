@@ -1,0 +1,350 @@
+# ── Frontend / tasks feature ───────────────────────────────────────────────
+domain: software/frontend/vue
+tech_profile: vue_typescript
+
+blueprint:
+  id: todo_sql_frontend_tasks
+  schema_version: "2.2"
+  graph_schema_version: "2.1"
+  domain_type: software
+  provenance: authored
+  parent_blueprint: null
+  lineage: []
+
+parts:
+  - ./app.graph.yaml
+
+form:
+  nodes:
+    task_api:
+      kind: module
+      file: src/tasksApi.ts
+      defines: "TypeScript wrappers for the backend's task endpoints"
+      composed_of: [typescript, http_client]
+      tier: 3
+      ports:
+        list_tasks:
+          signature: "GET /projects/{project_id}/tasks -> Task[]"
+          kind: call
+          direction: out
+        create_task:
+          signature: "POST /projects/{project_id}/tasks (title; optional description, status, priority, assignee_id, due_date, milestone_id, tags) -> Task"
+          kind: call
+          direction: out
+        update_task:
+          signature: "PATCH /projects/{project_id}/tasks/{id} (any of title, description, status, priority, assignee_id, due_date, milestone_id, tags) -> Task"
+          kind: call
+          direction: out
+        delete_task:
+          signature: "DELETE /projects/{project_id}/tasks/{id} -> void"
+          kind: call
+          direction: out
+        add_dependency:
+          signature: "POST /projects/{project_id}/tasks/{id}/dependencies (depends_on_id: integer) -> Task"
+          kind: call
+          direction: out
+        remove_dependency:
+          signature: "DELETE /projects/{project_id}/tasks/{id}/dependencies/{depends_on_id} -> Task"
+          kind: call
+          direction: out
+      spec:
+        interface: |
+          import { request } from './http'
+          export type TaskStatus = 'backlog' | 'in_progress' | 'done'
+          export const STATUSES: TaskStatus[]                       // backlog, in_progress, done
+          export const STATUS_NAMES: Record<TaskStatus, string>     // Backlog, In progress, Done
+          export const PRIORITY_NAMES: Record<number, string>       // 1 High, 2 Normal, 3 Low
+          export interface TaskInput { title: string; description: string; status: TaskStatus; priority: number;
+            assignee_id: number | null; due_date: string | null; milestone_id: number | null;
+            tags: string[] }
+          export interface Task extends TaskInput { id: number; project_id: number; assignee_email: string | null;
+            creator_id: number | null; created_at: string; completed_at: string | null;
+            depends_on: number[];   // ids of the tasks it waits for
+            blocked: boolean }      // some of them is not done
+          export function getTasks(projectId: number): Promise<Task[]>
+          export function createTask(projectId: number, task: Partial<TaskInput> & { title: string }): Promise<Task>
+          export function updateTask(projectId: number, id: number, change: Partial<TaskInput>): Promise<Task>
+          export function addDependency(projectId: number, id: number, dependsOnId: number): Promise<Task>
+          export function removeDependency(projectId: number, id: number, dependsOnId: number): Promise<Task>
+          export function deleteTask(projectId: number, id: number): Promise<void>
+        contract: |
+          - methods and paths exactly: GET /projects/{projectId}/tasks, POST /projects/{projectId}/tasks,
+            PATCH /projects/{projectId}/tasks/{id} (not PUT), DELETE /projects/{projectId}/tasks/{id},
+            POST /projects/{projectId}/tasks/{id}/dependencies {depends_on_id},
+            DELETE /projects/{projectId}/tasks/{id}/dependencies/{dependsOnId}
+          - POST and PATCH send the given object as the JSON body, unchanged
+
+    task_dates:
+      kind: module
+      file: src/dates.ts
+      defines: "Today's date, whether a task is overdue, and the local form of the API's times"
+      composed_of: [typescript]
+      tier: 1
+      spec:
+        interface: |
+          export function today(now: Date = new Date()): string        // YYYY-MM-DD in local time, not UTC
+          export function isOverdue(task: { due_date: string | null; status: string }, on: string = today()): boolean
+          export function localTime(utc: string): string
+        contract: |
+          - overdue: status is not 'done', due_date is set and is strictly before `on`
+          - localTime: the argument is "YYYY-MM-DD HH:MM:SS" in UTC; the result is "YYYY-MM-DD HH:MM" in local time
+            (date part from today(date), hours and minutes two digits); text that is not such a time is returned unchanged
+
+    tasks_css:
+      kind: module
+      file: src/styles/tasks.css
+      defines: "Layout and states of the task panel, list, board, cards and editor"
+      composed_of: [css, tokens_css]
+      depends_on: [base_css, projects_css]
+      tier: 3
+      uses:
+        - server: appgraph
+          tool: css_classes
+          args: {paths: [src/styles/tokens.css, src/styles/base.css, src/styles/projects.css]}
+          as: "classes and variables that already exist"
+      spec:
+        interface: |
+          Output: plain CSS only, all values from the tokens.css variables (var(--space-4), ...). Starts with
+          the comment "/* Task views. Builds on base.css (buttons) and projects.css (panels, badges, forms). */"
+          Define only the
+          task classes below; use only variables that exist, and do not redefine classes of the other sheets.
+          .task-header, .task-count, .view-switch, .task-form, .task-error, .task-status, .empty, .items,
+          .task-item, .task-body, .task-open, .task-title, .completed, .task-meta, .task-due, .overdue,
+          .report-progress, .progress-bar, .report-percent, .report-counts, .report-count, .report-heading, .burndown,
+          .burndown-chart, .burndown-line, .burndown-caption, .report-project,
+          .note-form, .note-item, .note-title, .note-meta, .note-body,
+          .comments, .comment-list, .comment, .comment-meta, .comment-body, .comment-form, .activity-list,
+          .activity-entry, .activity-who, .activity-what, .activity-when,
+          .contact-links, .link-list, .linked-contact, .detail-rows, .detail-row, .contact-item, .contact-name,
+          .contact-scope, .contact-details, .contact-detail, .contact-notes, .contact-tasks, .contact-linked-notes,
+          .contact-task, .contact-note,
+          .tag, .search-form, .search-mine, .search-hit,
+          .badge-blocked, .task-dependencies, .editor-heading, .dependency-list, .dependency, .timeline,
+          .timeline-month, .timeline-items, .timeline-item, .timeline-milestone, .timeline-date, .timeline-note,
+          .badge-high, .task-editor, .editor-fields, .board, .board-column, .board-heading, .board-count,
+          .board-cards, .card, .card-status
+        contract: |
+          - usable at 320px: board columns wrap onto further rows (grid auto-fit, columns about 11rem)
+          - .view-switch sits at the right of the header; its [aria-pressed='true'] button is highlighted
+          - .items and .board-cards have no bullets; .task-open is a button that looks like plain left-aligned text
+          - .completed is struck through and muted; .overdue uses the danger colour, and so do the text and border of
+            .badge.badge-high (that two-class selector: projects.css loads later and colours .badge)
+          - .task-meta wraps and is hidden when empty; long titles and emails wrap inside their card or row
+          - .editor-fields is a fieldset without border or padding, spanning all columns of the surrounding grid
+            (grid-column: 1 / -1), itself a wrapping grid
+          - .card[draggable='true'] shows a grab cursor
+          - .report-progress is a flex row (gap) of a .progress-bar (flex 1, min-width about 6rem, height about 0.6rem,
+            accent-color the accent) and .report-percent (tabular numbers, bold); .report-counts is a wrapping flex
+            list without bullets in the muted colour whose <strong> is large and in the text colour; .report-heading
+            is small, muted, with a top margin; .burndown-chart is a block of full width, about 8rem tall, with a bottom
+            border and the page background; .burndown-line is stroked in the accent colour, width 2, with
+            vector-effect non-scaling-stroke; .burndown-caption spreads its three spans with space-between; .report-project
+            wraps and its .progress-bar basis is about 8rem
+          - .note-form textarea inherits the font and resizes vertically only; .note-item .row-main is a wrapping flex row
+            (baseline aligned, small row and column gaps); .note-title is bold and breaks long words (overflow-wrap anywhere);
+            .note-meta and .note-body take the full row (flex-basis 100%) with no margin, and .note-body keeps line breaks
+            (white-space pre-wrap) and breaks long words
+          - .comments is a column with a gap (full row inside .note-item: flex-basis 100%); .comment-list and
+            .activity-list are gapped columns without bullets, margin or padding; .comment is a wrapping flex row with a
+            left border and padding; .comment-meta takes the full row, small; .comment-body takes the rest, keeps line
+            breaks and breaks long words; .comment-form wraps, its textarea flexible (basis about 12rem), inheriting the
+            font, resizing vertically; .activity-entry wraps and breaks long words, .activity-who is bold,
+            .activity-what flexible (basis about 12rem), .activity-when small
+          - .contact-links and .link-list are gapped columns (.link-list without bullets; .note-item .contact-links takes
+            the full row); .linked-contact wraps; .detail-rows is a bordered, padded column (min-width 0); .detail-row a
+            wrapping flex row of full width, its label input basis about 8rem, [name='detail-value'] flexible (basis about
+            12rem, min-width 0, inheriting the font); .contact-item .row-main wraps (baseline) with .contact-scope,
+            .contact-details, .contact-notes, .contact-tasks, .contact-linked-notes on full rows; .contact-name bold;
+            .contact-detail wraps, its dt basis about 9rem and small, its dd flexible with pre-wrap and long words broken;
+            .contact-notes pre-wrap; .contact-task and .contact-note have a right margin; links in .contact-detail and
+            .linked-contact, and .contact-task, use the accent colour
+          - .tag::before shows "#"; .search-form aligns its items to the end; .search-mine span is a flex row (gap,
+            normal weight) for a checkbox and its text; .search-hit .row-main is a wrapping flex row (baseline) whose
+            .task-meta takes its own line
+          - .badge.badge-blocked is danger-coloured like .badge.badge-high; .task-dependencies spans the editor's
+            grid (grid-column: 1 / -1); .timeline-item is a wrapping row with a top border, .timeline-date has a
+            fixed minimum width (about 6.5rem), .timeline-milestone has the page background, .timeline-note takes
+            its own line
+
+    task_meta:
+      kind: component
+      file: src/components/TaskMeta.vue
+      defines: "The small facts under a task title: priority, progress, due date, assignee"
+      composed_of: [vuejs, typescript, task_api, task_dates]
+      depends_on: [tasks_css]
+      tier: 4
+      spec:
+        interface: |
+          - props: { task: Task }; imports { isOverdue } from '../dates', { PRIORITY_NAMES } and type Task from
+            '../tasksApi'
+        contract: |
+          - NO <style> block; root <span class="task-meta">, completely empty (no text) for a task of priority 2,
+            status backlog or done, not blocked, no due date and no assignee
+          - blocked: <span class="badge badge-blocked">Blocked</span>, first
+          - priority other than 2: <span class="badge"> with its name, also class badge-high for priority 1
+          - status in_progress: <span class="badge badge-active">In progress</span>
+          - due date: <span class="task-due"> "Overdue 2000-01-01" (also class overdue) when isOverdue, else
+            "Due 2000-01-01"
+          - each of task.tags: <span class="badge tag"> with the tag, after the due date
+          - assignee_email: <span class="task-assignee">
+
+    task_item:
+      kind: component
+      file: src/components/TaskItem.vue
+      defines: "One task as a list row: done checkbox, title, facts, delete"
+      composed_of: [vuejs, typescript, task_api, task_meta]
+      depends_on: [tasks_css]
+      tier: 5
+      spec:
+        interface: |
+          - props: { task: Task; readonly?: boolean }   (import type { Task } from '../tasksApi';
+            import TaskMeta from './TaskMeta.vue')
+          - emits: toggle(id: number), open(id: number), delete(id: number)
+        contract: |
+          - NO <style> block; root <li class="task-item">
+          - first an input type=checkbox, checked exactly when status is 'done', aria-label "<title> done",
+            disabled when readonly; its change emits toggle(id)
+          - <div class="task-body"> with <button type="button" class="task-open"> holding
+            <span class="task-title"> (also class completed when done), then <TaskMeta :task>
+          - the task-open button emits open(id), also when readonly
+          - unless readonly, a button type="button" class="button-ghost" "Delete", aria-label "Delete <title>",
+            emitting delete(id)
+
+    task_board:
+      kind: component
+      file: src/components/TaskBoard.vue
+      defines: "Board with one column per status; cards move by drag and drop or their status select"
+      composed_of: [vuejs, typescript, task_api, task_meta]
+      depends_on: [tasks_css]
+      tier: 5
+      spec:
+        interface: |
+          - props: { tasks: Task[]; readonly?: boolean }
+          - emits: move(id: number, status: TaskStatus), open(id: number)
+          - imports { STATUS_NAMES, STATUSES } and types from '../tasksApi', TaskMeta from './TaskMeta.vue'
+        contract: |
+          - NO <style> block; <div class="board"> with a <section class="board-column" :data-status> per status
+          - heading <h3 class="board-heading"> name and <span class="board-count"> number of cards
+          - <ul class="board-cards"> of <li class="card"> sorted by priority (1 first), then id
+          - a card: button type="button" class="task-open" holding <span class="task-title">, emits open(id);
+            <TaskMeta>; unless readonly a <select class="card-status"> of STATUSES with the task's status selected
+          - :draggable="!readonly" on the card; dragstart on a card remembers its id and
+            calls event.dataTransfer?.setData('text/plain', String(id)) (Firefox needs it); each column handles
+            dragover.prevent and drop.prevent
+          - move is emitted by the select or a drop only when the status differs from the task's and not readonly
+
+    task_editor:
+      kind: component
+      file: src/components/TaskEditor.vue
+      defines: "Form showing and changing every field of one task"
+      composed_of: [vuejs, typescript, task_api, project_api]
+      depends_on: [tasks_css, projects_css]
+      tier: 5
+      spec:
+        interface: |
+          - props: { task: Task; members: Member[]; milestones: Milestone[]; tasks: Task[]; readonly?: boolean }
+            (type Member from '../projectsApi', fields user_id, email, role; type Milestone from '../milestonesApi';
+            tasks are all the project's tasks)
+          - emits: save(change: Partial<TaskInput>), delete(), cancel(), link(dependsOnId: number), unlink(dependsOnId: number)
+        contract: |
+          - NO <style> block; <form class="field-form task-editor">
+          - <fieldset class="editor-fields" :disabled="readonly"> of <label class="field">: input name="title"
+            (title and description labels also class field-wide), textarea name="description", select
+            name="status", select name="priority" (values are numbers 1, 2, 3 bound with :value), select
+            name="assignee", select name="milestone" (first <option :value="null">None</option>, then each
+            milestone by id, label = name, bound with :value), input name="tags" (text, label "Tags" also
+            field-wide, placeholder "comma separated", value task.tags joined by ", "), input type=date
+            name="due_date"
+          - assignee options: first <option :value="null">Unassigned</option>, then by user_id (bound with :value)
+            the members whose role is not 'viewer', plus the current assignee whatever their role; label = email
+          - <div class="task-dependencies"> after the fieldset: <h3 class="editor-heading">Waits for</h3>; p.muted
+            "Nothing." when task.depends_on is empty, else <ul class="dependency-list"> of <li class="dependency">
+            with <span class="task-title"> (the title of that task among `tasks`, else "#<id>") and, unless readonly,
+            button type="button" class="button-ghost dependency-remove" "Remove", aria-label "Stop waiting for <title>",
+            which emits unlink(id); unless readonly and only if any candidates exist, <div class="inline-form"> with
+            select name="dependency" (aria-label "Wait for another task"; first option :value="null" "Choose a
+            task", then the candidates: tasks other than this one that it does not already wait for, label = title)
+            and button type="button" class="button-secondary dependency-add" "Add", disabled until one is chosen,
+            which emits link(id) and clears the choice
+          - <div class="actions">: unless readonly a submit button (.button-primary, "Save task", disabled while the
+            title is blank); always a type="button" class="button-secondary editor-close" "Close" emitting cancel;
+            unless readonly a type="button" class="button-ghost editor-delete" "Delete task" emitting delete
+          - submit emits save with ONLY the fields that differ from the task (title and description trimmed, empty
+            due date as null, milestone_id as chosen, tags = the input split on commas, trimmed, blanks dropped); a field
+            counts as changed when JSON.stringify of its new and old value differ (tags are arrays); nothing is emitted for a blank title or when readonly
+
+    tasks_panel:
+      kind: component
+      file: src/components/TasksPanel.vue
+      defines: "A project's tasks: new-task form, list or board view, editor, loading / error / empty states"
+      composed_of: [vuejs, typescript, task_api, task_item, task_board, task_editor, task_timeline, milestone_api, project_api, http_client, comment_thread, comment_api, contact_links, link_api]
+      depends_on: [tasks_css]
+      tier: 8
+      spec:
+        interface: |
+          - props: { projectId: number; readonly?: boolean; revision?: number }
+          - emits: changed() after a task was added, updated (including by the editor) or deleted, and when the comment
+            thread says changed
+          - imports CommentThread from './CommentThread.vue' and { taskComments } from '../commentsApi'; ContactLinks
+            from './ContactLinks.vue' and { taskContacts } from '../linksApi'
+          - imports TaskItem, TaskBoard, TaskEditor, TaskTimeline from './<Name>.vue', the API (including
+            addDependency, removeDependency) from '../tasksApi', { listMembers } from '../projectsApi',
+            { listMilestones } and type Milestone from '../milestonesApi', { ApiError } from '../http'
+        contract: |
+          - NO <style> block; root <section class="panel tasks-panel">
+          - on mount, and again whenever revision changes, load getTasks, listMembers and listMilestones (all with projectId)
+          - <header class="task-header">: <h2>Tasks</h2>; .task-count "N of M remaining" (not done / all) when
+            there are tasks; <div class="view-switch" role="group"> with buttons .button-secondary.view-list
+            "List", .button-secondary.view-board "Board" and .button-secondary.view-timeline "Timeline", aria-pressed
+            on the current one
+          - the view (list, board or timeline) starts as 'list', is stored in localStorage key 'pm.taskView' on change
+            and read back (an unknown stored value means list)
+          - unless readonly, <form class="task-form">: input id="new-task" with a .visually-hidden label, button
+            type="submit" .button-primary "Add" disabled while the trimmed title is empty; submit calls
+            createTask(projectId, { title }) and appends the result; a blank title calls nothing
+          - clicking a title opens <TaskEditor :key="task.id" :task :members :milestones :tasks :readonly>; its save calls
+            updateTask(projectId, id, change) and closes the editor on success (an empty change just closes);
+            on failure it stays open; delete deletes; cancel closes
+          - while a task is open, directly after the editor: <ContactLinks :key="`contacts-${open.id}`"
+            :path="taskContacts(projectId, open.id)" @changed="emit('changed')" />, then <CommentThread :key="`comments-${open.id}`"
+            :path="taskComments(projectId, open.id)" @changed="emit('changed')" />
+          - list view: <ul class="items"> of <TaskItem :task :readonly>; toggle calls updateTask with
+            { status: 'backlog' } for a done task, else { status: 'done' }
+          - board view: <TaskBoard :tasks :readonly>; move calls updateTask(projectId, id, { status })
+          - timeline view: <TaskTimeline :tasks :milestones>; its open opens the editor
+          - after a task is added, updated or deleted, reload the milestones with listMilestones (their counts come
+            from the tasks) before emitting changed
+          - after any updateTask whose change includes status, reload the tasks with getTasks (others may no longer
+            be blocked)
+          - the editor's link calls addDependency(projectId, openId, dependsOnId) and unlink removeDependency(...),
+            each replacing that task in the list with the result
+          - .task-status "Loading…" until the first load settles; .empty "No tasks yet." when loaded with none
+            and no error
+          - a failed call shows <p class="task-error" role="alert"> and leaves the tasks unchanged; the next
+            successful action clears it; loading failure: "Could not load tasks. Is the backend running?";
+            an ApiError with status 422 adds " Check the values, the assignee and the milestone." to the message, one with
+            status 409 adds " That would make a cycle."
+          - the only .button-ghost buttons are the delete buttons; readonly passes down to all children
+
+verification:
+  - node: task_api
+    backend: vitest
+    tests: tests/tasksApi.spec.ts
+  - node: task_dates
+    backend: vitest
+    tests: tests/dates.spec.ts
+  - node: task_meta
+    backend: vitest
+    tests: tests/TaskMeta.spec.ts
+  - node: task_item
+    backend: vitest
+    tests: tests/TaskItem.spec.ts
+  - node: task_board
+    backend: vitest
+    tests: tests/TaskBoard.spec.ts
+  - node: task_editor
+    backend: vitest
+    tests: tests/TaskEditor.spec.ts
+  - node: tasks_panel
+    backend: vitest
+    tests: tests/TasksPanel.spec.ts

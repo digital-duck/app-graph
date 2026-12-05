@@ -662,6 +662,7 @@ _PACKAGE_JSON_TMPL = """\
   "name": "{app_name}-frontend",
   "version": "0.1.0",
   "private": true,
+  "type": "module",
   "scripts": {{
     "dev": "vite --port {frontend_port}",
     "build": "vue-tsc --noEmit && vite build",
@@ -672,12 +673,12 @@ _PACKAGE_JSON_TMPL = """\
     "vue": "^3.4.0"
   }},
   "devDependencies": {{
-    "@vitejs/plugin-vue": "^5.0.0",
+    "@vitejs/plugin-vue": "^6.0.0",
     "@vue/test-utils": "^2.4.0",
     "typescript": "^5.3.0",
-    "vite": "^5.0.0",
-    "vitest": "^1.0.0",
-    "vue-tsc": "^2.0.0",
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2",
+    "vue-tsc": "^3.3.14",
     "jsdom": "^24.0.0"
   }}
 }}
@@ -784,6 +785,8 @@ def new_app(app_name: str, backend_port: int, frontend_port: int, apps_dir: str)
         _fail(f"{app_root} already exists and is not empty")
         return
 
+    from appgraph.build.files import write_vite_env
+
     blueprint = app_root / "blueprint"
     _write_new(
         blueprint / "settings.yaml",
@@ -811,6 +814,7 @@ def new_app(app_name: str, backend_port: int, frontend_port: int, apps_dir: str)
         _VITE_CONFIG_TMPL.format(frontend_port=frontend_port, backend_port=backend_port),
     )
     _write_new(app_root / "frontend" / "tsconfig.json", _TSCONFIG_TMPL)
+    write_vite_env(app_root / "frontend")
     _write_new(
         app_root / "frontend" / "index.html",
         _INDEX_HTML_TMPL.format(title=app_name.replace("_", " ").title()),
@@ -1229,9 +1233,12 @@ def _extract_mirror(repo: Path, out: Path, app_name: str, package: str, split: t
 @click.option("--max-test-attempts", type=int, default=3, show_default=True,
               help="Test runs (each failure gets one repair of the node it points at).")
 @click.option("--no-cache", "no_cache", is_flag=True, help="Regenerate every node instead of reusing <output>/.agr_cache.")
+@click.option("--mcp-config", type=click.Path(path_type=Path, exists=True, dir_okay=False),
+              help="mcpServers JSON naming the MCP servers that blueprint nodes may call (their uses:), besides the "
+                   "built-in `appgraph` one. The blueprint chooses the arguments: limit tools with allowTools.")
 def build(target: str, input_dir: Path | None, output_dir: Path | None,
           tech_profile: str, llm: str, llm_timeout: int | None, max_llm_calls: int | None,
-          max_test_attempts: int, no_cache: bool) -> None:
+          max_test_attempts: int, no_cache: bool, mcp_config: Path | None) -> None:
     """Generate code for an app or component from its blueprint.
 
     TARGET is either a direct path to a *.graph.yaml file, or an app name
@@ -1268,7 +1275,7 @@ def build(target: str, input_dir: Path | None, output_dir: Path | None,
         return
 
     if not _is_system(graph):
-        _build_one_component(graph_path, tech_profile, output_dir, llm, llm_timeout, max_llm_calls, max_test_attempts, not no_cache)
+        _build_one_component(graph_path, tech_profile, output_dir, llm, llm_timeout, max_llm_calls, max_test_attempts, not no_cache, mcp_config)
         return
 
     from appgraph.builder import build_app
@@ -1281,7 +1288,7 @@ def build(target: str, input_dir: Path | None, output_dir: Path | None,
 
     try:
         result = build_app(graph_path, output_dir=output_dir, llm=llm, llm_timeout=llm_timeout, max_llm_calls=max_llm_calls,
-                           max_test_attempts=max_test_attempts, use_cache=not no_cache, on_node=progress)
+                           max_test_attempts=max_test_attempts, use_cache=not no_cache, on_node=progress, mcp_config=mcp_config)
     except (RecipeError, ToolFailed) as e:
         raise click.ClickException(f"build stopped: {e}")
     click.echo(result.manifest)
@@ -1303,7 +1310,8 @@ def _is_system(graph) -> bool:
 
 
 def _build_one_component(graph_path: Path, tech_profile: str | None, output_dir: Path | None, llm: str,
-                         llm_timeout: int | None, max_llm_calls: int | None, max_test_attempts: int, use_cache: bool) -> None:
+                         llm_timeout: int | None, max_llm_calls: int | None, max_test_attempts: int, use_cache: bool,
+                         mcp_config: Path | None = None) -> None:
     """One component through the build_component GraphLang recipe (appgraph.builder)."""
     from appgraph.builder import build_component, default_output_dir
     from appgraph.run import RecipeError
@@ -1318,7 +1326,7 @@ def _build_one_component(graph_path: Path, tech_profile: str | None, output_dir:
     try:
         result = build_component(graph_path, tech_profile=tech_profile, output_dir=out, llm=llm, llm_timeout=llm_timeout,
                                  max_llm_calls=max_llm_calls, max_test_attempts=max_test_attempts, use_cache=use_cache,
-                                 on_node=progress)
+                                 on_node=progress, mcp_config=mcp_config)
     except (RecipeError, ToolFailed) as e:
         raise click.ClickException(f"build stopped: {e}")
     click.echo(result.manifest)

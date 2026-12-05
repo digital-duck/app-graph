@@ -46,10 +46,14 @@ def strip_chat_artifacts(text: str) -> str:
     return text.strip()
 
 
+# the same attempt written as text: `Glob(pattern="**/*.css")` (todo-sql, 2026-12-05)
+_CALL_REPLY = re.compile(r"\s*(Glob|Grep|Read|Bash|LS|Edit|Write|WebFetch|Task)\(\s*\w+\s*=")
+
+
 def is_tool_call(text: str) -> bool:
     """A reply that is a tool call with no content to unwrap (`<invoke name="Bash">`, `"Glob"`): the claude_cli model
     tried to look around instead of answering. Written as a doc, it became mealie's system README (2026-11-30)."""
-    return bool(re.match(r"\s*<(function_calls|invoke|parameter)\b", text))
+    return bool(re.match(r"\s*<(function_calls|invoke|parameter)\b", text) or _CALL_REPLY.match(text))
 
 
 def clean(text: str, is_doc: bool = True) -> str:
@@ -60,18 +64,25 @@ def clean(text: str, is_doc: bool = True) -> str:
 _PROSE = [r"^Let me\b", r"^I'll\b", r"^I will\b", r"^Looking at\b", r"^To fix\b", r"^<function_calls>", r"^<invoke\b", r"^<parameter\b"]
 
 
-def looks_like_code(text: str, profile: str) -> bool:
-    """Reject prose or tool-call XML posing as code: python_fastapi must compile, vue_typescript must look like TS/Vue."""
+def looks_like_code(text: str, profile: str, rel_path: str = "") -> bool:
+    """Reject prose or tool-call XML posing as code: python_fastapi must compile, the TypeScript profiles must look like TS/Vue.
+    A node written to a .sql or .css file (declarative sources, in either profile) must look like that instead."""
     for pat in _PROSE:
         if re.search(pat, text.strip(), re.IGNORECASE):
             return False
-    if profile in ("python_fastapi", "python_package"):
+    if rel_path.endswith(".sql"):
+        ddl = r"\b(CREATE|ALTER|DROP)\s+(TABLE|INDEX|UNIQUE\s+INDEX|VIRTUAL\s+TABLE|VIEW|TRIGGER)\b"
+        dml = r"\bINSERT\s+INTO\b|\bUPDATE\s+\w+\s+SET\b|\bDELETE\s+FROM\b"   # a data-only migration
+        return bool(re.search(f"{ddl}|{dml}", text, re.IGNORECASE))
+    if rel_path.endswith(".css"):
+        return bool(re.search(r"\{[^{}]*:[^{}]*\}", text))
+    if profile in ("python_fastapi", "python_package", "python_streamlit"):
         try:
             compile(text.strip(), "<generated>", "exec")
             return True
         except SyntaxError:
             return False
-    if profile == "vue_typescript":
+    if profile in ("vue_typescript", "react_native_expo"):
         return bool(re.search(r"(export |import |<script|const |function )", text))
     return len(text.strip()) > 20
 

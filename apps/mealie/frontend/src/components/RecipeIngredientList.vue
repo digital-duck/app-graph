@@ -7,7 +7,7 @@ defineProps<{
 </script>
 
 <template>
-  <ul v-if="ingredients.length > 0">
+  <ul>
     <li v-for="(ing, idx) in ingredients" :key="idx">
       <span v-if="ing.quantity">{{ ing.quantity }}</span>
       <span v-if="ing.unit">{{ ing.unit }}</span>
@@ -20,4 +20,8 @@ defineProps<{
 </template>
 
 <style scoped>
+/* Vue's template compiler strips the newlines between spans, so spacing has to come from CSS */
+li span + span {
+  margin-left: 0.25rem;
+}
 </style>

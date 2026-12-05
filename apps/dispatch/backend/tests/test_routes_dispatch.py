@@ -317,3 +317,41 @@ class TestIncidentRoutes:
         r = client.get(f"/api/v1/incidents/{inc['id']}")
         assert r.json()["status"] == "Closed"
         assert r.json()["priority"]["name"] == "High"
+
+
+# ── conflicts: 409 with a message, never 500 ─────────────────────────────────
+
+REFERENCE_PATHS = ["/api/v1/priorities", "/api/v1/severities", "/api/v1/incident-types"]
+DUPLICATE = "An entry with this name or slug already exists."
+IN_USE = "Cannot delete this entry: it is still used by one or more incidents."
+
+
+@pytest.mark.parametrize("path", REFERENCE_PATHS)
+def test_duplicate_name_on_create_is_409(client, path):
+    assert client.post(path, json={"name": "Same"}).status_code == 201
+    response = client.post(path, json={"name": "Same"})
+    assert response.status_code == 409
+    assert response.json() == {"detail": DUPLICATE}
+    assert len(client.get(path).json()) == 1
+
+
+@pytest.mark.parametrize("path", REFERENCE_PATHS)
+def test_duplicate_name_on_update_is_409(client, path):
+    client.post(path, json={"name": "First"})
+    second = client.post(path, json={"name": "Second"}).json()
+    response = client.put(f"{path}/{second['id']}", json={"name": "First"})
+    assert response.status_code == 409
+    assert response.json() == {"detail": DUPLICATE}
+
+
+@pytest.mark.parametrize("path", REFERENCE_PATHS)
+def test_delete_entry_in_use_is_409_and_keeps_it(client, path):
+    ids = [client.post(p, json={"name": "Used"}).json()["id"] for p in REFERENCE_PATHS]
+    incident = {"title": "t", "priority_id": ids[0], "severity_id": ids[1], "type_id": ids[2]}
+    assert client.post("/api/v1/incidents", json=incident).status_code == 201
+    used = ids[REFERENCE_PATHS.index(path)]
+    response = client.delete(f"{path}/{used}")
+    assert response.status_code == 409
+    assert response.json() == {"detail": IN_USE}
+    assert client.get(f"{path}/{used}").status_code == 200
+    assert len(client.get("/api/v1/incidents").json()) == 1

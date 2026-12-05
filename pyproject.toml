@@ -35,7 +35,11 @@ Issues = "https://github.com/digital-duck/app-graph/issues"
 Changelog = "https://github.com/digital-duck/app-graph/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
+mcp = [
+    "dd-mcp>=0.1.0",          # a blueprint node's uses: tool calls
+]
 dev = [
+    "dd-mcp>=0.1.0",
     "pytest>=7.4",
     "pytest-cov>=4.0",
 ]

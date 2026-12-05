@@ -1,0 +1,148 @@
+# ── Backend / planning feature ───────────────────────────────────────────
+domain: software/backend/fastapi
+comment: |
+  Planning: milestones and task dependencies (the dependency routes live with the task routes).
+tech_profile: python_fastapi
+
+blueprint:
+  id: todo_sql_backend_planning
+  schema_version: "2.2"
+  graph_schema_version: "2.1"
+  domain_type: software
+  provenance: authored
+  parent_blueprint: null
+  lineage: []
+
+parts:
+  - ./app.graph.yaml
+
+form:
+  nodes:
+    migration_006:
+      kind: module
+      file: app/migrations/006_planning.sql
+      defines: "Migration 6: milestones, tasks.milestone_id, task dependencies"
+      composed_of: [sql_ddl, migration_005]
+      tier: 6
+      uses:
+        - {server: appgraph, tool: sql_schema, args: {directory: app/migrations, before: "006"}, as: "schema before this migration"}
+      spec:
+        interface: |
+          Output: plain SQL (SQLite dialect), NOT Python. Starts with the comment
+          "-- Milestones and task dependencies. Runs after 005_task_fields."
+          milestones(id INTEGER PRIMARY KEY AUTOINCREMENT, project_id INTEGER NOT NULL REFERENCES projects(id)
+            ON DELETE CASCADE, name TEXT NOT NULL CHECK (length(trim(name)) > 0), due_date TEXT)
+          INDEX milestones_by_project (project_id)
+          ALTER TABLE tasks ADD COLUMN milestone_id INTEGER REFERENCES milestones(id) ON DELETE SET NULL
+          INDEX tasks_by_milestone (milestone_id)
+          TRIGGER task_milestone_in_project_insert: BEFORE INSERT ON tasks, TRIGGER task_milestone_in_project_update:
+            BEFORE UPDATE OF milestone_id, project_id ON tasks; each WHEN NEW.milestone_id IS NOT NULL and no milestones
+            row has that id and NEW.project_id: SELECT RAISE(ABORT, 'the milestone belongs to another project')
+          task_dependencies(task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE, depends_on_id INTEGER
+            NOT NULL REFERENCES tasks(id) ON DELETE CASCADE, PRIMARY KEY (task_id, depends_on_id),
+            CHECK (task_id <> depends_on_id))      -- task_id waits for depends_on_id
+          INDEX task_dependencies_by_dependency (depends_on_id)
+          TRIGGER dependency_in_one_project: BEFORE INSERT ON task_dependencies WHEN the project_id of task NEW.task_id
+            IS NOT the project_id of task NEW.depends_on_id: SELECT RAISE(ABORT, 'a task can only depend on a task of
+            its own project')
+        contract: |
+          - no rebuild of tasks: the column is added with ALTER TABLE
+          - no BEGIN/COMMIT/PRAGMA: the runner owns the transaction
+      verification:
+        node: |
+          - a milestone of another project, a task depending on itself or on a task of another project, and a
+            blank milestone name raise sqlite3.IntegrityError
+          - deleting a milestone sets its tasks' milestone_id to NULL; deleting a task deletes its dependency rows
+
+    milestone_schemas:
+      kind: concept
+      file: app/milestone_schemas.py
+      defines: "Pydantic models: MilestoneIn (input), Milestone (output)"
+      composed_of: [pydantic, python]
+      tier: 1
+      spec:
+        interface: |
+          Imports: from datetime import date; from pydantic import BaseModel, Field, field_validator
+          MilestoneIn(name: str (max 200), due_date: date | None = None)
+          Milestone(id: int, project_id: int, name: str, due_date: date | None, task_count: int, done_count: int)
+        contract: |
+          - the name is stripped; empty after stripping raises ValueError
+
+    milestone_crud:
+      kind: module
+      file: app/milestone_crud.py
+      defines: "Parameterised SQL on milestones, always within one project"
+      composed_of: [migration_006, milestone_schemas]
+      tier: 7
+      spec:
+        interface: |
+          Imports: sqlite3; from fastapi import HTTPException; from .milestone_schemas import Milestone, MilestoneIn
+          get_milestone(db: sqlite3.Connection, project_id: int, id: int) -> Milestone
+          list_milestones(db, project_id: int) -> list[Milestone]
+          create_milestone(db, project_id: int, item: MilestoneIn) -> Milestone
+          update_milestone(db, project_id: int, id: int, item: MilestoneIn) -> Milestone
+          delete_milestone(db, project_id: int, id: int) -> None
+        contract: |
+          - a comment names the migration: "tables: 006_planning"
+          - plain SQL, ? parameters, writes inside `with db:`; rows returned as Milestone.model_validate(dict(row))
+          - every statement filters or sets project_id; HTTP 404 "Milestone not found" when no row matches id AND
+            project_id (get, update, delete)
+          - task_count and done_count are subqueries counting that milestone's tasks (done: status = 'done')
+          - list_milestones orders by due date (milestones without one last), then id
+          - due dates are stored as YYYY-MM-DD text
+
+    milestone_routes:
+      kind: module
+      file: app/milestone_routes.py
+      defines: "APIRouter exposing a project's milestones"
+      composed_of: [fastapi, milestone_crud, db_connection, milestone_schemas, project_deps]
+      tier: 8
+      ports:
+        list_milestones:
+          signature: "GET /projects/{project_id}/milestones -> Milestone[]"
+          kind: call
+          direction: out
+        create_milestone:
+          signature: "POST /projects/{project_id}/milestones (name: string, due_date: string|null) -> Milestone"
+          kind: call
+          direction: out
+        update_milestone:
+          signature: "PUT /projects/{project_id}/milestones/{id} (name: string, due_date: string|null) -> Milestone"
+          kind: call
+          direction: out
+        delete_milestone:
+          signature: "DELETE /projects/{project_id}/milestones/{id} -> void"
+          kind: call
+          direction: out
+      spec:
+        interface: |
+          Imports: sqlite3; from fastapi import APIRouter, Depends, Response, status; from . import milestone_crud;
+          from .database import get_db; from .milestone_schemas import Milestone, MilestoneIn;
+          from .project_deps import MANAGERS, Access, get_access, require_role
+          router = APIRouter(prefix="/projects/{project_id}/milestones", tags=["milestones"])
+          GET ""  -> list[Milestone]  (get_access: any member)
+          POST "" -> Milestone (201), body MilestoneIn   (require_role(MANAGERS))
+          PUT "/{id}" -> Milestone, body MilestoneIn     (require_role(MANAGERS))
+          DELETE "/{id}" -> None (204)                   (require_role(MANAGERS))
+        contract: |
+          - db: sqlite3.Connection = Depends(get_db); get_db is imported, never redefined
+          - route paths are "" (not "/"); the project id passed to milestone_crud is access.project.id
+          - 401 without a token, 404 for non-members, 403 for members who are not owner or manager and write
+
+verification:
+  - node: migration_006
+    backend: pytest
+    tests: tests/test_migrations.py
+    needs: [db_connection]
+  - node: milestone_schemas
+    backend: pytest
+    tests: tests/test_milestone_crud.py
+    needs: [milestone_crud]
+  - node: milestone_crud
+    backend: pytest
+    tests: tests/test_milestone_crud.py
+    needs: [db_connection, project_crud, task_crud, user_crud, migration_006]
+  - node: milestone_routes
+    backend: pytest
+    tests: tests/test_planning_api.py
+    needs: [api_routes]

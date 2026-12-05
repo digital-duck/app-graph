@@ -457,6 +457,34 @@ form:
           signature: "PUT /api/v1/incidents/{id} -> IncidentRead"
           kind: call
           direction: out
+        update_priority:
+          signature: "PUT /api/v1/priorities/{id} -> PriorityRead"
+          kind: call
+          direction: out
+        delete_priority:
+          signature: "DELETE /api/v1/priorities/{id} -> void"
+          kind: call
+          direction: out
+        update_severity:
+          signature: "PUT /api/v1/severities/{id} -> SeverityRead"
+          kind: call
+          direction: out
+        delete_severity:
+          signature: "DELETE /api/v1/severities/{id} -> void"
+          kind: call
+          direction: out
+        update_incident_type:
+          signature: "PUT /api/v1/incident-types/{id} -> IncidentTypeRead"
+          kind: call
+          direction: out
+        delete_incident_type:
+          signature: "DELETE /api/v1/incident-types/{id} -> void"
+          kind: call
+          direction: out
+        delete_incident:
+          signature: "DELETE /api/v1/incidents/{id} -> void"
+          kind: call
+          direction: out
       spec:
         interface: |
           from fastapi import FastAPI, HTTPException
@@ -490,8 +518,14 @@ form:
           MUST import app.models inside on_startup to force model registration with Base before
           create_all — same requirement as apps/todo/blueprint/backend.graph.yaml's api_routes.
           Do NOT use lifespan= — use @app.on_event("startup") for TestClient compatibility.
-          CORS: allow_origins=["*"], all methods + headers (no fixed frontend origin to
-          allow-list, since this app is backend-only).
+          CORS: allow_origins=["*"], all methods + headers.
+          Conflicts: register one app-level handler, @app.exception_handler(IntegrityError)
+          (sqlalchemy.exc.IntegrityError), returning JSONResponse(status_code=409,
+          content={"detail": <message>}) with exactly these messages:
+            - request.method == "DELETE": "Cannot delete this entry: it is still used by one or more incidents."
+            - else if "UNIQUE constraint failed" is in str(exc.orig): "An entry with this name or slug already exists."
+            - otherwise: "The change conflicts with existing data."
+          Routes do not catch IntegrityError themselves and do not pre-check uniqueness or usage.
       verification:
         node: |
           - app starts
@@ -499,6 +533,7 @@ form:
           - all 20 routes registered
           - startup creates all 4 tables
           - CORS headers present
+          - duplicate name/slug and deleting a referenced entry return 409 with a message
         edge: |
           - routes call reference_crud and incident_crud with the correct session
           - POST returns 201, DELETE returns 204 with no body
@@ -579,10 +614,34 @@ function:
       kind: port
       from: api_routes.update_incident
       signature: "PUT /api/v1/incidents/{id} -> IncidentRead"
-      comment: |
-        No frontend imports this backend (dispatch is backend-only, unlike apps/todo/), so
-        these exports currently have no consumer — declared anyway for schema consistency
-        and in case a frontend is added later, same as any component's public contract.
+    - name: update_priority
+      kind: port
+      from: api_routes.update_priority
+      signature: "PUT /api/v1/priorities/{id} -> PriorityRead"
+    - name: delete_priority
+      kind: port
+      from: api_routes.delete_priority
+      signature: "DELETE /api/v1/priorities/{id} -> void"
+    - name: update_severity
+      kind: port
+      from: api_routes.update_severity
+      signature: "PUT /api/v1/severities/{id} -> SeverityRead"
+    - name: delete_severity
+      kind: port
+      from: api_routes.delete_severity
+      signature: "DELETE /api/v1/severities/{id} -> void"
+    - name: update_incident_type
+      kind: port
+      from: api_routes.update_incident_type
+      signature: "PUT /api/v1/incident-types/{id} -> IncidentTypeRead"
+    - name: delete_incident_type
+      kind: port
+      from: api_routes.delete_incident_type
+      signature: "DELETE /api/v1/incident-types/{id} -> void"
+    - name: delete_incident
+      kind: port
+      from: api_routes.delete_incident
+      signature: "DELETE /api/v1/incidents/{id} -> void"
 
 verification:
   - node: data_schema
@@ -601,3 +660,4 @@ verification:
       - FK-missing 404s (type_id/priority_id/severity_id)
       - status filter on GET /incidents
       - slug auto-generation on POST /incident-types
+      - 409 on a duplicate name and on deleting an entry an incident uses

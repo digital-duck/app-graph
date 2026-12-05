@@ -11,6 +11,15 @@ A lightweight single-page Kanban board built with Vue 3, TypeScript, and Vite. I
 npm install
 ```
 
+## Running tests
+
+```bash
+npm run build
+
+npm test
+
+```
+
 ## Running the dev server
 
 ```bash
@@ -19,11 +28,6 @@ npm run dev
 
 The app runs at **http://localhost:5175** and expects the backend API at **http://localhost:8002**.
 
-## Running tests
-
-```bash
-npm test
-```
 
 ## Components
 

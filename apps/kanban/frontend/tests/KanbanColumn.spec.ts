@@ -1,10 +1,11 @@
 import { describe, it, expect, vi } from "vitest";
 import { mount } from "@vue/test-utils";
 import KanbanColumn from "../src/components/KanbanColumn.vue";
+import type { Card, KanbanStatus } from "../src/api";
 
 vi.mock("../src/api", () => ({}));
 
-const makeCard = (id: number, status = "backlog") => ({
+const makeCard = (id: number, status: KanbanStatus = "backlog"): Card => ({
   id,
   title: `Card ${id}`,
   description: "",

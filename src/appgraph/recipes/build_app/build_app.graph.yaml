@@ -19,6 +19,7 @@ workflow:
     - {name: use_cache, type: BOOL, default: true}
     - {name: max_test_attempts, type: INTEGER, default: 3}
     - {name: log_dir, type: TEXT, description: "absolute; summaries and acceptance scripts are written here"}
+    - {name: mcp_config, type: TEXT, default: "", description: "absolute path of an mcpServers JSON file, passed to every component build"}
   outputs:
     - {name: manifest, type: TEXT, description: "per component: its files and test result"}
     - {name: integration, type: TEXT, description: "PASS/FAIL per application"}
@@ -66,7 +67,7 @@ steps:
       on: allowed.allow
       while: "@comp_index < @in_n AND @failed == ''"
       index: comp_index
-      in: {system_yaml: $in.system_yaml, output_dir: $in.output_dir, use_cache: $in.use_cache, max_test_attempts: $in.max_test_attempts, log_dir: $in.log_dir, n: n.n}
+      in: {system_yaml: $in.system_yaml, output_dir: $in.output_dir, use_cache: $in.use_cache, max_test_attempts: $in.max_test_attempts, log_dir: $in.log_dir, mcp_config: $in.mcp_config, n: n.n}
       state:
         manifest: {from: [good_manifest.manifest, bad_manifest.manifest], init: ""}
         failed: {from: bad.failed, init: ""}
@@ -89,9 +90,10 @@ steps:
         - opts:    {solve: "@in_log_dir", in: {log_dir: $loop.log_dir}, out: log_dir}                  # a part's inputs come from steps
         - cache:   {solve: "@in_use_cache", in: {use_cache: $loop.use_cache}, out: use_cache}
         - tries:   {solve: "@in_max_test_attempts", in: {max_test_attempts: $loop.max_test_attempts}, out: n}
+        - tools:   {solve: "@in_mcp_config", in: {mcp_config: $loop.mcp_config}, out: path}
         - build:
             use: parts.build_component
-            in: {component_graph: graph.graph, tech_profile: profile.profile, output_dir: out_dir.dir, use_cache: cache.use_cache, max_test_attempts: tries.n, log_dir: opts.log_dir}
+            in: {component_graph: graph.graph, tech_profile: profile.profile, output_dir: out_dir.dir, use_cache: cache.use_cache, max_test_attempts: tries.n, log_dir: opts.log_dir, mcp_config: tools.path}
             out: [manifest, tests, summary]
             ports: [tests_failed, no_tests, refused]
         - good:

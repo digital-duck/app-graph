@@ -1,0 +1,469 @@
+# ── Unified Duality Graph Schema v2.1 — Software Profile ────────────────────
+domain: software/frontend/streamlit
+target_languages: [python]
+comment: |
+  Streamlit web frontend for the dispatch incident core: incident list, status filter,
+  create/update/delete, and maintenance of the three reference-data resources. Talks to
+  backend.graph.yaml's REST API over HTTP only.
+capstone: streamlit_app
+
+tech_profile: python_streamlit
+port: ${{ settings.FRONTEND_STREAMLIT_PORT }}
+# Tests run in an image of their own (the shared verify image has no Streamlit).
+test_requirements: requirements-test.txt
+
+blueprint:
+  id: dispatch_frontend
+  schema_version: "2.2"
+  graph_schema_version: "2.1"
+  domain_type: software
+  provenance: authored
+  parent_blueprint: null
+  lineage: []
+
+imports:
+  - id: backend
+    graph: ./backend.graph.yaml
+    comment: |
+      Mandatory: every api_client call is checked against the backend's exported contracts.
+
+form:
+  primitives:
+    python:
+      defines: "Python 3.11+ runtime and standard library"
+      tier: 0
+      kind: config
+    streamlit:
+      defines: "Streamlit: Python web app framework (>=1.57)"
+      tier: 0
+      kind: config
+    httpx:
+      defines: "httpx: HTTP client"
+      tier: 0
+      kind: config
+
+  nodes:
+    requirements:
+      kind: doc
+      file: requirements.txt
+      defines: "requirements.txt: pip dependencies for this frontend"
+      composed_of: [python, streamlit, httpx]
+      tier: 1
+      spec:
+        interface: |
+          Output: requirements.txt at the component root, plain pip requirements format.
+        contract: |
+          Exactly these packages, one per line with minimum-version pins, nothing else (no
+          comments, no markdown): streamlit>=1.57, httpx>=0.27, pytest>=8
+      verification:
+        node: |
+          - requirements.txt lists streamlit, httpx, pytest
+
+    api_client:
+      kind: module
+      file: app/api_client.py
+      defines: "httpx wrapper over the backend REST API; the only module that does HTTP"
+      composed_of: [httpx, python]
+      tier: 1
+      ports:
+        list_priorities:
+          signature: "GET /api/v1/priorities -> PriorityRead[]"
+          kind: call
+          direction: out
+        create_priority:
+          signature: "POST /api/v1/priorities -> PriorityRead"
+          kind: call
+          direction: out
+        update_priority:
+          signature: "PUT /api/v1/priorities/{id} -> PriorityRead"
+          kind: call
+          direction: out
+        delete_priority:
+          signature: "DELETE /api/v1/priorities/{id} -> void"
+          kind: call
+          direction: out
+        list_severities:
+          signature: "GET /api/v1/severities -> SeverityRead[]"
+          kind: call
+          direction: out
+        create_severity:
+          signature: "POST /api/v1/severities -> SeverityRead"
+          kind: call
+          direction: out
+        update_severity:
+          signature: "PUT /api/v1/severities/{id} -> SeverityRead"
+          kind: call
+          direction: out
+        delete_severity:
+          signature: "DELETE /api/v1/severities/{id} -> void"
+          kind: call
+          direction: out
+        list_incident_types:
+          signature: "GET /api/v1/incident-types -> IncidentTypeRead[]"
+          kind: call
+          direction: out
+        create_incident_type:
+          signature: "POST /api/v1/incident-types -> IncidentTypeRead"
+          kind: call
+          direction: out
+        update_incident_type:
+          signature: "PUT /api/v1/incident-types/{id} -> IncidentTypeRead"
+          kind: call
+          direction: out
+        delete_incident_type:
+          signature: "DELETE /api/v1/incident-types/{id} -> void"
+          kind: call
+          direction: out
+        list_incidents:
+          signature: "GET /api/v1/incidents?status= -> IncidentRead[]"
+          kind: call
+          direction: out
+        create_incident:
+          signature: "POST /api/v1/incidents -> IncidentRead"
+          kind: call
+          direction: out
+        update_incident:
+          signature: "PUT /api/v1/incidents/{id} -> IncidentRead"
+          kind: call
+          direction: out
+        delete_incident:
+          signature: "DELETE /api/v1/incidents/{id} -> void"
+          kind: call
+          direction: out
+      spec:
+        interface: |
+          import functools
+          import os
+          from typing import Any
+          import httpx
+          from app.config import BACKEND_FASTAPI_PORT
+
+          class ApiError(Exception):
+              status_code: int | None
+              def __init__(self, message: str, status_code: int | None = None) -> None: ...
+
+          class ApiClient:
+              base_url: str
+              def __init__(self, base_url: str, client: httpx.Client | None = None) -> None: ...
+              def list_priorities(self) -> list[dict[str, Any]]: ...
+              def create_priority(self, payload: dict[str, Any]) -> dict[str, Any]: ...
+              def update_priority(self, item_id: int, payload: dict[str, Any]) -> dict[str, Any]: ...
+              def delete_priority(self, item_id: int) -> None: ...
+              def list_severities(self) -> list[dict[str, Any]]: ...
+              def create_severity(self, payload: dict[str, Any]) -> dict[str, Any]: ...
+              def update_severity(self, item_id: int, payload: dict[str, Any]) -> dict[str, Any]: ...
+              def delete_severity(self, item_id: int) -> None: ...
+              def list_incident_types(self) -> list[dict[str, Any]]: ...
+              def create_incident_type(self, payload: dict[str, Any]) -> dict[str, Any]: ...
+              def update_incident_type(self, item_id: int, payload: dict[str, Any]) -> dict[str, Any]: ...
+              def delete_incident_type(self, item_id: int) -> None: ...
+              def list_incidents(self, status: str | None = None) -> list[dict[str, Any]]: ...
+              def create_incident(self, payload: dict[str, Any]) -> dict[str, Any]: ...
+              def update_incident(self, item_id: int, payload: dict[str, Any]) -> dict[str, Any]: ...
+              def delete_incident(self, item_id: int) -> None: ...
+
+          @functools.lru_cache(maxsize=1)
+          def get_client() -> ApiClient: ...
+        contract: |
+          get_client(): base URL from the environment variable DISPATCH_API_URL, else
+          f"http://localhost:{BACKEND_FASTAPI_PORT}". app/config.py is generated from
+          settings.yaml and already exists; do not redefine the port.
+          ApiClient: strip a trailing "/" from base_url; when client is None create
+          httpx.Client(timeout=10.0, limits=httpx.Limits(max_keepalive_connections=0)): the
+          backend drops the connection after an unhandled error, so a reused connection would
+          make the next request fail. Every request uses the full URL base_url + path, so an
+          injected client needs no base_url of its own.
+          Paths, with NO trailing slash: /api/v1/priorities, /api/v1/severities,
+          /api/v1/incident-types, /api/v1/incidents, and /<id> under each for update (PUT) and
+          delete (DELETE). Create is POST with a JSON body; update is PUT with a JSON body.
+          list_incidents sends the query parameter status only when status is not None.
+          Delete expects 204 with an empty body and returns None without parsing JSON.
+          Errors: a response with status >= 400 raises ApiError(message, status_code) whose
+          message contains the response's JSON "detail" (as text; a 422 detail is a list) or,
+          if the body is not JSON, the response text or reason phrase. A transport failure
+          (httpx.HTTPError) raises ApiError with status_code None and a message that starts
+          "Cannot reach the backend at <base_url>".
+      verification:
+        node: |
+          - requests use the documented verbs and paths
+          - HTTP and transport errors become ApiError
+
+    incidents_view:
+      kind: module
+      file: app/incidents_view.py
+      defines: "Incidents section: status filter, table, create form, edit/delete form"
+      composed_of: [api_client, streamlit]
+      tier: 2
+      spec:
+        interface: |
+          import streamlit as st
+          from app.api_client import ApiClient, ApiError
+
+          STATUSES: list[str] = ["Active", "Stable", "Closed"]
+
+          def render(client: ApiClient) -> None: ...
+        contract: |
+          render draws, in this order:
+          1. st.subheader("Incidents").
+          2. st.selectbox("Status filter", ["All", *STATUSES], key="status_filter"); "All" calls
+             client.list_incidents(None), otherwise client.list_incidents(<status>).
+          3. If the list is empty, st.info("No incidents found."); otherwise st.dataframe of a list
+             of dicts with exactly the columns "ID", "Title", "Status", "Type", "Priority",
+             "Severity", "Description" (Type/Priority/Severity are the names from the nested
+             incident_type/priority/severity objects), hide_index=True, alt="Incidents".
+          4. st.subheader("New incident"). Load the incident types, priorities and severities. If
+             any of the three is empty, st.warning("Create at least one incident type, priority and
+             severity under Reference data first.") and no create form. Otherwise
+             st.form("create_incident_form") with:
+             text_input "Title" key="new_title"; text_area "Description" key="new_description";
+             selectbox "Type" key="new_type_id", "Priority" key="new_priority_id", "Severity"
+             key="new_severity_id" (each: options are the integer ids, format_func gives the name);
+             st.form_submit_button("Create incident", key="create_incident_submit").
+             On submit: if the stripped title is empty, st.error("Title is required.") and no
+             request. Otherwise client.create_incident({"title": stripped title,
+             "description": description, "status": "Active", "type_id": ..., "priority_id": ...,
+             "severity_id": ...}), flash "Incident created.", st.rerun().
+          5. If the listed incidents are not empty: st.subheader("Edit incident");
+             st.selectbox("Incident", options=[ids of the listed incidents], key="edit_id",
+             format_func showing "#<id> <title>"); then, for the selected id N,
+             st.form(f"edit_incident_form_{N}") with widgets prefilled from that incident:
+             text_input "Title" key=f"edit_title_{N}"; text_area "Description"
+             key=f"edit_description_{N}"; selectbox "Status" (STATUSES) key=f"edit_status_{N}";
+             selectbox "Type" key=f"edit_type_id_{N}", "Priority" key=f"edit_priority_id_{N}",
+             "Severity" key=f"edit_severity_id_{N}" (integer ids, names via format_func);
+             checkbox "Confirm deletion" key=f"confirm_delete_incident_{N}";
+             st.form_submit_button("Save changes", key="save_incident") and
+             st.form_submit_button("Delete incident", key="delete_incident").
+             Save: empty stripped title -> st.error("Title is required."), no request; otherwise
+             client.update_incident(N, {"title", "description" (the string, "" when blank),
+             "status", "type_id", "priority_id", "severity_id"}), flash "Incident updated.", rerun.
+             Delete: if the checkbox is not ticked, st.error("Tick Confirm deletion first.");
+             otherwise client.delete_incident(N), flash "Incident deleted.", rerun.
+          A None description from the API is shown as "".
+          Every ApiError (from loading or from a change) is shown with st.error(str(error)) and
+          must not propagate; after a failed load, return without drawing what depended on it.
+          render does not display the flash message (streamlit_app does).
+      verification:
+        node: |
+          - filter, create, update and delete call the client with the documented payloads
+
+    reference_view:
+      kind: module
+      file: app/reference_view.py
+      defines: "Reference data section: maintain priorities, severities and incident types"
+      composed_of: [api_client, streamlit]
+      tier: 2
+      spec:
+        interface: |
+          import streamlit as st
+          from app.api_client import ApiClient, ApiError
+
+          def render(client: ApiClient) -> None: ...
+        contract: |
+          render draws st.subheader("Reference data"), then
+          st.segmented_control("Resource", ["priorities", "severities", "incident_types"],
+          default="priorities", key="ref_resource", format_func showing "Priorities",
+          "Severities", "Incident types"); a None selection counts as "priorities". Let R be the
+          selected value. The client methods are list_priorities/create_priority/...,
+          list_severities/create_severity/..., list_incident_types/create_incident_type/....
+          1. Table: empty -> st.info("Nothing here yet."); otherwise st.dataframe (hide_index=True,
+             alt="Reference data") of dicts with columns "ID", "Name", "Description", "Enabled",
+             plus "Color" and "Order" for priorities and severities, or "Slug" for incident types.
+             Priorities and severities are sorted by view_order, then id.
+          2. st.form(f"create_ref_form_{R}") with: text_input "Name" key=f"{R}_new_name";
+             text_input "Description" key=f"{R}_new_description"; for priorities and severities only
+             text_input "Color" key=f"{R}_new_color" and number_input "Order" (integer, value=1,
+             min_value=0, step=1) key=f"{R}_new_view_order";
+             st.form_submit_button("Add", key=f"{R}_create").
+             On submit: empty stripped name -> st.error("Name is required."), no request. Otherwise
+             create with {"name": stripped, "description": description} plus {"color",
+             "view_order"} for priorities and severities; flash "Created <name>.", st.rerun().
+          3. If the list is not empty: st.selectbox("Edit entry", options=[ids], key=f"{R}_edit_id",
+             format_func giving the name); for the selected id N,
+             st.form(f"edit_ref_form_{R}_{N}") prefilled: text_input "Name"
+             key=f"{R}_edit_name_{N}"; text_input "Description" key=f"{R}_edit_description_{N}";
+             checkbox "Enabled" key=f"{R}_edit_enabled_{N}"; checkbox "Confirm deletion"
+             key=f"{R}_confirm_delete_{N}"; st.form_submit_button("Save", key=f"{R}_save") and
+             st.form_submit_button("Delete", key=f"{R}_delete").
+             Save: empty stripped name -> st.error("Name is required."); otherwise update(N,
+             {"name": stripped, "description": description, "enabled": bool}); flash "Saved <name>.",
+             rerun. Delete: unticked -> st.error("Tick Confirm deletion first."); otherwise
+             delete(N), flash "Deleted.", rerun.
+          The backend answers a duplicate name, or deleting an entry that incidents still use, with
+          409 and an explanatory message. Every ApiError (loading, create, update, delete) is shown
+          with st.error(str(error)), adding no text of its own, and must not propagate.
+          After a failed list load, return. A None description or color is shown as "".
+          render does not display the flash message (streamlit_app does).
+      verification:
+        node: |
+          - create, update and delete call the right client methods
+
+    streamlit_app:
+      kind: module
+      file: streamlit_app.py
+      defines: "Streamlit entrypoint: page setup, flash messages, section switch"
+      composed_of: [incidents_view, reference_view, api_client, streamlit]
+      tier: 3
+      ports:
+        render:
+          signature: "() -> void"
+          kind: call
+          direction: out
+      spec:
+        interface: |
+          import streamlit as st
+          from app import api_client, incidents_view, reference_view
+
+          def main() -> None: ...
+
+          main()
+        contract: |
+          main(): st.set_page_config(page_title="Dispatch", page_icon=":material/emergency:",
+          layout="wide"); st.title("Dispatch incident management"); if
+          st.session_state holds "flash", pop it and show st.success(message);
+          section = st.segmented_control("Section", ["Incidents", "Reference data"],
+          default="Incidents", key="section"); a None selection counts as "Incidents"; get the
+          client with api_client.get_client() (always through the module attribute, so tests can
+          replace it); call reference_view.render(client) or incidents_view.render(client).
+          Call main() at module level, unconditionally (no __main__ guard).
+      verification:
+        node: |
+          - the app runs, shows its title and switches sections
+
+    readme:
+      kind: doc
+      file: README.md
+      defines: "README.md: setup, run and test instructions for this frontend"
+      composed_of: [streamlit_app, requirements]
+      tier: 4
+      spec:
+        interface: |
+          Output: README.md at the component root, plain Markdown.
+        contract: |
+          Sections: title + one paragraph; Prerequisites (pip install -r requirements.txt, and the
+          backend running: from ../backend, `uvicorn app.main:app --port 8006`); Running the app
+          (`streamlit run streamlit_app.py --server.port 8506`, http://localhost:8506; the
+          DISPATCH_API_URL environment variable overrides the backend URL); Running tests
+          (`python -m pytest tests/`); Features (incidents; reference data).
+      verification:
+        node: |
+          - README.md has prerequisites, running, tests and features sections
+
+function:
+  calls:
+    - id: api_client_calls_backend_list_priorities
+      from: api_client.list_priorities
+      to: backend.list_priorities
+      contract:
+        consumer_requires: "GET /api/v1/priorities -> PriorityRead[]"
+        provider_guarantees: "GET /api/v1/priorities -> PriorityRead[]"
+    - id: api_client_calls_backend_create_priority
+      from: api_client.create_priority
+      to: backend.create_priority
+      contract:
+        consumer_requires: "POST /api/v1/priorities -> PriorityRead"
+        provider_guarantees: "POST /api/v1/priorities -> PriorityRead"
+    - id: api_client_calls_backend_update_priority
+      from: api_client.update_priority
+      to: backend.update_priority
+      contract:
+        consumer_requires: "PUT /api/v1/priorities/{id} -> PriorityRead"
+        provider_guarantees: "PUT /api/v1/priorities/{id} -> PriorityRead"
+    - id: api_client_calls_backend_delete_priority
+      from: api_client.delete_priority
+      to: backend.delete_priority
+      contract:
+        consumer_requires: "DELETE /api/v1/priorities/{id} -> void"
+        provider_guarantees: "DELETE /api/v1/priorities/{id} -> void"
+    - id: api_client_calls_backend_list_severities
+      from: api_client.list_severities
+      to: backend.list_severities
+      contract:
+        consumer_requires: "GET /api/v1/severities -> SeverityRead[]"
+        provider_guarantees: "GET /api/v1/severities -> SeverityRead[]"
+    - id: api_client_calls_backend_create_severity
+      from: api_client.create_severity
+      to: backend.create_severity
+      contract:
+        consumer_requires: "POST /api/v1/severities -> SeverityRead"
+        provider_guarantees: "POST /api/v1/severities -> SeverityRead"
+    - id: api_client_calls_backend_update_severity
+      from: api_client.update_severity
+      to: backend.update_severity
+      contract:
+        consumer_requires: "PUT /api/v1/severities/{id} -> SeverityRead"
+        provider_guarantees: "PUT /api/v1/severities/{id} -> SeverityRead"
+    - id: api_client_calls_backend_delete_severity
+      from: api_client.delete_severity
+      to: backend.delete_severity
+      contract:
+        consumer_requires: "DELETE /api/v1/severities/{id} -> void"
+        provider_guarantees: "DELETE /api/v1/severities/{id} -> void"
+    - id: api_client_calls_backend_list_incident_types
+      from: api_client.list_incident_types
+      to: backend.list_incident_types
+      contract:
+        consumer_requires: "GET /api/v1/incident-types -> IncidentTypeRead[]"
+        provider_guarantees: "GET /api/v1/incident-types -> IncidentTypeRead[]"
+    - id: api_client_calls_backend_create_incident_type
+      from: api_client.create_incident_type
+      to: backend.create_incident_type
+      contract:
+        consumer_requires: "POST /api/v1/incident-types -> IncidentTypeRead"
+        provider_guarantees: "POST /api/v1/incident-types -> IncidentTypeRead"
+    - id: api_client_calls_backend_update_incident_type
+      from: api_client.update_incident_type
+      to: backend.update_incident_type
+      contract:
+        consumer_requires: "PUT /api/v1/incident-types/{id} -> IncidentTypeRead"
+        provider_guarantees: "PUT /api/v1/incident-types/{id} -> IncidentTypeRead"
+    - id: api_client_calls_backend_delete_incident_type
+      from: api_client.delete_incident_type
+      to: backend.delete_incident_type
+      contract:
+        consumer_requires: "DELETE /api/v1/incident-types/{id} -> void"
+        provider_guarantees: "DELETE /api/v1/incident-types/{id} -> void"
+    - id: api_client_calls_backend_list_incidents
+      from: api_client.list_incidents
+      to: backend.list_incidents
+      contract:
+        consumer_requires: "GET /api/v1/incidents?status= -> IncidentRead[]"
+        provider_guarantees: "GET /api/v1/incidents?status= -> IncidentRead[]"
+    - id: api_client_calls_backend_create_incident
+      from: api_client.create_incident
+      to: backend.create_incident
+      contract:
+        consumer_requires: "POST /api/v1/incidents -> IncidentRead"
+        provider_guarantees: "POST /api/v1/incidents -> IncidentRead"
+    - id: api_client_calls_backend_update_incident
+      from: api_client.update_incident
+      to: backend.update_incident
+      contract:
+        consumer_requires: "PUT /api/v1/incidents/{id} -> IncidentRead"
+        provider_guarantees: "PUT /api/v1/incidents/{id} -> IncidentRead"
+    - id: api_client_calls_backend_delete_incident
+      from: api_client.delete_incident
+      to: backend.delete_incident
+      contract:
+        consumer_requires: "DELETE /api/v1/incidents/{id} -> void"
+        provider_guarantees: "DELETE /api/v1/incidents/{id} -> void"
+
+  exports:
+    - name: web_ui
+      kind: port
+      from: streamlit_app.render
+      signature: "() -> void"
+
+verification:
+  - node: api_client
+    backend: pytest
+    tests: tests/test_api_client.py
+  - node: incidents_view
+    backend: pytest
+    tests: tests/test_incidents_view.py
+  - node: reference_view
+    backend: pytest
+    tests: tests/test_reference_view.py
+  - node: streamlit_app
+    backend: pytest
+    tests: tests/test_streamlit_app.py

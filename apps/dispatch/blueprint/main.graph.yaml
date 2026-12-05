@@ -1,18 +1,11 @@
 # ── Unified Duality Graph Schema v2.1 — Integrated Profile (Graph of Graphs) ─
 # Migrated from graph-driven-workflow/apps/SPL/dispatch/system.yaml
-#
-# Backend-only app (no frontend component) — still uses `imports:` with a
-# single entry, so build_app.spl/integrate_system.spl (both generic over any
-# number of imported components, see docs/DEV/BUILD/README.md §12) work
-# unmodified. `main.graph.yaml`'s job here is thinner than apps/todo/'s: no
-# cross-component contract to verify (there is only one component), just the
-# system-level `applications:` view of the same backend's routes.
 domain: software/apps/dispatch
 target_languages: [python]
 comment: |
   Incident management core: reference data (priorities, severities, incident
   types) plus incident CRUD with 3 foreign-key relationships and status-based
-  filtering. Backend-only — no frontend component, unlike apps/todo/.
+  filtering. FastAPI backend plus a Streamlit web frontend.
 capstone: manage_incidents
 
 # Source of truth for id/version/domain_type — see
@@ -30,9 +23,13 @@ imports:
   - id: backend
     graph: ./backend.graph.yaml
     comment: |
-      FastAPI REST API at :8006, OpenAPI schema at /docs, CORS open (no
-      frontend origin to allow-list). The only component — this app has no
-      frontend, unlike apps/todo/main.graph.yaml's backend+frontend pair.
+      FastAPI REST API at :8006, OpenAPI schema at /docs, CORS open. Listed first:
+      build_app runs the acceptance tests against the first import.
+  - id: frontend
+    graph: ./frontend.graph.yaml
+    comment: |
+      Streamlit web UI at :8506. Calls the backend over HTTP from the Streamlit server
+      process; frontend.graph.yaml imports backend.graph.yaml to check its call contracts.
 
 # ── Port configuration (system-level, orchestration metadata) ────────────────
 # Single source of truth, same convention as apps/todo/blueprint/main.graph.yaml's
@@ -40,14 +37,15 @@ imports:
 # spl/tools.py's check_port_consistency() via integrate_system.spl.
 ports:
   backend: ${{ settings.BACKEND_FASTAPI_PORT }}
+  frontend: ${{ settings.FRONTEND_STREAMLIT_PORT }}
 
 form:
   nodes:
     dispatch_app_shell:
       kind: component
-      defines: "System integration shell: the backend API, exposed standalone (no frontend to compose with)"
+      defines: "System integration shell: Streamlit frontend at :8506 consuming the backend REST API at :8006"
       tier: 1
-      depends_on: [backend]
+      depends_on: [backend, frontend]
 
     readme:
       kind: doc
@@ -62,10 +60,12 @@ form:
           Must include, as Markdown sections:
           - Title + one-paragraph description (incident management core: reference data +
             incident CRUD with FK relationships)
-          - Architecture: single FastAPI backend at :8006, no frontend — one sentence, link to
-            the backend's own README.md for its own setup/run/test instructions
-          - Running the full system: build it from the app-graph repo root (`appgraph build apps/dispatch/blueprint/main.graph.yaml`), then start
-            the backend
+          - Architecture: FastAPI backend at :8006 and Streamlit frontend at :8506 that calls
+            it over HTTP; link to backend/README.md and frontend/README.md
+          - Running the full system: build it from the app-graph repo root (`appgraph build apps/dispatch/blueprint/main.graph.yaml`), then in one
+            terminal `cd apps/dispatch/backend && uvicorn app.main:app --port 8006`, in a second
+            `cd apps/dispatch/frontend && streamlit run streamlit_app.py --server.port 8506`,
+            and open http://localhost:8506
           - Applications: one line per application from this graph's `applications:` block
         content_outline: |
           # <App name>
@@ -88,16 +88,12 @@ function:
       from: dispatch_app_shell.main
       signature: "() -> void"
       comment: |
-        Single entry point. Serves the backend API. The system capstone — every
-        node in the backend component graph exists in service of this workflow.
+        Single entry point. Serves the web UI and the backend API. The system capstone —
+        every node in both component graphs exists in service of this workflow.
 
 # ── System-level applications ────────────────────────────────────────────────
-# All single-component here (only `backend` to draw from) — unlike apps/todo/,
-# where every application spans backend + frontend. Still declared at the
-# system level, not folded into backend.graph.yaml's own verification, to
-# match the established applications: convention and keep the acceptance-test
-# generation path (integrate_system.spl's system_applications()) identical
-# across both apps.
+# Acceptance tests exercise the backend over HTTP; the frontend's behaviour is covered
+# by its own component suite (Streamlit AppTest against a fake backend).
 applications:
 
   manage_priorities:
@@ -105,6 +101,7 @@ applications:
       - Full CRUD lifecycle on IncidentPriority reference data
     needs:
       backend: [api_routes]
+      frontend: [reference_view]
     tier: 1
     spec:
       user_story: |
@@ -124,6 +121,7 @@ applications:
       - Full CRUD lifecycle on IncidentSeverity reference data
     needs:
       backend: [api_routes]
+      frontend: [reference_view]
     tier: 1
     spec:
       user_story: |
@@ -143,6 +141,7 @@ applications:
       - Full CRUD lifecycle on IncidentType reference data, with auto-slugified name
     needs:
       backend: [api_routes]
+      frontend: [reference_view]
     tier: 1
     spec:
       user_story: |
@@ -163,6 +162,7 @@ applications:
       - List all incidents, or filter by status
     needs:
       backend: [api_routes]
+      frontend: [incidents_view]
     tier: 1
     spec:
       user_story: |
@@ -189,6 +189,7 @@ applications:
       - Open a new incident with type, priority, and severity references
     needs:
       backend: [api_routes]
+      frontend: [incidents_view]
     tier: 1
     spec:
       user_story: |
@@ -207,6 +208,7 @@ applications:
       - Update an incident's status, title, or description
     needs:
       backend: [api_routes]
+      frontend: [incidents_view]
     tier: 1
     spec:
       user_story: |
@@ -261,6 +263,7 @@ verification:
     tool: integrate_system.spl
     checks:
       - CORS headers present on all backend responses
+      - frontend component suite passes
       - all system applications pass acceptance tests against the live backend
     docs: |
       - README.md (product-level) — see the `readme` node above

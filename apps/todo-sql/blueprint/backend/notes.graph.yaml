@@ -1,0 +1,186 @@
+# ── Backend / notes feature ──────────────────────────────────────────
+domain: software/backend/fastapi
+comment: |
+  Notes: free-form entries (a note, an article or blog post, a video, a book, a link), personal or in a project.
+tech_profile: python_fastapi
+
+blueprint:
+  id: todo_sql_backend_notes
+  schema_version: "2.2"
+  graph_schema_version: "2.1"
+  domain_type: software
+  provenance: authored
+  parent_blueprint: null
+  lineage: []
+
+parts:
+  - ./app.graph.yaml
+
+form:
+  nodes:
+    migration_008:
+      kind: module
+      file: app/migrations/008_notes.sql
+      defines: "Migration 8: notes, their tags and an FTS5 index of notes"
+      composed_of: [sql_ddl, migration_007]
+      tier: 8
+      uses:
+        - {server: appgraph, tool: sql_schema, args: {directory: app/migrations, before: "008"}, as: "schema before this migration"}
+      spec:
+        interface: |
+          Output: plain SQL (SQLite dialect), NOT Python. Starts with the comment
+          "-- Notes: free-form entries of any kind. Runs after 007_search." and, on the next line, "-- Kinds: a note, an article or blog post, a video, a book, a link."
+          notes(id INTEGER PRIMARY KEY AUTOINCREMENT, owner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            project_id INTEGER REFERENCES projects(id) ON DELETE CASCADE (nullable: a personal note),
+            kind TEXT NOT NULL DEFAULT 'note' CHECK (kind IN ('note', 'article', 'video', 'book', 'link')),
+            title TEXT NOT NULL CHECK (length(trim(title)) > 0), body TEXT NOT NULL DEFAULT '',
+            url TEXT CHECK (url IS NULL OR url LIKE 'http://%' OR url LIKE 'https://%'), author TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now')))
+          INDEX notes_by_owner ON notes (owner_id, project_id); INDEX notes_by_project ON notes (project_id)
+          note_tags(note_id INTEGER NOT NULL REFERENCES notes(id) ON DELETE CASCADE, name TEXT NOT NULL COLLATE NOCASE
+            CHECK (length(trim(name)) > 0 AND instr(name, char(31)) = 0), PRIMARY KEY (note_id, name))
+          CREATE VIRTUAL TABLE note_search USING fts5(title, body, author, url, content = 'notes', content_rowid = 'id');
+          then INSERT INTO note_search (note_search) VALUES ('rebuild')
+          TRIGGER notes_search_insert AFTER INSERT ON notes; TRIGGER notes_search_delete AFTER DELETE ON notes;
+          TRIGGER notes_search_update AFTER UPDATE ON notes
+        contract: |
+          - the index is an external-content table: insert adds (rowid, title, body, author, url) of NEW; delete issues
+            INSERT INTO note_search (note_search, rowid, title, body, author, url) VALUES ('delete', OLD.id, OLD.title,
+            OLD.body, OLD.author, OLD.url); update does the delete for OLD and then the insert for NEW
+          - no BEGIN/COMMIT/PRAGMA: the runner owns the transaction
+      verification:
+        node: |
+          - a fresh database has the tables notes, note_tags and note_search and user_version 8
+          - a kind outside the five, a blank title and a url that is not http or https raise sqlite3.IntegrityError
+
+    note_schemas:
+      kind: concept
+      file: app/note_schemas.py
+      defines: "Pydantic models of notes: NoteCreate, NoteUpdate, Note, NotePage"
+      composed_of: [pydantic, task_schemas]
+      tier: 2
+      spec:
+        interface: |
+          Imports: from typing import Literal; from pydantic import BaseModel, ConfigDict, Field, field_validator;
+          from .task_schemas import _tags (strips, drops blanks and repeats ignoring case, at most 10 tags of 30
+          characters: ValueError past that)
+          NoteKind = Literal["note", "article", "video", "book", "link"]; KINDS = ("note", "article", "video", "book", "link")
+          NoteCreate(title: str (max 200), kind: NoteKind = "note", body: str = "" (max 20000), url: str | None = None,
+            author: str = "" (max 200), tags: list[str] = [], project_id: int | None = None)
+          NoteUpdate(title, kind, body, url, author, tags: every field optional, default None; extra fields refused)
+          Note(id: int, owner_id: int, owner_email: str, project_id: int | None, project_name: str | None, kind: NoteKind,
+            title: str, body: str, url: str | None, author: str, tags: list[str], created_at: str, updated_at: str,
+            can_edit: bool)
+          NotePage(total: int, items: list[Note])
+        contract: |
+          - title is stripped and a blank one is a ValueError (create and update); tags go through _tags
+          - url: None or blank text becomes None; otherwise it is stripped and must start with http:// or https://
+            (any case), contain no space and be at most 2000 characters, else ValueError. Create and update share this
+          - NoteUpdate: a field that is sent as null is a ValueError for title, kind, body, author and tags
+            (a mode="before" validator), but url may be null (it clears the address); extra="forbid" makes a project_id
+            (a note never changes project) a validation error
+
+    note_crud:
+      kind: module
+      file: app/note_crud.py
+      defines: "SQL for notes: who sees what, create, change, delete, filtered full-text search, tags in use"
+      composed_of: [migration_008, note_schemas]
+      tier: 9
+      spec:
+        interface: |
+          Imports: re, sqlite3; from .note_schemas import Note, NoteCreate, NotePage, NoteUpdate
+          get_note(db: sqlite3.Connection, user_id: int, note_id: int) -> Note | None          # None if not visible
+          project_role(db, user_id: int, project_id: int) -> str | None                        # None: not a member
+          create_note(db, user_id: int, item: NoteCreate) -> Note
+          update_note(db, user_id: int, note_id: int, change: NoteUpdate) -> Note
+          delete_note(db, note_id: int) -> None
+          search_notes(db, user_id: int, *, q: str = "", kind: str | None = None, tag: str | None = None,
+            project_id: int | None = None, personal: bool = False, limit: int = 20, offset: int = 0) -> NotePage
+          list_tags(db, user_id: int) -> list[str]
+        contract: |
+          - a comment names the tables: "tables: 008_notes (notes, note_tags, note_search), projects, project_members,
+            users"; plain SQL with named parameters (:me ...), no ORM
+          - visible: a note with project_id NULL whose owner_id is the user, or a note of a project the user is a member
+            of (LEFT JOIN project_members on project_id and user_id; any role, viewers too). Nothing else is ever
+            returned or changed through these functions
+          - rows join users (owner_email), LEFT JOIN projects (project_name); tags come from a group_concat of note_tags
+            names (ordered by name, separated by char(31)) split in Python; can_edit is true when the note's owner_id is
+            the user or the user's role in its project is owner or manager
+          - create_note inserts the note and its tags in one transaction (INSERT OR IGNORE of the tags into note_tags),
+            then returns it through get_note. update_note applies only the fields set in the change
+            (model_dump(exclude_unset=True), so url or author may be cleared), replaces the tags when tags are given, sets
+            updated_at = datetime('now'), and returns the note. delete_note deletes the row (its tags go with it)
+          - search_notes: a text query matches words against the note_search index (JOIN note_search f ON f.rowid = n.id
+            AND note_search MATCH :match): the words of q (\w+) become quoted FTS5 terms, every word must match and the
+            LAST word is a prefix ("a" "b"*); results then ordered by f.rank, n.id DESC; a q with no word characters
+            returns total 0 and no items. Without text, newest first (n.id DESC). Filters: personal=True keeps only notes
+            with project_id NULL; else project_id keeps that project's notes; kind; tag (a note_tags row with that
+            name, ignoring case). total counts all matches, then limit and offset apply
+          - list_tags: the distinct tag names on visible notes, ordered by name ignoring case
+
+    note_routes:
+      kind: module
+      file: app/note_routes.py
+      defines: "APIRouter /notes: list and search, tags, create, read, change, delete"
+      composed_of: [fastapi, note_crud, note_schemas, db_connection, auth_deps, user_schemas, project_deps]
+      tier: 10
+      ports:
+        list_notes:
+          signature: "GET /notes (q, kind, tag, project_id, personal, limit, offset) -> NotePage"
+          kind: call
+          direction: out
+        list_note_tags:
+          signature: "GET /notes/tags -> string[]"
+          kind: call
+          direction: out
+        create_note:
+          signature: "POST /notes (NoteCreate) -> Note"
+          kind: call
+          direction: out
+        update_note:
+          signature: "PATCH /notes/{id} (NoteUpdate) -> Note"
+          kind: call
+          direction: out
+        delete_note:
+          signature: "DELETE /notes/{id} -> 204"
+          kind: call
+          direction: out
+      spec:
+        interface: |
+          Imports: sqlite3; from fastapi import APIRouter, Depends, HTTPException, Query, Response, status;
+          from . import note_crud; from .auth_deps import get_current_user; from .database import get_db;
+          from .note_schemas import Note, NoteCreate, NoteKind, NotePage, NoteUpdate; from .project_deps import WRITERS;
+          from .user_schemas import User
+          router = APIRouter(prefix="/notes", tags=["notes"])
+          GET "" -> NotePage: q: str = Query("", max_length=200), kind: NoteKind | None, tag: str | None = Query(None,
+            max_length=30), project_id: int | None, personal: bool = False, limit: int = Query(20, ge=1, le=100),
+            offset: int = Query(0, ge=0)
+          GET "/tags" -> list[str]; POST "" (NoteCreate) -> Note, 201; GET "/{id}" -> Note;
+          PATCH "/{id}" (NoteUpdate) -> Note; DELETE "/{id}" -> 204
+        contract: |
+          - every route has user: User = Depends(get_current_user) (401 without a token) and db: sqlite3.Connection =
+            Depends(get_db); "/tags" is declared before "/{id}"
+          - POST with a project_id: note_crud.project_role is None -> 404 "Project not found"; a role not in WRITERS
+            (a viewer) -> 403 "Your role (viewer) does not allow this"; without a project_id anyone may add a personal note
+          - GET "/{id}" and the change routes: a note that note_crud.get_note does not return is 404 "Note not found" (a
+            private note is indistinguishable from none); PATCH and DELETE of a visible note whose can_edit is false are
+            403; a project note may be changed by its author and by the project's owners and managers
+          - DELETE returns Response(status_code=204)
+
+verification:
+  - node: migration_008
+    backend: pytest
+    tests: tests/test_migrations.py
+    needs: [db_connection]
+  - node: note_schemas
+    backend: pytest
+    tests: tests/test_notes.py
+    needs: [note_crud]
+  - node: note_crud
+    backend: pytest
+    tests: tests/test_notes.py
+    needs: [db_connection, api_routes, project_crud]
+  - node: note_routes
+    backend: pytest
+    tests: tests/test_notes.py
+    needs: [api_routes]

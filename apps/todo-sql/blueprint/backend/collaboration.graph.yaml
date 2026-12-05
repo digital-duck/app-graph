@@ -1,0 +1,305 @@
+# ── Backend / collaboration feature ─────────────────────────────────
+domain: software/backend/fastapi
+comment: |
+  Collaboration: comments on tasks and notes, and the history of who changed what in a project.
+tech_profile: python_fastapi
+
+blueprint:
+  id: todo_sql_backend_collaboration
+  schema_version: "2.2"
+  graph_schema_version: "2.1"
+  domain_type: software
+  provenance: authored
+  parent_blueprint: null
+  lineage: []
+
+parts:
+  - ./app.graph.yaml
+
+form:
+  nodes:
+    migration_009:
+      kind: module
+      file: app/migrations/009_collaboration.sql
+      defines: "Migration 9: comments and the activity history table"
+      composed_of: [sql_ddl, migration_008]
+      tier: 9
+      uses:
+        - {server: appgraph, tool: sql_schema, args: {directory: app/migrations, before: "009"}, as: "schema before this migration"}
+      spec:
+        interface: |
+          Output: plain SQL (SQLite dialect), NOT Python. Starts with the comment
+          "-- Collaboration: comments on tasks and notes, and the history of what changed in a project. Runs after 008_notes."
+          comments(id INTEGER PRIMARY KEY AUTOINCREMENT, task_id INTEGER REFERENCES tasks(id) ON DELETE CASCADE,
+            note_id INTEGER REFERENCES notes(id) ON DELETE CASCADE, author_id INTEGER NOT NULL REFERENCES users(id) ON
+            DELETE CASCADE, body TEXT NOT NULL CHECK (length(trim(body)) > 0), created_at TEXT NOT NULL DEFAULT
+            (datetime('now')), CHECK ((task_id IS NULL) <> (note_id IS NULL)))
+          INDEX comments_by_task (task_id); INDEX comments_by_note (note_id)
+          activity(id INTEGER PRIMARY KEY AUTOINCREMENT, project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE
+            CASCADE, actor_id INTEGER REFERENCES users(id) ON DELETE SET NULL, subject TEXT NOT NULL CHECK (subject IN
+            ('project', 'member', 'task', 'dependency', 'milestone', 'comment', 'note')), action TEXT NOT NULL CHECK
+            (action IN ('added', 'changed', 'removed')), summary TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT
+            (datetime('now'))); INDEX activity_by_project (project_id, id)
+        contract: |
+          - no triggers here (the history triggers are TEMP triggers in app/activity_triggers.sql); no
+            BEGIN/COMMIT/PRAGMA: the runner owns the transaction
+      verification:
+        node: |
+          - a fresh database has the tables comments and activity (user_version counts every migration)
+          - a comment on neither or on both a task and a note raises sqlite3.IntegrityError
+
+    activity_triggers:
+      kind: module
+      file: app/activity_triggers.sql
+      defines: "TEMP triggers that record who changed what"
+      composed_of: [sql_ddl, migration_009, migration_010]
+      tier: 11
+      uses:
+        - {server: appgraph, tool: sql_schema, args: {directory: app/migrations, before: "011"}, as: "schema the triggers watch"}
+      spec:
+        interface: |
+          Output: plain SQL (SQLite dialect). It starts with a comment saying it records who changed what, "into the
+          tables of 009_collaboration and 010_contacts". Otherwise only CREATE TEMP TRIGGER IF NOT EXISTS statements (and comments). Every
+          trigger is AFTER an event on a table of main (written ON main.<table>) and INSERTs into activity
+          (project_id, actor_id, subject, action, summary) with actor_id = (SELECT id FROM actor). Inside trigger
+          bodies table names are UNqualified. temp.actor is created by app/activity.py.
+        contract: |
+          Each trigger, its condition and the exact summary (NAME etc. are column values, quotes are literal ASCII
+          double quotes, → is U+2192):
+          - projects insert: subject 'project', action 'added', project_id NEW.id: created the project "NAME"
+          - projects update, only WHEN one of name, description, status, start_date, due_date differs (IS NOT):
+            'project','changed': "changed the project: " followed by the changed parts joined by ", " in this order:
+            renamed to "NEW_NAME" | description | status OLD → NEW | start DATE-or-cleared | due DATE-or-cleared
+            (build with CASE ... || and rtrim(..., ', ')); in every "status OLD → NEW" (projects and tasks) the
+            underscores of a status are shown as spaces (replace(status, '_', ' ')): status active → on hold
+          - project_members insert: 'member','added': added EMAIL as ROLE
+          - project_members update WHEN role differs: 'member','changed': changed EMAIL from OLD_ROLE to NEW_ROLE
+          - project_members delete WHEN EXISTS the project: 'member','removed': removed EMAIL
+          - tasks insert: 'task','added': added the task "TITLE"
+          - tasks update, only WHEN EXISTS the project (NEW.project_id) AND one of title, description, status, priority, assignee_id, due_date, milestone_id
+            differs: 'task','changed': changed the task "NEW_TITLE": followed by the changed parts joined by ", " in
+            this order: renamed from "OLD_TITLE" | description | status OLD → NEW | priority OLD → NEW |
+            assignee EMAIL-or-nobody | due DATE-or-cleared | milestone NAME-or-cleared
+          - tasks delete WHEN EXISTS the project: 'task','removed': deleted the task "TITLE"
+          - task_dependencies insert: 'dependency','added': made "TASK" wait for "OTHER"; delete:
+            'dependency','removed': "TASK" no longer waits for "OTHER". Both use INSERT ... SELECT from tasks t, tasks b
+            joined on the two ids, so that nothing is written when either task no longer exists; the delete one also
+            requires that the task's project EXISTS
+          - milestones insert: 'milestone','added': added the milestone "NAME"; update WHEN name or due_date differs:
+            'milestone','changed': changed the milestone "NEW_NAME"; delete WHEN EXISTS the project:
+            'milestone','removed': deleted the milestone "NAME"
+          - notes insert WHEN NEW.project_id IS NOT NULL: 'note','added': added the KIND "TITLE"; update WHEN
+            project_id is not null and one of title, kind, body, url, author differs: 'note','changed': changed the
+            NEW_KIND "NEW_TITLE"; delete WHEN project_id is not null and the project exists: 'note','removed':
+            deleted the KIND "TITLE"
+          - comments insert: 'comment','added': commented on "TITLE"; delete: 'comment','removed': deleted a comment
+            on "TITLE". The project and title come from the task or the note the comment is on (INSERT ... SELECT over
+            a UNION ALL of both), nothing for a note without a project, and for delete nothing unless the parent and its
+            project still exist. A comment's text never goes into a summary
+          - contacts insert WHEN NEW.project_id IS NOT NULL: 'contact','added': added the contact "NAME"; update WHEN
+            project_id is not null AND revision differs (nothing else is compared): 'contact','changed': changed the
+            contact "NEW_NAME"; delete WHEN project_id is not null and the project exists: 'contact','removed': deleted
+            the contact "NAME". No email, phone or address ever goes into a summary
+          - contact_tasks insert: 'contact','added': linked "CONTACT" to "TASK"; delete: 'contact','removed': unlinked
+            "CONTACT" from "TASK". contact_notes the same with the note's title, only for notes with a project. All four
+            use INSERT ... SELECT joining contacts with tasks or notes (nothing when either is gone); both delete ones
+            also require that the project EXISTS
+          - why the EXISTS conditions: while a project is deleted, rows are removed by ON DELETE CASCADE and tasks are
+            also UPDATED (members removed unassign them, deleted milestones clear milestone_id). None of that may write
+            history for a project that is already gone: the foreign key of activity would fail the whole delete
+          - DELETE of a project with assigned tasks, milestones, dependencies, comments and notes must succeed and leave
+            no activity rows
+
+    activity:
+      kind: module
+      file: app/activity.py
+      defines: "watch(): install the history triggers on a connection for the signed-in user"
+      composed_of: [python, sqlite, activity_triggers]
+      tier: 12
+      spec:
+        interface: |
+          Imports: sqlite3; from pathlib import Path
+          watch(db: sqlite3.Connection, user_id: int) -> None
+        contract: |
+          - a module docstring says it installs the history triggers of activity_triggers.sql
+          - reads activity_triggers.sql (same folder as this file) once, at import
+          - watch runs, with db.executescript: "CREATE TEMP TABLE IF NOT EXISTS actor (id INTEGER NOT NULL);",
+            "DELETE FROM temp.actor;", an INSERT of int(user_id) into temp.actor, then the triggers script. It may be
+            called again on the same connection (the user is replaced, the triggers are not duplicated)
+
+    activity_schemas:
+      kind: concept
+      file: app/activity_schemas.py
+      defines: "Pydantic models: Activity and ActivityPage"
+      composed_of: [pydantic, python]
+      tier: 1
+      spec:
+        interface: |
+          ActivitySubject = Literal["project", "member", "task", "dependency", "milestone", "comment", "note", "contact"]
+          ActivityAction = Literal["added", "changed", "removed"]
+          Activity(id: int, actor_email: str | None, subject: ActivitySubject, action: ActivityAction, summary: str,
+            created_at: str)
+          ActivityPage(items: list[Activity], more: bool)     # newest first; more: older entries exist
+
+    activity_crud:
+      kind: module
+      file: app/activity_crud.py
+      defines: "Read a project's history"
+      composed_of: [migration_009, activity_schemas]
+      tier: 10
+      spec:
+        interface: |
+          Imports: sqlite3; from .activity_schemas import Activity, ActivityPage
+          list_activity(db: sqlite3.Connection, project_id: int, limit: int = 30, before: int | None = None) -> ActivityPage
+        contract: |
+          - a comment names the tables: "reads: activity (009_collaboration), users"
+          - LEFT JOIN users for actor_email; WHERE project_id and (before is None or id < before); ORDER BY id DESC;
+            read limit + 1 rows: more is true when the extra one exists, and only limit are returned
+
+    activity_routes:
+      kind: module
+      file: app/activity_routes.py
+      defines: "GET /projects/{project_id}/activity"
+      composed_of: [fastapi, activity_crud, activity_schemas, db_connection, project_deps]
+      tier: 11
+      ports:
+        list_activity:
+          signature: "GET /projects/{project_id}/activity (limit, before) -> ActivityPage"
+          kind: call
+          direction: out
+      spec:
+        interface: |
+          Imports: sqlite3; from fastapi import APIRouter, Depends, Query; from . import activity_crud; from
+          .activity_schemas import ActivityPage; from .database import get_db; from .project_deps import Access, get_access
+          router = APIRouter(tags=["activity"])        # no prefix
+          GET "/projects/{project_id}/activity" -> ActivityPage: limit: int = Query(30, ge=1, le=100),
+            before: int | None = Query(None, ge=1), access: Access = Depends(get_access), db = Depends(get_db)
+        contract: |
+          - any member may read, viewers too; 404 for a non-member; passes access.project.id, limit and before to
+            activity_crud.list_activity
+
+    comment_schemas:
+      kind: concept
+      file: app/comment_schemas.py
+      defines: "Pydantic models: CommentCreate, Comment, CommentList"
+      composed_of: [pydantic, python]
+      tier: 1
+      spec:
+        interface: |
+          CommentCreate(body: str, at most 4000 characters)
+          Comment(id: int, author_id: int, author_email: str, body: str, created_at: str, can_delete: bool)
+          CommentList(can_write: bool, items: list[Comment])     # oldest first
+        contract: |
+          - body is stripped; a blank one is a ValueError
+
+    comment_crud:
+      kind: module
+      file: app/comment_crud.py
+      defines: "SQL for comments on a task or a note"
+      composed_of: [migration_009, comment_schemas]
+      tier: 10
+      spec:
+        interface: |
+          Imports: sqlite3; from typing import Literal; from .comment_schemas import Comment, CommentList
+          Target = Literal["task_id", "note_id"]
+          list_comments(db, target: Target, target_id: int, me: int, can_write: bool, moderator: bool) -> CommentList
+          add_comment(db, target: Target, target_id: int, me: int, body: str, moderator: bool) -> Comment
+          author_of(db, target: Target, target_id: int, comment_id: int) -> int | None
+          delete_comment(db, comment_id: int) -> None
+        contract: |
+          - a comment names the tables: "tables: 009_collaboration (comments), users"; callers have already checked
+            access; target is one of the two column names and the only thing formatted into SQL
+          - rows join users for author_email; list is ordered by id; can_delete = can_write and (moderator or the
+            comment's author is me); the CommentList carries can_write
+          - add_comment inserts in a transaction (with db:) and returns the new comment (can_delete true)
+          - author_of returns None unless the comment is on exactly that target; delete_comment deletes in a transaction
+
+    comment_routes:
+      kind: module
+      file: app/comment_routes.py
+      defines: "List, add and delete comments of a task or a note"
+      composed_of: [fastapi, comment_crud, comment_schemas, note_crud, task_crud, project_deps, auth_deps, user_schemas, db_connection]
+      tier: 12
+      ports:
+        list_task_comments:
+          signature: "GET /projects/{project_id}/tasks/{task_id}/comments -> CommentList"
+          kind: call
+          direction: out
+        add_task_comment:
+          signature: "POST /projects/{project_id}/tasks/{task_id}/comments (CommentCreate) -> Comment"
+          kind: call
+          direction: out
+        delete_task_comment:
+          signature: "DELETE /projects/{project_id}/tasks/{task_id}/comments/{comment_id} -> 204"
+          kind: call
+          direction: out
+        list_note_comments:
+          signature: "GET /notes/{note_id}/comments -> CommentList"
+          kind: call
+          direction: out
+        add_note_comment:
+          signature: "POST /notes/{note_id}/comments (CommentCreate) -> Comment"
+          kind: call
+          direction: out
+        delete_note_comment:
+          signature: "DELETE /notes/{note_id}/comments/{comment_id} -> 204"
+          kind: call
+          direction: out
+      spec:
+        interface: |
+          Imports: sqlite3; from dataclasses import dataclass; from fastapi import APIRouter, Depends, HTTPException,
+          Response, status; from . import comment_crud, note_crud, task_crud; from .auth_deps import get_current_user;
+          from .comment_schemas import Comment, CommentCreate, CommentList; from .database import get_db; from
+          .project_deps import MANAGERS, WRITERS, Access, get_access; from .user_schemas import User
+          router = APIRouter(tags=["comments"])      # no prefix
+          GET, POST (201) "/projects/{project_id}/tasks/{task_id}/comments"; DELETE (204) the same plus "/{comment_id}"
+          GET, POST (201) "/notes/{note_id}/comments"; DELETE (204) the same plus "/{comment_id}"
+        contract: |
+          - task thread: access = Depends(get_access) (404 for non-members); task_crud.get_task(db, access.project.id,
+            task_id) raises 404 for a task of another project; can_write = role in WRITERS; moderator = role in MANAGERS
+          - note thread: user = Depends(get_current_user); note = note_crud.get_note(db, user.id, note_id), None -> 404
+            "Note not found". A note with project_id None (only its owner sees it): can_write and moderator true.
+            Otherwise role = note_crud.project_role(db, user.id, note.project_id); can_write = role in WRITERS,
+            moderator = role in MANAGERS
+          - list: comment_crud.list_comments(...). add: not can_write -> 403 "Viewers cannot comment", else add_comment
+          - delete: comment_crud.author_of(...) None -> 404 "Comment not found"; unless can_write and (moderator or the
+            author is the user) -> 403; else delete_comment and Response(status_code=204)
+          - a blank or over-long body is 422 (the schema does it)
+
+verification:
+  - node: migration_009
+    backend: pytest
+    tests: tests/test_migrations.py
+    needs: [db_connection]
+  - node: activity_triggers
+    backend: pytest
+    tests: tests/test_collaboration.py
+    needs: [activity, activity_routes, comment_routes, api_routes]
+  - node: activity
+    backend: pytest
+    tests: tests/test_collaboration.py
+    needs: [activity_routes, comment_routes, api_routes]
+  - node: activity_schemas
+    backend: pytest
+    tests: tests/test_collaboration.py
+    needs: [activity_routes, comment_routes, api_routes]
+  - node: activity_crud
+    backend: pytest
+    tests: tests/test_collaboration.py
+    needs: [activity_routes, comment_routes, api_routes]
+  - node: activity_routes
+    backend: pytest
+    tests: tests/test_collaboration.py
+    needs: [comment_routes, api_routes]
+  - node: comment_schemas
+    backend: pytest
+    tests: tests/test_collaboration.py
+    needs: [comment_routes, activity_routes, api_routes]
+  - node: comment_crud
+    backend: pytest
+    tests: tests/test_collaboration.py
+    needs: [comment_routes, activity_routes, api_routes]
+  - node: comment_routes
+    backend: pytest
+    tests: tests/test_collaboration.py
+    needs: [activity_routes, api_routes]

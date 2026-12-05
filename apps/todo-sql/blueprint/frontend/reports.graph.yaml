@@ -1,0 +1,142 @@
+# ── Frontend / reports feature ───────────────────────────────────────
+domain: software/frontend/vue
+tech_profile: vue_typescript
+
+blueprint:
+  id: todo_sql_frontend_reports
+  schema_version: "2.2"
+  graph_schema_version: "2.1"
+  domain_type: software
+  provenance: authored
+  parent_blueprint: null
+  lineage: []
+
+parts:
+  - ./app.graph.yaml
+
+form:
+  nodes:
+    report_api:
+      kind: module
+      file: src/reportsApi.ts
+      defines: "TypeScript wrappers for the backend's report endpoints"
+      composed_of: [typescript, http_client, task_api, task_dates]
+      tier: 4
+      ports:
+        project_report:
+          signature: "GET /projects/{project_id}/report (today: date) -> ProjectReport"
+          kind: call
+          direction: out
+        projects_progress:
+          signature: "GET /reports/projects (today: date) -> ProjectProgress[]"
+          kind: call
+          direction: out
+      spec:
+        interface: |
+          import { today } from './dates'; import { request } from './http'; import type { TaskStatus } from './tasksApi'
+          export interface OverdueTask { id: number; title: string; due_date: string; priority: number;
+            assignee_email: string | null }
+          export interface Workload { assignee_id: number | null; email: string | null; open: number; done: number }
+          export interface MilestoneProgress { id: number; name: string; due_date: string | null; task_count: number;
+            done_count: number; overdue: boolean }
+          export interface BurndownPoint { date: string; remaining: number }
+          export interface ProjectReport { total: number; percent_done: number; by_status: Record<TaskStatus, number>;
+            blocked: number; overdue: OverdueTask[]; workload: Workload[]; milestones: MilestoneProgress[];
+            burndown: BurndownPoint[]; untracked: number }
+          export interface ProjectProgress { project_id: number; name: string; status: string; total: number;
+            done: number; overdue: number; percent_done: number }
+          export function getProjectReport(projectId: number): Promise<ProjectReport>
+          export function getProjectsProgress(): Promise<ProjectProgress[]>
+        contract: |
+          - GET /projects/{projectId}/report?today=DATE and GET /reports/projects?today=DATE, where DATE is today()
+            (the viewer's own local date, from ./dates), written into the URL exactly like that
+
+    burndown_chart:
+      kind: component
+      file: src/components/BurndownChart.vue
+      defines: "SVG line chart of tasks remaining per day"
+      composed_of: [vuejs, typescript, report_api]
+      depends_on: [tasks_css]
+      tier: 5
+      spec:
+        interface: |
+          - props: { points: BurndownPoint[] }   (import type { BurndownPoint } from '../reportsApi')
+        contract: |
+          - NO <style> block; with no points: <p class="empty burndown-empty">Not enough history for a burndown yet.</p>
+            and no svg
+          - otherwise <figure class="burndown"> with <svg class="burndown-chart"> (viewBox "0 0 600 160", role="img",
+            preserveAspectRatio="none", aria-label "Tasks remaining, FIRST to LAST: from A to B" with the first and
+            last dates and remaining values) holding <polyline class="burndown-line" fill="none"> and a
+            <figcaption class="burndown-caption muted"> of <span class="burndown-from"> (first date),
+            <span class="burndown-peak"> "most remaining: N" and <span class="burndown-to"> (last date)
+          - peak N = the largest remaining value, at least 1 (so an all-zero line is flat)
+          - the polyline's points attribute has "x,y" for each point joined by spaces, with padding 8: x = 8 + i *
+            (600 - 16) / (count - 1), or 300 for a single point; y = 160 - 8 - remaining * (160 - 16) / peak; each
+            number rounded to one decimal (Math.round(v * 10) / 10), so 4,2,0 gives "8,8 300,80 592,152"
+
+    report_panel:
+      kind: component
+      file: src/components/ReportPanel.vue
+      defines: "A project's report: progress, counts, burndown, overdue tasks, workload, milestones"
+      composed_of: [vuejs, typescript, report_api, burndown_chart, task_api]
+      depends_on: [tasks_css, projects_css]
+      tier: 6
+      spec:
+        interface: |
+          - props: { projectId: number; revision?: number }   (revision changes whenever the project's tasks do)
+          - imports { getProjectReport } and type ProjectReport from '../reportsApi', { STATUS_NAMES, STATUSES } from
+            '../tasksApi', BurndownChart from './BurndownChart.vue'
+        contract: |
+          - NO <style> block; <section class="panel report-panel">, h2 "Report"
+          - loads getProjectReport(projectId) on mount and again whenever revision changes; a failure shows
+            p.page-error role="alert" "Could not load the report."; p.muted "Loading…" until the first load settles;
+            p.empty "Nothing to report yet." when total is 0
+          - div.report-progress: <progress class="progress-bar" max="100" :value="percent_done" aria-label
+            "N% done"> and span.report-percent "N% done"
+          - ul.report-counts of li.report-count: one per status with data-status, "<strong>N</strong> Name" using
+            STATUS_NAMES; then li.report-count.report-blocked "<strong>blocked</strong> Blocked"; then
+            li.report-count.report-overdue-count (also class overdue when there are overdue tasks) "<strong>count of
+            the overdue list</strong> Overdue"
+          - h3.report-heading "Burndown" and <BurndownChart :points="burndown">; when untracked > 0 a p.muted.
+            report-untracked "N finished task(s) from before finish times were recorded is/are left out." (singular
+            "task ... is" for 1, plural "tasks ... are")
+          - only when non-empty: h3.report-heading "Overdue" and ul.rows.report-overdue of li.row: div.row-main with
+            span.task-title and span.muted " · EMAIL or unassigned", then span.overdue "Overdue DATE"; h3 "Workload"
+            and ul.rows.report-workload of li.row: span.row-main (email, or "Unassigned") and span.muted "N open · M
+            done"; h3 "Milestones" and ul.rows.report-milestones of li.row: span.row-main with the name and, if it has a
+            due date, a span.muted " · due DATE"; span.overdue "Overdue" when overdue; span.muted "N of M done"
+
+    reports_view:
+      kind: component
+      file: src/views/ReportsView.vue
+      defines: "Reports page: every project's progress"
+      composed_of: [vuejs, vue_router, typescript, report_api, project_api]
+      depends_on: [projects_css, tasks_css]
+      tier: 6
+      spec:
+        interface: |
+          - no props; this file is in src/views/: imports { getProjectsProgress } and type ProjectProgress from
+            '../reportsApi', { STATUS_LABELS } and type ProjectStatus from '../projectsApi', { RouterLink } from 'vue-router'
+        contract: |
+          - NO <style> block; <main class="page"> with h1 "Reports" and one .panel
+          - loads on mount; p.page-error role="alert" "Could not load the reports. Is the backend running?" on failure
+            (and then no empty text); p.muted "Loading…"; p.empty "No projects yet." when there are none
+          - ul.rows.report-projects of li.row.report-project: div.row-main with a RouterLink.project-link to
+            { name: 'project', params: { id: project_id } } (the name) and span.muted " · STATUS" (STATUS_LABELS of
+            the status, else the raw status); <progress class="progress-bar" max="100" :value="percent_done"
+            aria-label "NAME: N% done">; span.muted.report-done "N of M done"; and, only when overdue > 0,
+            span.overdue.report-overdue-badge "N overdue"
+
+verification:
+  - node: report_api
+    backend: vitest
+    tests: tests/reportsApi.spec.ts
+  - node: burndown_chart
+    backend: vitest
+    tests: tests/BurndownChart.spec.ts
+  - node: report_panel
+    backend: vitest
+    tests: tests/ReportPanel.spec.ts
+  - node: reports_view
+    backend: vitest
+    tests: tests/ReportsView.spec.ts

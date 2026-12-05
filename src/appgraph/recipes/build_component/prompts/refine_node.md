@@ -10,3 +10,6 @@ FEEDBACK:
 {{in_feedback}}
 
 Output the revised code only. No preamble. No commentary.
+
+You have no tools and cannot read files or search: everything you may rely on is in this message.
+Never reply with a tool call.

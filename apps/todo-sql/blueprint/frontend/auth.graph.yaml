@@ -1,0 +1,128 @@
+# ── Frontend / auth feature ──────────────────────────────────────────────────
+# Recreated from apps/fullstack's auth_store and LoginForm, on a session module and a routed view.
+domain: software/frontend/vue
+tech_profile: vue_typescript
+
+blueprint:
+  id: todo_sql_frontend_auth
+  schema_version: "2.2"
+  graph_schema_version: "2.1"
+  domain_type: software
+  provenance: authored
+  parent_blueprint: null
+  lineage: []
+
+parts:
+  - ./app.graph.yaml
+
+form:
+  nodes:
+    session:
+      kind: module
+      file: src/session.ts
+      defines: "The signed-in session: the access token, reactive and kept in localStorage"
+      composed_of: [vuejs, typescript]
+      tier: 1
+      spec:
+        interface: |
+          export const sessionToken            // readonly ref<string | null>
+          export function startSession(value: string): void
+          export function endSession(): void
+        contract: |
+          - localStorage key 'pm.token', read once when the module loads
+          - no imports of other app modules, no fetch calls
+
+    auth_api:
+      kind: module
+      file: src/authApi.ts
+      defines: "TypeScript wrappers for the backend's /auth endpoints"
+      composed_of: [typescript, http_client]
+      tier: 3
+      ports:
+        registration_status:
+          signature: "GET /auth/status -> RegistrationStatus"
+          kind: call
+          direction: out
+        register_user:
+          signature: "POST /auth/register (email: string, password: string; bearer of an admin after the first) -> User"
+          kind: call
+          direction: out
+        login_user:
+          signature: "POST /auth/login (email: string, password: string) -> Token"
+          kind: call
+          direction: out
+        current_user:
+          signature: "GET /auth/me (bearer) -> User"
+          kind: call
+          direction: out
+        list_users:
+          signature: "GET /auth/users (admin bearer) -> User[]"
+          kind: call
+          direction: out
+      spec:
+        interface: |
+          import { request } from './http'
+          export interface User { id: number; email: string; is_admin: boolean }
+          export interface Token { access_token: string; token_type: string }
+          export interface RegistrationStatus { open: boolean }
+          export function registrationStatus(): Promise<RegistrationStatus>
+          export function listUsers(): Promise<User[]>
+          export function register(email: string, password: string): Promise<User>
+          export function login(email: string, password: string): Promise<Token>
+          export function fetchCurrentUser(): Promise<User>
+        contract: |
+          - register and login POST JSON {email, password} to '/auth/register' and '/auth/login'
+          - registrationStatus is exactly request('/auth/status'), listUsers exactly request('/auth/users'),
+            fetchCurrentUser exactly request('/auth/me'): one argument, no init object
+          - no session changes here
+
+    auth_css:
+      kind: module
+      file: src/styles/auth.css
+      defines: "Sign-in card and form"
+      composed_of: [css, tokens_css]
+      tier: 2
+      spec:
+        interface: |
+          Output: plain CSS only, all values from tokens.css variables.
+          Classes: .auth-app, .auth-form, .auth-note, .auth-error, .auth-switch
+        contract: |
+          - centred card, max width about 24rem; labels above full-width inputs
+
+    login_view:
+      kind: component
+      file: src/views/LoginView.vue
+      defines: "Sign-in and registration page"
+      composed_of: [vuejs, vue_router, typescript, auth_api, session, http_client]
+      depends_on: [auth_css]
+      tier: 4
+      spec:
+        interface: |
+          - no props; uses useRoute and useRouter
+          - imports { login, register, registrationStatus } from '../authApi', { ApiError } from '../http',
+            { startSession } from '../session'
+        contract: |
+          - NO <style> block; root <main class="auth-app">; <h1> and submit button read "Sign in" or
+            "Create account"
+          - <form class="auth-form">: labelled inputs type=email and type=password; submit
+            (.button-primary) disabled while busy or either is empty
+          - on mount asks registrationStatus(); while open the form starts in "Create account" mode with
+            an .auth-note saying this first account becomes the administrator, and a type="button"
+            .auth-switch button toggles the mode and clears the error; when closed there is no switch
+          - registering calls register then login; success: startSession(access_token), then
+            router.replace(query.redirect if it starts with '/' and not '//', else '/projects')
+          - errors in .auth-error (role="alert") by ApiError status: 401 "Wrong email or password.",
+            403 "Registration is closed. Ask an admin for an account.",
+            409 "That email is already registered.", 422 about valid email and password length,
+            otherwise "Could not reach the server."
+
+verification:
+  - node: session
+    backend: vitest
+    tests: tests/session.spec.ts
+  - node: auth_api
+    backend: vitest
+    tests: tests/authApi.spec.ts
+  - node: login_view
+    backend: vitest
+    tests: tests/LoginView.spec.ts

@@ -16,7 +16,7 @@ import subprocess
 import sys
 import tempfile
 
-PY_PROFILES = ("python_fastapi", "python_library", "curriculum", "python_package")
+PY_PROFILES = ("python_fastapi", "python_library", "curriculum", "python_package", "python_streamlit")
 
 
 def no_tests(message, returncode):

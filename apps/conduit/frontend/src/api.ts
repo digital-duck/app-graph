@@ -101,7 +101,7 @@ async function requestVoid(path: string, method: string, token: string): Promise
   await ensureOk(response)
 }
 
-function buildQuery(params?: Record<string, string | number | undefined>): string {
+function buildQuery(params?: ArticleQueryParams | PaginationParams): string {
   if (!params) return ''
   const search = new URLSearchParams()
   for (const [key, value] of Object.entries(params)) {

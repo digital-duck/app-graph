@@ -1,5 +1,6 @@
+<!-- src/components/RecipeForm.vue -->
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { onMounted, ref } from 'vue'
 import { createRecipe, updateRecipe } from '../api'
 import type { Recipe, RecipeIngredient } from '../api'
 
@@ -12,62 +13,83 @@ const emit = defineEmits<{
   cancelled: []
 }>()
 
-const name = ref('')
-const description = ref('')
-const newIngredient = ref({ quantity: '', unit: '', food: '', note: '' })
+const emptyIngredient = () => ({ quantity: '', unit: '', food: '', note: '' })
+
+const name = ref<string>('')
+const description = ref<string>('')
+const newIngredient = ref<{ quantity: string; unit: string; food: string; note: string }>(emptyIngredient())
 const ingredients = ref<RecipeIngredient[]>([])
 const steps = ref<Array<{ title: string; text: string }>>([])
 
 onMounted(() => {
-  if (props.recipe) {
-    name.value = props.recipe.name
-    description.value = props.recipe.description ?? ''
-    ingredients.value = props.recipe.recipe_ingredient.map(i => ({ ...i }))
-    steps.value = props.recipe.recipe_instructions.map(s => ({ title: s.title, text: s.text }))
-  }
+  if (!props.recipe) return
+  name.value = props.recipe.name
+  description.value = props.recipe.description ?? ''
+  ingredients.value = props.recipe.recipe_ingredient.map((ingredient) => ({ ...ingredient }))
+  steps.value = props.recipe.recipe_instructions.map(({ title, text }) => ({ title, text }))
 })
 
-function addIngredient() {
-  const { quantity, unit, food, note } = newIngredient.value
-  ingredients.value.push({
-    quantity: quantity ? Number(quantity) : null,
-    unit: unit || null,
-    food: food || null,
-    note: note || null,
-    display: [quantity, unit, food].filter(Boolean).join(' '),
-  })
-  newIngredient.value = { quantity: '', unit: '', food: '', note: '' }
+function addIngredient(): void {
+  const quantityText = newIngredient.value.quantity.trim()
+  const quantity = quantityText ? Number(quantityText) : null
+  // The API only stores numeric quantities, so reject text such as "1/2" rather than silently dropping it
+  if (quantity !== null && !Number.isFinite(quantity)) {
+    alert('Quantity must be a number')
+    return
+  }
+  const unit = newIngredient.value.unit.trim() || null
+  const food = newIngredient.value.food.trim() || null
+  const note = newIngredient.value.note.trim() || null
+  const measure = [quantity, unit, food].filter((part) => part !== null).join(' ')
+  const display = [measure, note ? `(${note})` : ''].filter(Boolean).join(' ')
+  ingredients.value.push({ quantity, unit, food, note, display })
+  newIngredient.value = emptyIngredient()
 }
 
-function addStep() {
-  steps.value.push({ title: '', text: '' })
-}
-
-function removeIngredient(index: number) {
+function removeIngredient(index: number): void {
   ingredients.value.splice(index, 1)
 }
 
-function removeStep(index: number) {
+function addStep(): void {
+  steps.value.push({ title: '', text: '' })
+}
+
+function removeStep(index: number): void {
   steps.value.splice(index, 1)
 }
 
-async function submit() {
+function editedFields(): Partial<Recipe> {
+  return {
+    name: name.value,
+    description: description.value,
+    recipe_ingredient: ingredients.value,
+    recipe_instructions: steps.value,
+  }
+}
+
+async function saveNewRecipe(): Promise<string> {
+  const slug = await createRecipe(name.value)
+  if (description.value || ingredients.value.length || steps.value.length) {
+    await updateRecipe(slug, { slug, ...editedFields() })
+  }
+  return slug
+}
+
+async function saveExistingRecipe(recipe: Recipe): Promise<string> {
+  const result = await updateRecipe(recipe.slug, { ...recipe, ...editedFields() })
+  return result.slug
+}
+
+async function submit(): Promise<void> {
   if (!name.value.trim()) {
     alert('Name is required')
     return
   }
-
-  if (props.recipe === null) {
-    const slug = await createRecipe(name.value)
+  try {
+    const slug = props.recipe ? await saveExistingRecipe(props.recipe) : await saveNewRecipe()
     emit('saved', slug)
-  } else {
-    const result = await updateRecipe(props.recipe.slug, {
-      name: name.value,
-      description: description.value,
-      recipe_ingredient: ingredients.value,
-      recipe_instructions: steps.value.map((s, i) => ({ id: String(i), ...s })),
-    })
-    emit('saved', result.slug)
+  } catch (error) {
+    alert(`Failed to save recipe: ${error instanceof Error ? error.message : String(error)}`)
   }
 }
 </script>
@@ -78,7 +100,6 @@ async function submit() {
       <label>Name</label>
       <input v-model="name" type="text" required />
     </div>
-
     <div class="field">
       <label>Description</label>
       <textarea v-model="description" rows="3" />
@@ -86,9 +107,12 @@ async function submit() {
 
     <section class="ingredients">
       <h3>Ingredients</h3>
-      <div v-for="(ing, i) in ingredients" :key="i" class="ingredient-row">
-        <span>{{ ing.quantity }} {{ ing.unit }} {{ ing.food }}<template v-if="ing.note"> ({{ ing.note }})</template></span>
-        <button type="button" @click="removeIngredient(i)">Remove</button>
+      <div v-for="(ingredient, index) in ingredients" :key="index" class="ingredient-row">
+        <span>
+          {{ ingredient.quantity }} {{ ingredient.unit }} {{ ingredient.food }}
+          <template v-if="ingredient.note">({{ ingredient.note }})</template>
+        </span>
+        <button type="button" @click="removeIngredient(index)">Remove</button>
       </div>
       <div class="new-ingredient">
         <input v-model="newIngredient.quantity" placeholder="Quantity" />
@@ -101,10 +125,10 @@ async function submit() {
 
     <section class="steps">
       <h3>Steps</h3>
-      <div v-for="(step, i) in steps" :key="i" class="step-row">
-        <input v-model="step.title" :placeholder="`Step ${i + 1} title`" />
-        <textarea v-model="step.text" :placeholder="`Step ${i + 1} instructions`" rows="3" />
-        <button type="button" @click="removeStep(i)">Remove</button>
+      <div v-for="(step, index) in steps" :key="index" class="step-row">
+        <input v-model="step.title" :placeholder="`Step ${index + 1} title`" />
+        <textarea v-model="step.text" :placeholder="`Step ${index + 1} instructions`" />
+        <button type="button" @click="removeStep(index)">Remove</button>
       </div>
       <button type="button" @click="addStep">Add step</button>
     </section>
@@ -117,69 +141,29 @@ async function submit() {
 </template>
 
 <style scoped>
-form {
-  display: flex;
-  flex-direction: column;
-  gap: 1rem;
-}
-
-.field {
+.field,
+.step-row {
   display: flex;
   flex-direction: column;
   gap: 0.25rem;
-}
-
-.field label {
-  font-weight: 600;
-}
-
-input,
-textarea {
-  padding: 0.4rem 0.6rem;
-  border: 1px solid #ccc;
-  border-radius: 4px;
+  margin-bottom: 0.75rem;
 }
 
 .ingredient-row {
   display: flex;
-  align-items: center;
   gap: 0.5rem;
   margin-bottom: 0.25rem;
 }
 
 .new-ingredient {
   display: flex;
-  gap: 0.5rem;
   flex-wrap: wrap;
-  margin-top: 0.5rem;
-}
-
-.step-row {
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-  margin-bottom: 0.75rem;
-  padding: 0.5rem;
-  border: 1px solid #eee;
-  border-radius: 4px;
+  gap: 0.5rem;
 }
 
 .actions {
   display: flex;
   gap: 0.5rem;
-}
-
-button {
-  padding: 0.4rem 0.8rem;
-  cursor: pointer;
-  border: 1px solid #ccc;
-  border-radius: 4px;
-  background: #fff;
-}
-
-button[type='submit'] {
-  background: #3b82f6;
-  color: #fff;
-  border-color: #3b82f6;
+  margin-top: 1rem;
 }
 </style>

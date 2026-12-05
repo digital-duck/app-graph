@@ -1,0 +1,148 @@
+# ── Backend / search feature ────────────────────────────────────────
+domain: software/backend/fastapi
+comment: |
+  Search: tags and the full-text index of tasks, and the routes that query them.
+tech_profile: python_fastapi
+
+blueprint:
+  id: todo_sql_backend_search
+  schema_version: "2.2"
+  graph_schema_version: "2.1"
+  domain_type: software
+  provenance: authored
+  parent_blueprint: null
+  lineage: []
+
+parts:
+  - ./app.graph.yaml
+
+form:
+  nodes:
+    migration_007:
+      kind: module
+      file: app/migrations/007_search.sql
+      defines: "Migration 7: tags, task tags and an FTS5 index of task titles and descriptions"
+      composed_of: [sql_ddl, migration_006]
+      tier: 7
+      uses:
+        - {server: appgraph, tool: sql_schema, args: {directory: app/migrations, before: "007"}, as: "schema before this migration"}
+      spec:
+        interface: |
+          Output: plain SQL (SQLite dialect), NOT Python. Starts with the comment
+          "-- Tags and full-text search of tasks. Runs after 006_planning."
+          tags(id INTEGER PRIMARY KEY AUTOINCREMENT, project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE
+            CASCADE, name TEXT NOT NULL COLLATE NOCASE CHECK (length(trim(name)) > 0 AND instr(name, char(31)) = 0),
+            UNIQUE (project_id, name))
+          task_tags(task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE, tag_id INTEGER NOT NULL
+            REFERENCES tags(id) ON DELETE CASCADE, PRIMARY KEY (task_id, tag_id)); INDEX task_tags_by_tag (tag_id)
+          TRIGGER tag_in_task_project: BEFORE INSERT ON task_tags WHEN the project_id of task NEW.task_id IS NOT the
+            project_id of tag NEW.tag_id: SELECT RAISE(ABORT, 'a task can only carry tags of its own project')
+          CREATE VIRTUAL TABLE task_search USING fts5(title, description, content = 'tasks', content_rowid = 'id');
+          then INSERT INTO task_search (task_search) VALUES ('rebuild') to index the tasks that already exist
+          TRIGGER tasks_search_insert AFTER INSERT ON tasks; TRIGGER tasks_search_delete AFTER DELETE ON tasks;
+          TRIGGER tasks_search_update AFTER UPDATE OF title, description ON tasks
+        contract: |
+          - the index is an external-content table: insert adds (rowid, title, description) of NEW; delete issues
+            INSERT INTO task_search (task_search, rowid, title, description) VALUES ('delete', OLD.id, OLD.title,
+            OLD.description); update does the delete for OLD and then the insert for NEW
+          - a comment before the triggers says that a later migration rebuilding tasks must create them again
+          - no BEGIN/COMMIT/PRAGMA: the runner owns the transaction
+      verification:
+        node: |
+          - tags are unique per project ignoring case; a blank name, and a tag of another project on a task, raise
+            sqlite3.IntegrityError; deleting a project deletes its tags and task tags
+          - tasks that exist before the migration are searchable afterwards
+
+    search_schemas:
+      kind: concept
+      file: app/search_schemas.py
+      defines: "Pydantic models: TaskHit (a Task with its project's name) and SearchResult"
+      composed_of: [pydantic, task_schemas]
+      tier: 2
+      spec:
+        interface: |
+          Imports: from pydantic import BaseModel; from .task_schemas import Task
+          TaskHit(Task): project_name: str
+          SearchResult(BaseModel): total: int; items: list[TaskHit]
+
+    search_crud:
+      kind: module
+      file: app/search_crud.py
+      defines: "Parameterised SQL: search tasks by text and filters, list a project's tags"
+      composed_of: [migration_007, search_schemas, task_crud]
+      tier: 8
+      spec:
+        interface: |
+          Imports: re, sqlite3; from . import task_crud; from .search_schemas import SearchResult, TaskHit
+          search_tasks(db: sqlite3.Connection, user_id: int, *, q: str = "", project_id: int | None = None,
+            tag: str | None = None, status: str | None = None, assignee_id: int | None = None, limit: int = 20,
+            offset: int = 0) -> SearchResult
+          list_tags(db, project_id: int) -> list[str]
+          _match(text: str) -> str | None        # module-level, tested directly
+        contract: |
+          - _match(text): the FTS5 query for free text, or None when text has no word: _match("old mil") == '"old" "mil"*',
+            _match("milk") == '"milk"*', _match("!!") is None (the rule is the "text" bullet below)
+          - a comment names the tables: "tables: 007_search (tags, task_tags, task_search), tasks as of 005_task_fields"
+          - reads FROM task_crud.FROM (a string constant of task_crud: "FROM tasks t LEFT JOIN users u ON u.id =
+            t.assignee_id") followed by JOIN projects p ON p.id = t.project_id and JOIN project_members m ON
+            m.project_id = t.project_id AND m.user_id = ? (user_id): only tasks of projects the user belongs to
+          - selects task_crud.COLUMNS (a string constant) plus p.name AS project_name, and builds each row with
+            task_crud.task_from_row(row) into a TaskHit (the row's task dump plus project_name)
+          - text: the words of q (re.findall(r"\w+")) become an FTS5 MATCH query in which every word is double-quoted
+            and the last also ends in * (a prefix), joined by spaces; joined as `JOIN task_search f ON f.rowid = t.id
+            AND task_search MATCH ?`; results ordered by f.rank, then t.id DESC; a q with text but no word returns
+            total 0 without a query; blank q: no text filter, ordered by t.id DESC
+          - filters, each only when given: t.project_id, t.status, t.assignee_id, and tag (EXISTS over task_tags and
+            tags with g.name = ? — the column ignores case); all values are ? parameters
+          - total is a count(*) with the same joins and filters; LIMIT and OFFSET apply to the rows
+          - list_tags: the distinct names of tags that some task of the project carries, ordered by name ignoring case
+
+    search_routes:
+      kind: module
+      file: app/search_routes.py
+      defines: "APIRouter: /search and a project's tags"
+      composed_of: [fastapi, search_crud, db_connection, search_schemas, project_deps, auth_deps, user_schemas, task_schemas]
+      tier: 9
+      ports:
+        search:
+          signature: "GET /search (q, project_id, tag, status, assignee_id, limit, offset) -> SearchResult"
+          kind: call
+          direction: out
+        list_tags:
+          signature: "GET /projects/{project_id}/tags -> string[]"
+          kind: call
+          direction: out
+      spec:
+        interface: |
+          Imports: sqlite3; from fastapi import APIRouter, Depends, Query; from . import search_crud;
+          from .auth_deps import get_current_user; from .database import get_db; from .project_deps import Access,
+          get_access; from .search_schemas import SearchResult; from .task_schemas import TaskStatus;
+          from .user_schemas import User
+          router = APIRouter(tags=["search"])        # no prefix
+          GET "/search" -> SearchResult: q: str = Query("", max_length=200), project_id: int | None = None,
+            tag: str | None = Query(None, max_length=30), status: TaskStatus | None = None, assignee_id: int | None =
+            None, limit: int = Query(20, ge=1, le=100), offset: int = Query(0, ge=0); user = Depends(get_current_user)
+          GET "/projects/{project_id}/tags" -> list[str]       (get_access: any member)
+        contract: |
+          - db: sqlite3.Connection = Depends(get_db); get_db is imported, never redefined
+          - the signed-in user's id goes to search_tasks as user_id; the project id for tags is access.project.id
+          - 401 without a token; 404 for a non-member asking for tags; /search of projects one does not belong to is
+            simply empty
+
+verification:
+  - node: migration_007
+    backend: pytest
+    tests: tests/test_migrations.py
+    needs: [db_connection]
+  - node: search_schemas
+    backend: pytest
+    tests: tests/test_search.py
+    needs: [search_crud]
+  - node: search_crud
+    backend: pytest
+    tests: tests/test_search.py
+    needs: [db_connection, api_routes, project_crud, task_crud, migration_007]
+  - node: search_routes
+    backend: pytest
+    tests: tests/test_search.py
+    needs: [api_routes]

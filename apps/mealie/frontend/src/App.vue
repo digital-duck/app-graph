@@ -6,5 +6,4 @@ import RecipeDashboard from './components/RecipeDashboard.vue'
   <RecipeDashboard />
 </template>
 
-<style scoped>
-</style>
+<style scoped></style>

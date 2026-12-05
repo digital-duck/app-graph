@@ -11,10 +11,10 @@ import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import blueprint, cache, files, tech_profiles, verify
+from . import blueprint, cache, data, files, tech_profiles, verify
 from .text import clean
 
-SKIP_DIRS = {".agr_cache", ".spl_cache", "__pycache__", "node_modules", ".pytest_cache", "dist", ".git", ".venv"}
+SKIP_DIRS = {".agr_cache", ".spl_cache", "__pycache__", "node_modules", ".expo", ".pytest_cache", "dist", ".git", ".venv"}
 SKIP_SUFFIXES = (".db", ".log", ".pyc")
 
 
@@ -35,10 +35,11 @@ def write_root_ok(output_dir: str) -> bool:
 
 # ── build_component ────────────────────────────────────────────────────────────────────────────────────────────────
 
-def prepare(component_graph: str, tech_profile: str, output_dir: str) -> dict:
+def prepare(component_graph: str, tech_profile: str, output_dir: str, mcp_config: str = "") -> dict:
     """Load and validate the blueprint (a hard error stops the run before any model call), the build order, the
     profile's style guide, the declared call-contract warnings, and whether the policy may allow writing to output_dir."""
     order = blueprint.order(component_graph)
+    data.check(component_graph, order, mcp_config)
     return {"order": order, "n": len(order), "profile_guide": tech_profiles.get_profile(tech_profile),
             "contract_warnings": "\n".join(blueprint.contract_warnings(component_graph)),
             "write_ok": write_root_ok(output_dir), "profile": tech_profile}
@@ -49,17 +50,20 @@ def settings_config(component_graph: str, output_dir: str, tech_profile: str) ->
     return {"config": files.write_settings_config(component_graph, output_dir, tech_profile)}
 
 
-def node_round(component_graph: str, node_index: int, output_dir: str, tech_profile: str, use_cache=True) -> dict:
+def node_round(component_graph: str, node_index: int, output_dir: str, tech_profile: str, use_cache=True,
+               mcp_config: str = "") -> dict:
     """Everything one round of the node loop needs: the node, its declared spec (or the placeholder), the files of its
     dependencies written so far, and the cache lookup. `spec_key` is the text the cache is keyed on: the spec plus
     the dependencies' keys (cache.chained_spec)."""
     node = blueprint.order(component_graph)[int(node_index)]
     spec = blueprint.node_spec(component_graph, node)
-    spec_key = cache.chained_spec(component_graph, node, tech_profile)
-    cached = cache.get(component_graph, node, spec_key, tech_profile, output_dir, use_cache=_bool(use_cache), legacy_spec=spec)
+    block = data.fetch(component_graph, node, output_dir, mcp_config)
+    spec_key = data.keyed(cache.chained_spec(component_graph, node, tech_profile), block)
+    cached = cache.get(component_graph, node, spec_key, tech_profile, output_dir, use_cache=_bool(use_cache),
+                       legacy_spec=None if block else spec)
     return {"node": node, "spec": spec, "spec_key": spec_key, "has_spec": blueprint.has_spec(component_graph, node),
             "deps": blueprint.node_composed_of(component_graph, node),
-            "context": blueprint.node_context(component_graph, node, output_dir),
+            "context": data.with_data(blueprint.node_context(component_graph, node, output_dir), block),
             "hit": cached is not None, "cached": cached or ""}
 
 
@@ -110,11 +114,15 @@ def project_files(output_dir: str, component_graph: str = "") -> dict:
             "image": "own" if own else "shared"}
 
 
-def repair_target(component_graph: str, test_output: str, output_dir: str) -> dict:
-    """The node a failing test run points at, with its spec and the files of its dependencies."""
+def repair_target(component_graph: str, test_output: str, output_dir: str, mcp_config: str = "") -> dict:
+    """The node a failing test run points at, with its current source (a repair edits it; without it the model rewrote
+    conduit's api.ts from the spec, changing every route, over two type errors), its spec and its dependencies' files."""
     node = blueprint.identify_broken_node(component_graph, test_output)
-    return {"node": node, "spec": blueprint.node_spec(component_graph, node),
-            "context": blueprint.node_context(component_graph, node, output_dir)}
+    current = files.inside(output_dir, blueprint.node_rel_path(component_graph, node))
+    source = current.read_text() if current is not None and current.is_file() else "(the file does not exist yet)"
+    return {"node": node, "source": source, "spec": blueprint.node_spec(component_graph, node),
+            "context": data.with_data(blueprint.node_context(component_graph, node, output_dir),
+                                      data.fetch(component_graph, node, output_dir, mcp_config))}
 
 
 def write_repair(component_graph: str, node: str, code: str, output_dir: str, tech_profile: str) -> dict:
@@ -123,20 +131,25 @@ def write_repair(component_graph: str, node: str, code: str, output_dir: str, te
 
 
 def build_summary(component_graph: str, tech_profile: str, output_dir: str, manifest: str, test: dict | str,
-                  log_dir: str, contract_warnings: str = "") -> dict:
+                  log_dir: str, contract_warnings: str = "", mcp_config: str = "") -> dict:
     """Writes. The short markdown summary of a component build (decision 7) into log_dir; returns its path and status."""
     result = verify.as_result(test)
-    status = verify.test_status(result)
+    status, counts = verify.test_status(result), verify.test_summary(result)
+    # a reply refused twice leaves no file; tests that never import it would still pass
+    missing = [line.split(":", 1)[0] for line in manifest.splitlines() if ": skip: " in line or ": refused: " in line]
+    missing = [n for n in missing if not (Path(output_dir) / blueprint.node_rel_path(component_graph, n)).is_file()]
+    if status == "passed" and missing:
+        status, counts = "failed", f"{counts}; no file was written for: {', '.join(missing)}"
     now = datetime.now(timezone.utc)
     name = blueprint.component_id(component_graph)
     path = Path(log_dir).expanduser() / f"build_component-{name}-{now.strftime('%Y%m%dT%H%M%S%f')}.md"
     lines = [f"# Component build: {name}", "", f"- blueprint: {component_graph}", f"- profile: {tech_profile}",
              f"- output: {output_dir}", f"- finished: {now.isoformat(timespec='seconds')}",
-             f"- tests: **{status}**, {verify.test_summary(result)}", "", "## Files", "", *[f"- {l}" for l in manifest.splitlines() if l]]
+             f"- tests: **{status}**, {counts}", "", "## Files", "", *[f"- {l}" for l in manifest.splitlines() if l]]
     if contract_warnings.strip():
         lines += ["", "## Call-contract warnings", "", contract_warnings.strip()]
     if status == "passed":
-        kept = cache_passing_code(component_graph, output_dir, tech_profile)
+        kept = cache_passing_code(component_graph, output_dir, tech_profile, mcp_config)
         if kept:
             lines += ["", "## Cache", "", f"- repaired code kept for the next build: {', '.join(kept)}"]
     else:
@@ -144,10 +157,10 @@ def build_summary(component_graph: str, tech_profile: str, output_dir: str, mani
     cache.mark_current(output_dir)   # every node was looked up under its chained key this build
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("\n".join(lines) + "\n")
-    return {"path": str(path), "status": status, "summary": verify.test_summary(result)}
+    return {"path": str(path), "status": status, "summary": counts}
 
 
-def cache_passing_code(component_graph: str, output_dir: str, tech_profile: str) -> list[str]:
+def cache_passing_code(component_graph: str, output_dir: str, tech_profile: str, mcp_config: str = "") -> list[str]:
     """Writes. After a passing suite, store each node's file under its cache key where it differs from the cached code.
     Every build first rewrites the files from the cache, so a difference here is a repair the tests just accepted. Not
     caching repairs (graph-code's way) meant todo's cached TodoList, which takes props the spec forbids, was written,
@@ -161,9 +174,10 @@ def cache_passing_code(component_graph: str, output_dir: str, tech_profile: str)
         if not fpath.is_file():
             continue
         on_disk = fpath.read_text()
-        spec = cache.chained_spec(component_graph, node, tech_profile)
+        block = data.fetch(component_graph, node, output_dir, mcp_config)
+        spec = data.keyed(cache.chained_spec(component_graph, node, tech_profile), block)
         cached = cache.get(component_graph, node, spec, tech_profile, output_dir,
-                           legacy_spec=blueprint.node_spec(component_graph, node))
+                           legacy_spec=None if block else blueprint.node_spec(component_graph, node))
         is_doc = blueprint.is_prose(component_graph, node)
         if cached is not None and clean(cached, is_doc=is_doc).strip() == on_disk.strip():
             continue
@@ -173,7 +187,7 @@ def cache_passing_code(component_graph: str, output_dir: str, tech_profile: str)
 
 
 def run_node_tests(output_dir: str) -> dict:
-    """Writes (an image, once per lockfile) and runs generated code (in a container with no network). A Vue/TypeScript
+    """Writes (an image, once per lockfile) and runs generated code (in a container with no network). A TypeScript (Vue or Expo)
     component's suite, through appgraph.build.node_image. Same result keys as tools/run_tests.py, with status and summary."""
     from . import node_image
     try:
@@ -185,8 +199,8 @@ def run_node_tests(output_dir: str) -> dict:
 
 def run_image_tests(output_dir: str, component_graph: str = "", tech_profile: str = "") -> dict:
     """Writes (an image, once per lockfile or requirements file) and runs generated code (in a container with no network):
-    a Vue component through node_image, a Python component with `test_requirements:` through py_image."""
-    if tech_profile == "vue_typescript" or not component_graph:
+    a Vue or Expo component through node_image, a Python component with `test_requirements:` through py_image."""
+    if tech_profile in verify.JS_PROFILES or not component_graph:
         return run_node_tests(output_dir)
     from . import py_image
     project = project_files(output_dir, component_graph)
