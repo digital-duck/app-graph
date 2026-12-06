@@ -583,3 +583,25 @@
 .contact-task {
   color: var(--color-accent);
 }
+
+/* quick tasks (notes of kind task) and the Tasks page */
+.task-done {
+  text-decoration: line-through;
+  color: var(--color-muted, #6b7280);
+}
+.note-done {
+  margin: 0 0.5rem;
+}
+.quick-add {
+  display: flex;
+  gap: 0.5rem;
+}
+.quick-add input {
+  flex: 1;
+}
+.task-row .row-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}

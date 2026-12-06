@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import re
 
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, ConfigDict, field_validator
 
 _EMAIL = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
 PASSWORD_MIN_LENGTH = 8
@@ -37,10 +37,36 @@ class UserCreate(Credentials):
         return v
 
 
+class UserUpdate(BaseModel):
+    """Only the fields sent change. A new password follows the rules of a new account."""
+    model_config = ConfigDict(extra="forbid")
+    email: str | None = None
+    password: str | None = None
+    is_admin: bool | None = None
+
+    @field_validator("email", "password", "is_admin", mode="before")
+    @classmethod
+    def not_null(cls, v: object) -> object:
+        if v is None:
+            raise ValueError("must not be null")
+        return v
+
+    @field_validator("email")
+    @classmethod
+    def email_must_look_like_one(cls, v: str) -> str:
+        return UserCreate.email_must_look_like_one(v.strip().lower())
+
+    @field_validator("password")
+    @classmethod
+    def password_length(cls, v: str) -> str:
+        return UserCreate.password_length(v)
+
+
 class User(BaseModel):
     id: int
     email: str
     is_admin: bool
+    deleted: bool = False  # deleted by an admin: cannot sign in, keeps everything it owns
 
 
 class Token(BaseModel):

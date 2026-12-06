@@ -27,7 +27,7 @@ def get_optional_user(
         return None
     subject = decode_access_token(credentials.credentials)
     user = user_crud.get_user(db, int(subject)) if subject is not None and subject.isdecimal() else None
-    if user is None:
+    if user is None or user.deleted:
         raise unauthorized("Invalid or expired token")
     return user
 

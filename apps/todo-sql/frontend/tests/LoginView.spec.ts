@@ -14,7 +14,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   endSession();
   vi.mocked(api.registrationStatus).mockResolvedValue({ open: false });
-  vi.mocked(api.register).mockResolvedValue({ id: 1, email: "a@b.co", is_admin: true });
+  vi.mocked(api.register).mockResolvedValue({ id: 1, email: "a@b.co", is_admin: true, deleted: false });
   vi.mocked(api.login).mockResolvedValue({ access_token: "tok", token_type: "bearer" });
 });
 

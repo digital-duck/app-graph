@@ -34,6 +34,7 @@ watch(sessionToken, (token) => {
   <header v-if="sessionToken" class="app-bar">
     <nav class="app-nav" aria-label="Main">
       <RouterLink to="/projects">Projects</RouterLink>
+      <RouterLink to="/tasks">Tasks</RouterLink>
       <RouterLink to="/search">Search</RouterLink>
       <RouterLink to="/notes">Notes</RouterLink>
       <RouterLink to="/contacts">Contacts</RouterLink>

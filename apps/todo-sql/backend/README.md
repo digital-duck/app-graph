@@ -11,7 +11,7 @@ The backend of a project management app, built with FastAPI, Pydantic v2 and SQL
 
 Numbered migrations in [`app/migrations/`](app/migrations/) are applied at server start to `todos.db` in the working directory; `PRAGMA user_version` records the last one applied. Never edit a released migration: add a new file. Back the database up before upgrading.
 
-Upgrading from before search adds tags and indexes your existing tasks. Upgrading from before planning adds two empty tables and a column. Upgrading from before task fields turns completed tasks into `done` and the rest into `backlog`. Upgrading from before projects moves every existing task into a project called **Inbox**, owned by the first admin (or by the first account registered, if there is none yet).
+Upgrading from before accounts could be deleted adds a `deleted_at` column to users; before task notes rebuilds `notes` (rows, tags, comments and the search index are kept). Upgrading from before search adds tags and indexes your existing tasks. Upgrading from before planning adds two empty tables and a column. Upgrading from before task fields turns completed tasks into `done` and the rest into `backlog`. Upgrading from before projects moves every existing task into a project called **Inbox**, owned by the first admin (or by the first account registered, if there is none yet).
 
 ## Running the server
 
@@ -88,11 +88,15 @@ pytest tests/
 | POST | `/auth/register` | Create an account (201). Admin only after the first. |
 | POST | `/auth/login` | Sign in; returns a token. |
 | GET | `/auth/me` | The signed-in user. |
-| GET | `/auth/users` | All accounts (admin). |
+| GET | `/auth/users` | All accounts, deleted ones marked `deleted` (admin). |
+| PATCH | `/auth/users/{id}` | Change `email`, `password` or `is_admin` (admin); 409 if that would leave no active admin. |
+| DELETE | `/auth/users/{id}` | Soft delete (admin): the account can no longer sign in, and keeps its projects, tasks, notes and contacts. 409 for yourself and for the last admin. |
+| POST | `/auth/users/{id}/restore` | Bring a deleted account back (admin). |
 | GET, POST | `/projects` | Your projects; create one (201). |
 | GET, PUT, DELETE | `/projects/{project_id}` | Read, update, delete. |
 | GET, POST | `/projects/{project_id}/members` | List; add by email (201). |
 | PUT, DELETE | `/projects/{project_id}/members/{user_id}` | Change role; remove. |
+| GET | `/tasks` | Tasks of every project you belong to: `assigned_to_me` (default true), `status`, `project_id`. |
 | GET, POST | `/projects/{project_id}/tasks` | List; create (201). |
 | PATCH, DELETE | `/projects/{project_id}/tasks/{id}` | Change the fields sent; delete (204). |
 | POST | `/projects/{project_id}/tasks/{id}/dependencies` | The task waits for `depends_on_id` (201); 409 if that makes a cycle. |
@@ -100,7 +104,7 @@ pytest tests/
 | GET | `/search` | Tasks of your projects: `q`, `project_id`, `tag`, `status`, `assignee_id`, `limit` (1-100), `offset`. |
 | GET | `/projects/{project_id}/tags` | Tags in use in the project. |
 | GET | `/projects/{project_id}/report` | Progress, status counts, blocked, overdue, workload, milestones and a 60-day burndown. `today` (date) sets what counts as overdue. |
-| GET | `/notes` | Notes you may see: `q`, `kind`, `tag`, `project_id`, `personal`, `limit` (1-100), `offset`. |
+| GET | `/notes` | Notes you may see: `q`, `kind`, `tag`, `project_id`, `personal`, `done`, `limit` (1-100), `offset`. A note of kind `task` has a `done` flag and needs no project. |
 | GET | `/notes/tags` | Tags on the notes you may see. |
 | POST | `/notes` | Add a note; with `project_id` it is a project note (writer role), without it a personal note. |
 | GET, PATCH, DELETE | `/notes/{id}` | One note. 404 if you may not see it, 403 if you may see but not change it. |

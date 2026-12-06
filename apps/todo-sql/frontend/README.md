@@ -43,7 +43,9 @@ The access token is kept in `localStorage` and sent as a bearer header. A 401 re
 ## Components
 
 - **LoginView** — sign-in and first-run registration page.
-- **ProjectsView**, **ProjectView**, **UsersView**, **SearchView**, **ReportsView** — the other pages.
+- **ProjectsView**, **ProjectView**, **SearchView**, **ReportsView** — the other pages.
+- **UsersView** — accounts: add, edit, delete (a soft delete, with Restore).
+- **TasksView** — quick tasks (notes of kind task, no project needed) and your tasks from every project.
 - **NotesView**, **NoteForm**, **NoteItem** — the notes page, its form and one note (a link only when the address is http or https).
 - **CommentThread**, **ActivityPanel** — comments under a task or note; a project's history.
 - **ContactsView**, **ContactForm**, **ContactItem**, **ContactLinks** — contacts, and those of a task or note.

@@ -69,7 +69,7 @@ def get_member(db: sqlite3.Connection, project_id: int, user_id: int) -> Member:
 
 
 def add_member(db: sqlite3.Connection, project_id: int, item: MemberAdd) -> Member:
-    user = db.execute("SELECT id FROM users WHERE email = ?", (item.email,)).fetchone()
+    user = db.execute("SELECT id FROM users WHERE email = ? AND deleted_at IS NULL", (item.email,)).fetchone()
     if user is None:
         raise HTTPException(status_code=404, detail="No account with that email")
     try:

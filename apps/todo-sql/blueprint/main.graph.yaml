@@ -345,7 +345,7 @@ applications:
 
   keep_notes:
     defines: |
-      - Notes of any kind (note, article, video, book, link) are kept, tagged, searched, and shared with a project or kept private
+      - Notes of any kind (note, article, video, book, link, task) are kept, tagged, searched, and shared with a project or kept private
     needs:
       backend: [note_routes, project_routes, auth_routes]
       frontend: [notes_view, note_form, note_item]
@@ -451,11 +451,67 @@ applications:
     verification: |
       - e2e: contacts with many details, shared like notes, linked to tasks and notes, in the history
 
+  manage_accounts:
+    defines: |
+      - An admin edits an account, deletes it without losing what it owns, and restores it
+    needs:
+      backend: [auth_routes, project_routes, note_routes]
+      frontend: [users_view]
+    tier: 1
+    spec:
+      user_story: |
+        - As an admin I correct an account, switch one off when someone leaves, and bring it back, and nothing they made is lost
+      contract: |
+        - sign-in: if GET /auth/status says open, register the admin admin@example.com / "correct horse battery";
+          otherwise log in with exactly those. The admin creates any further account (unique email) by calling
+          POST /auth/register WITH the admin's bearer token; each account logs in with POST /auth/login (JSON)
+        - every other request, GET requests (search, report, list) included, sends Authorization: Bearer <access_token>; the database may already hold data from
+          earlier scripts, so use unique emails and titles (for example a random hex string) and assert only on what this script created
+        - the admin creates two accounts bob and cy; bob creates a project (POST /projects) with cy as a member and a task assigned to cy,
+          and a personal note; PATCH /auth/users/{id} {"email": new, "password": "another password"} on bob → 200 with the
+          lower-cased new email; bob logs in with the new credentials and the old password is 401; {"is_admin": true} → 200
+        - PATCH with an email that another account has → 409; a bad email or a 3-character password → 422; an unknown id → 404;
+          a non-admin gets 403 from PATCH, DELETE and restore
+        - DELETE /auth/users/{cy} → 200 with deleted true; GET /auth/users still lists cy with deleted true; cy's old token gives 401 on
+          GET /auth/me and cy's login is 401; POST /auth/register with cy's email is 409; adding cy's email as a member of another
+          project is 404; bob's project still lists cy as a member and the task still names cy as assignee
+        - DELETE of the admin's own id → 409; with a single active admin, DELETE or {"is_admin": false} on that admin → 409
+        - POST /auth/users/{cy}/restore → 200 with deleted false; cy logs in again and sees the project and the task
+    verification: |
+      - e2e: edit an account → delete it (it cannot sign in, its projects, tasks and notes remain) → restore it
+
+  quick_tasks:
+    defines: |
+      - A quick task is a note of kind task: no project needed, ticked off when done, and every task of the user's projects is listed in one place
+    needs:
+      backend: [note_routes, task_routes, project_routes, auth_routes]
+      frontend: [tasks_view, note_api, task_api]
+    tier: 1
+    spec:
+      user_story: |
+        - As a user I jot a to-do down before there is a project, and see all my tasks in one list
+      contract: |
+        - sign-in: if GET /auth/status says open, register the admin admin@example.com / "correct horse battery";
+          otherwise log in with exactly those. The admin creates any further account (unique email) by calling
+          POST /auth/register WITH the admin's bearer token; each account logs in with POST /auth/login (JSON)
+        - every other request, GET requests (search, report, list) included, sends Authorization: Bearer <access_token>; the database may already hold data from
+          earlier scripts, so use unique emails and titles (for example a random hex string) and assert only on what this script created
+        - POST /notes {"title": T, "kind": "task"} → 201 with project_id null, done false; PATCH {"done": true} → done true;
+          {"done": null} → 422; GET /notes?kind=task&done=false does not list it and done=true does; q=<token> finds it
+        - the admin creates a project P1 and P2, an account bob who is a member of both (POST /projects/{id}/members {"email"}),
+          and tasks: "soon" (due 2030-01-01) and "late" (due 2030-02-01) in P1 assigned to bob, "undated" in P2 assigned to bob, a done
+          task assigned to bob, one assigned to nobody, and one in a third project bob does not belong to
+        - GET /tasks with bob's token lists exactly "soon", "late", "undated", then the done one, each with project_name and role; assigned_to_me=false
+          adds the unassigned one and never the third project's; status=done lists only the done one; project_id=P1 with
+          assigned_to_me=false lists "soon" then "late"; no token → 401
+    verification: |
+      - e2e: quick task without a project → tick it off → the cross-project task list follows the assignments
+
   manage_projects:
     defines: |
       - Accounts, projects, membership and tasks together: the full workflow
     needs:
-      applications: [register_and_sign_in, manage_a_project, share_a_project, work_on_tasks, assign_and_move, plan_with_milestones, find_tasks, report_on_progress, keep_notes, collaborate, keep_contacts]
+      applications: [register_and_sign_in, manage_a_project, share_a_project, work_on_tasks, assign_and_move, plan_with_milestones, find_tasks, report_on_progress, keep_notes, collaborate, keep_contacts, manage_accounts, quick_tasks]
     tier: 2
     capstone: true
     spec:

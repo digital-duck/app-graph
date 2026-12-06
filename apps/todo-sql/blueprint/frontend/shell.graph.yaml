@@ -54,16 +54,16 @@ form:
       kind: module
       file: src/router.ts
       defines: "vue-router routes and the guard that keeps signed-out visitors on the login page"
-      composed_of: [vue_router, typescript, session, login_view, projects_view, project_view, users_view, search_view, reports_view, notes_view, contacts_view]
+      composed_of: [vue_router, typescript, session, login_view, projects_view, project_view, users_view, search_view, reports_view, notes_view, contacts_view, tasks_view]
       tier: 7
       spec:
         interface: |
           export function createAppRouter(history: RouterHistory = createWebHistory()): Router
           imports: './views/LoginView.vue', './views/ProjectsView.vue', './views/ProjectView.vue',
-          './views/UsersView.vue', './views/SearchView.vue', './views/NotesView.vue', './views/ContactsView.vue', './views/ReportsView.vue', './session'
+          './views/UsersView.vue', './views/TasksView.vue', './views/SearchView.vue', './views/NotesView.vue', './views/ContactsView.vue', './views/ReportsView.vue', './session'
           routes: /login (name 'login', LoginView, meta.public), /projects (name 'projects', ProjectsView),
           /projects/:id(\d+) (name 'project', ProjectView, props: projectId = Number(id)),
-          /search (name 'search', SearchView), /notes (name 'notes', NotesView), /contacts (name 'contacts', ContactsView), /reports (name 'reports', ReportsView), /users (name 'users', UsersView), anything else redirects to /projects
+          /tasks (name 'tasks', TasksView), /search (name 'search', SearchView), /notes (name 'notes', NotesView), /contacts (name 'contacts', ContactsView), /reports (name 'reports', ReportsView), /users (name 'users', UsersView), anything else redirects to /projects
         contract: |
           - beforeEach: a non-public route without a session goes to {name: 'login', query: {redirect: to.fullPath}};
             login with a session goes to projects
@@ -82,7 +82,7 @@ form:
         contract: |
           - NO <style> block
           - when sessionToken is set: <header class="app-bar"> with in nav.app-nav a RouterLink to
-            /projects ("Projects"), one to /search ("Search"), one to /notes ("Notes"), one to /contacts ("Contacts"), one to /reports ("Reports") and, for an admin, one to /users labelled "Users", the user's email in .app-user, and a type="button" .app-signout "Sign out"
+            /projects ("Projects"), one to /tasks ("Tasks"), one to /search ("Search"), one to /notes ("Notes"), one to /contacts ("Contacts"), one to /reports ("Reports") and, for an admin, one to /users labelled "Users", the user's email in .app-user, and a type="button" .app-signout "Sign out"
             that calls endSession
           - loads the user whenever the token changes (and on mount); errors are ignored
           - when the token goes away on a non-public route, push {name: 'login', query: {redirect}}

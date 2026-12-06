@@ -16,7 +16,7 @@ const input: api.NoteInput = { title: "T", kind: "book", body: "b", url: null, a
 
 describe("notesApi", () => {
   it("names the kinds", () => {
-    expect(api.KINDS).toEqual(["note", "article", "video", "book", "link"]);
+    expect(api.KINDS).toEqual(["note", "article", "video", "book", "link", "task"]);
     expect(api.KIND_NAMES.article).toBe("Article");
   });
 

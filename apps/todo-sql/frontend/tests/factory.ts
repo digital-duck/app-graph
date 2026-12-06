@@ -9,7 +9,7 @@ export function task(fields: Partial<Task> = {}): Task {
 
 export function note(over: Partial<import("../src/notesApi").Note> = {}): import("../src/notesApi").Note {
   return {
-    id: 1, owner_id: 5, owner_email: "a@b.co", project_id: null, project_name: null, kind: "note", title: "A note", body: "",
+    id: 1, owner_id: 5, owner_email: "a@b.co", project_id: null, project_name: null, kind: "note", done: false, title: "A note", body: "",
     url: null, author: "", tags: [], created_at: "2027-03-01 09:00:00", updated_at: "2027-03-01 09:00:00", can_edit: true, ...over,
   };
 }

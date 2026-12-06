@@ -9,8 +9,11 @@ vi.mock("../src/authApi");
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.mocked(api.listUsers).mockResolvedValue([{ id: 1, email: "ada@b.co", is_admin: true }]);
-  vi.mocked(api.register).mockResolvedValue({ id: 2, email: "bob@b.co", is_admin: false });
+  vi.mocked(api.listUsers).mockResolvedValue([{ id: 1, email: "ada@b.co", is_admin: true, deleted: false }]);
+  vi.mocked(api.register).mockResolvedValue({ id: 2, email: "bob@b.co", is_admin: false, deleted: false });
+  vi.mocked(api.updateUser).mockResolvedValue({ id: 1, email: "ada2@b.co", is_admin: true, deleted: false });
+  vi.mocked(api.deleteUser).mockResolvedValue({ id: 2, email: "bob@b.co", is_admin: false, deleted: true });
+  vi.mocked(api.restoreUser).mockResolvedValue({ id: 2, email: "bob@b.co", is_admin: false, deleted: false });
 });
 
 async function add() {
@@ -34,5 +37,46 @@ describe("UsersView", () => {
   it("explains a duplicate", async () => {
     vi.mocked(api.register).mockRejectedValue(new ApiError(409, "x"));
     expect((await add()).find("[role=alert]").text()).toContain("already registered");
+  });
+
+  it("edits an account, sending only what changed", async () => {
+    const w = mount(UsersView);
+    await flushPromises();
+    await w.find(".user-edit-button").trigger("click");
+    await w.find("input[name=email]").setValue("ada2@b.co");
+    await w.find("form.user-edit").trigger("submit");
+    await flushPromises();
+    expect(api.updateUser).toHaveBeenCalledWith(1, { email: "ada2@b.co" });
+    expect(w.text()).toContain("ada2@b.co");
+    expect(w.find("form.user-edit").exists()).toBe(false);
+  });
+
+  it("asks twice before deleting", async () => {
+    vi.mocked(api.listUsers).mockResolvedValue([{ id: 1, email: "ada@b.co", is_admin: true, deleted: false }, { id: 2, email: "bob@b.co", is_admin: false, deleted: false }]);
+    const w = mount(UsersView);
+    await flushPromises();
+    const del = () => w.findAll(".user-delete")[1];
+    await del().trigger("click");
+    expect(api.deleteUser).not.toHaveBeenCalled();
+    await del().trigger("click");
+    await flushPromises();
+    expect(api.deleteUser).toHaveBeenCalledWith(2);
+    expect(w.text()).toContain("bob@b.co");
+    expect(w.find(".user-deleted-badge").exists()).toBe(true);
+    await w.find(".user-restore").trigger("click");
+    await flushPromises();
+    expect(api.restoreUser).toHaveBeenCalledWith(2);
+    expect(w.find(".user-deleted-badge").exists()).toBe(false);
+  });
+
+  it("explains a refused delete", async () => {
+    vi.mocked(api.deleteUser).mockRejectedValue(new ApiError(409, "x"));
+    const w = mount(UsersView);
+    await flushPromises();
+    await w.find(".user-delete").trigger("click");
+    await w.find(".user-delete").trigger("click");
+    await flushPromises();
+    expect(w.find("[role=alert]").text()).toContain("last admin");
+    expect(w.text()).toContain("ada@b.co");
   });
 });

@@ -15,7 +15,7 @@ vi.mock("../src/projectsApi", async (original) => ({ ...(await original<object>(
 beforeEach(() => {
   vi.clearAllMocks();
   endSession();
-  vi.mocked(auth.fetchCurrentUser).mockResolvedValue({ id: 1, email: "ada@example.com", is_admin: true });
+  vi.mocked(auth.fetchCurrentUser).mockResolvedValue({ id: 1, email: "ada@example.com", is_admin: true, deleted: false });
   vi.mocked(auth.registrationStatus).mockResolvedValue({ open: false });
   vi.mocked(projects.listProjects).mockResolvedValue([]);
 });
@@ -45,11 +45,12 @@ describe("App", () => {
     expect(w.find("header.app-bar").text()).toContain("Search");
     expect(w.find("header.app-bar").text()).toContain("Reports");
     expect(w.find("header.app-bar").text()).toContain("Notes");
+    expect(w.find("header.app-bar").text()).toContain("Tasks");
     expect(w.find("header.app-bar").text()).toContain("Contacts");
   });
 
   it("hides the users link from non-admins", async () => {
-    vi.mocked(auth.fetchCurrentUser).mockResolvedValue({ id: 2, email: "bob@example.com", is_admin: false });
+    vi.mocked(auth.fetchCurrentUser).mockResolvedValue({ id: 2, email: "bob@example.com", is_admin: false, deleted: false });
     startSession("tok");
     const { w } = await mounted();
     expect(w.find("header.app-bar").text()).not.toContain("Users");

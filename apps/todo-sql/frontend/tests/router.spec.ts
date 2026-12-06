@@ -14,7 +14,7 @@ async function visit(path: string) {
 }
 
 describe("router", () => {
-  it.each([["/", "/projects"], ["/tasks", "/projects"], ["/projects/3", "/projects/3"], ["/users", "/users"]])(
+  it.each([["/", "/projects"], ["/nowhere", "/projects"], ["/tasks", "/tasks"], ["/projects/3", "/projects/3"], ["/users", "/users"]])(
     "sends a signed-out visitor of %s to login",
     async (path, redirect) => {
       const route = await visit(path);

@@ -1,4 +1,4 @@
-# Node verification: migration_001, migration_002, migration_003, migration_004, migration_005, migration_006, migration_007, migration_008, migration_009, migration_010
+# Node verification: migration_001, migration_002, migration_003, migration_004, migration_005, migration_006, migration_007, migration_008, migration_009, migration_010, migration_011, migration_012
 # Edge verification: databases from before migrations upgrade without losing rows
 import sqlite3
 
@@ -25,7 +25,7 @@ def test_new_database_has_the_current_tables_and_no_data(db):
     assert names == ["activity", "comments", "contact_details", "contact_notes", "contact_search", "contact_tags", "contact_tasks",
                      "contacts", "milestones", "note_search", "note_tags", "notes", "project_members", "projects", "sqlite_sequence", "tags",
                      "task_dependencies", "task_search", "task_tags", "tasks", "users"]
-    assert db.execute("PRAGMA user_version").fetchone()[0] == 10
+    assert db.execute("PRAGMA user_version").fetchone()[0] == 12
     assert db.execute("SELECT count(*) FROM projects").fetchone()[0] == 0
 
 

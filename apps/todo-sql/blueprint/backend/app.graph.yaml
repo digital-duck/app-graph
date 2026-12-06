@@ -97,6 +97,18 @@ function:
       kind: port
       from: auth_routes.list_users
       signature: "GET /auth/users (admin bearer) -> User[]"
+    - name: update_user
+      kind: port
+      from: auth_routes.update_user
+      signature: "PATCH /auth/users/{id} (admin bearer; any of email, password, is_admin) -> User"
+    - name: delete_user
+      kind: port
+      from: auth_routes.delete_user
+      signature: "DELETE /auth/users/{id} (admin bearer) -> User"
+    - name: restore_user
+      kind: port
+      from: auth_routes.restore_user
+      signature: "POST /auth/users/{id}/restore (admin bearer) -> User"
     - name: list_projects
       kind: port
       from: project_routes.list_projects
@@ -149,6 +161,10 @@ function:
       kind: port
       from: task_routes.delete_task
       signature: "DELETE /projects/{project_id}/tasks/{id} -> void"
+    - name: list_my_tasks
+      kind: port
+      from: task_routes.list_my_tasks
+      signature: "GET /tasks (assigned_to_me, status, project_id) -> MyTask[]"
     - name: add_dependency
       kind: port
       from: task_routes.add_dependency
@@ -192,7 +208,7 @@ function:
     - name: list_notes
       kind: port
       from: note_routes.list_notes
-      signature: "GET /notes (q, kind, tag, project_id, personal, limit, offset) -> NotePage"
+      signature: "GET /notes (q, kind, tag, project_id, personal, done, limit, offset) -> NotePage"
     - name: list_note_tags
       kind: port
       from: note_routes.list_note_tags

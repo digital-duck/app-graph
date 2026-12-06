@@ -40,6 +40,25 @@ form:
           - starts with the SQL comment "-- Accounts. Runs after 002_tasks."
           - no BEGIN/COMMIT/PRAGMA
 
+    migration_012:
+      kind: module
+      file: app/migrations/012_user_soft_delete.sql
+      defines: "Migration 12: users can be deleted without losing what they own (a deleted_at column)"
+      composed_of: [sql_ddl, migration_011]
+      tier: 12
+      spec:
+        interface: |
+          Output: plain SQL (SQLite dialect), NOT Python. Runs after migration 11 (task notes). Exactly one statement:
+          ALTER TABLE users ADD COLUMN deleted_at TEXT;
+        contract: |
+          - starts with the two SQL comment lines
+            "-- Deleting an account keeps its row, so what it owns (projects, tasks, notes, contacts, comments, history) stays."
+            and "-- deleted_at is set when an admin deletes the account and cleared when they restore it. Runs after 011_note_tasks."
+          - NULL means the account is in use; no BEGIN/COMMIT/PRAGMA
+      verification:
+        node: |
+          - a fresh database has users.deleted_at (NULL for every row) and user_version 12
+
     security_module:
       kind: module
       file: app/security.py
@@ -66,7 +85,7 @@ form:
     user_schemas:
       kind: concept
       file: app/user_schemas.py
-      defines: "Pydantic models: Credentials (login), UserCreate (registration), User, Token, RegistrationStatus"
+      defines: "Pydantic models: Credentials (login), UserCreate (registration), UserUpdate (admin edit), User, Token, RegistrationStatus"
       composed_of: [pydantic, python]
       tier: 1
       spec:
@@ -74,38 +93,59 @@ form:
           PASSWORD_MIN_LENGTH = 8; PASSWORD_MAX_BYTES = 72
           Credentials(email: str, password: str)
           UserCreate(Credentials)
-          User(id: int, email: str, is_admin: bool)
+          UserUpdate(email: str | None = None, password: str | None = None, is_admin: bool | None = None); extra fields refused
+          User(id: int, email: str, is_admin: bool, deleted: bool = False)
           Token(access_token: str, token_type: str = "bearer")
           RegistrationStatus(open: bool)
         contract: |
           - Credentials strips and lower-cases email
           - UserCreate also rejects non-addresses (regex, no email-validator package; max 254) and
             passwords shorter than 8 characters or longer than 72 bytes
-          - User has no password or hash field
+          - User has no password or hash field; deleted is true for an account an admin has deleted
+          - UserUpdate is a partial change (read with exclude_unset): a field that is sent as null is a ValueError (a
+            mode="before" validator); a sent email is stripped, lower-cased and checked like UserCreate's (reuse
+            UserCreate.email_must_look_like_one), a sent password is checked like UserCreate's (reuse
+            UserCreate.password_length); model_config = ConfigDict(extra="forbid")
 
     user_crud:
       kind: module
       file: app/user_crud.py
-      defines: "SQL on the users table: has_users, create_user, get_user, list_users, authenticate"
-      composed_of: [migration_003, security_module, user_schemas]
+      defines: "SQL on the users table: has_users, create_user, get_user, list_users, authenticate, update_user, delete_user (soft), restore_user"
+      composed_of: [migration_003, migration_012, security_module, user_schemas]
       tier: 4
       spec:
         interface: |
           Imports: sqlite3; HTTPException; from .security import get_password_hash, verify_password;
-          from .user_schemas import Credentials, User, UserCreate
+          from .user_schemas import Credentials, User, UserCreate, UserUpdate
           get_user(db: sqlite3.Connection, id: int) -> User | None
           REGISTRATION_CLOSED = "Registration is closed: ask an admin for an account"
+          LAST_ADMIN = "There must be at least one admin"
           has_users(db) -> bool
           list_users(db) -> list[User]   (ordered by id)
           create_user(db: sqlite3.Connection, item: UserCreate, first_only: bool = False) -> User
           authenticate(db: sqlite3.Connection, credentials: Credentials) -> User | None
+          update_user(db, id: int, change: UserUpdate) -> User
+          delete_user(db, id: int) -> User        # soft delete; the user, now with deleted = True
+          restore_user(db, id: int) -> User
         contract: |
           - parameterised SQL on users; writes inside `with db:`
           - is_admin is set by the INSERT itself: NOT EXISTS (SELECT 1 FROM users)
           - with first_only the same INSERT carries WHERE NOT EXISTS (SELECT 1 FROM users); no row
             inserted becomes HTTP 403 REGISTRATION_CLOSED
           - sqlite3.IntegrityError on insert becomes HTTP 409 "Email already registered"
-          - authenticate verifies a password hash even when the email is unknown (same timing)
+          - authenticate verifies a password hash even when the email is unknown (same timing); a deleted account never
+            authenticates (the hash is still verified first, so the timing does not tell)
+          - the select reads `deleted_at IS NOT NULL AS deleted` and every User carries it (list_users includes deleted accounts)
+          - a helper returns the user or raises HTTP 404 "User not found"; update, delete and restore use it
+          - update_user changes only the fields set: email, password (stored as a new bcrypt hash in password_hash) and
+            is_admin; the column names come from the code, never from the request; a UNIQUE violation is HTTP 409
+            "Email already registered"; demoting (is_admin false) an active admin when no other active admin exists is
+            HTTP 409 LAST_ADMIN; returns the user as stored
+          - an "active admin" is a row with is_admin = 1 AND deleted_at IS NULL
+          - delete_user is SOFT: it sets deleted_at = datetime('now') and never deletes the row, so the account's projects,
+            memberships, tasks, notes, contacts, comments and history all stay. Deleting the last active admin is HTTP 409
+            LAST_ADMIN; deleting an account that is already deleted changes nothing and returns it
+          - restore_user sets deleted_at to NULL and returns the user
 
     auth_deps:
       kind: module
@@ -124,7 +164,7 @@ form:
           require_admin(user = Depends(get_current_user)) -> User
         contract: |
           - get_optional_user returns None only without credentials; a token that is invalid, has a
-            non-numeric subject or names no user is 401
+            non-numeric subject, names no user or names a deleted account (user.deleted) is 401 "Invalid or expired token"
           - every 401 carries WWW-Authenticate: Bearer
           - get_current_user raises unauthorized() when there is no user; otherwise it calls watch(db, user.id) (so that
             whatever the request changes is recorded as this user's) and returns the user
@@ -133,7 +173,7 @@ form:
     auth_routes:
       kind: module
       file: app/auth_routes.py
-      defines: "APIRouter at /auth: status, register, login, me, users"
+      defines: "APIRouter at /auth: status, register, login, me, users (list, edit, soft-delete, restore)"
       composed_of: [fastapi, user_crud, auth_deps, security_module, user_schemas, db_connection]
       tier: 6
       ports:
@@ -157,6 +197,18 @@ form:
           signature: "GET /auth/users (admin bearer) -> User[]"
           kind: call
           direction: out
+        update_user:
+          signature: "PATCH /auth/users/{id} (admin bearer; any of email, password, is_admin) -> User"
+          kind: call
+          direction: out
+        delete_user:
+          signature: "DELETE /auth/users/{id} (admin bearer) -> User"
+          kind: call
+          direction: out
+        restore_user:
+          signature: "POST /auth/users/{id}/restore (admin bearer) -> User"
+          kind: call
+          direction: out
       spec:
         interface: |
           router = APIRouter(prefix="/auth", tags=["auth"])
@@ -165,14 +217,19 @@ form:
           POST /login    (Credentials, JSON body) -> Token
           GET  /me       -> User, via Depends(get_current_user)
           GET  /users    -> list[User], dependencies=[Depends(require_admin)]
+          PATCH  /users/{id} (UserUpdate) -> User; DELETE /users/{id} -> User; POST /users/{id}/restore -> User
+            (each: admin = Depends(require_admin), db = Depends(get_db))
           Imports: from . import user_crud; from .auth_deps import get_current_user, get_optional_user,
           require_admin, unauthorized; from .database import get_db; from .security import create_access_token;
-          from .user_schemas import Credentials, RegistrationStatus, Token, User, UserCreate
+          from .user_schemas import Credentials, RegistrationStatus, Token, User, UserCreate, UserUpdate
         contract: |
           - register without a token: create_user(first_only=True), so only the first account;
             with a non-admin token: 403 REGISTRATION_CLOSED; with an admin token: any new account
           - login failure is 401 "Wrong email or password" for both unknown email and wrong password
           - the token subject is str(user.id)
+          - PATCH calls user_crud.update_user; DELETE calls user_crud.delete_user and answers 200 with the user marked
+            deleted (nothing is removed); an admin deleting their own account is 409 "You cannot delete your own account";
+            restore calls user_crud.restore_user; a missing id is 404; non-admins are 403
 
 verification:
   - node: security_module
@@ -186,4 +243,20 @@ verification:
   - node: auth_routes
     backend: pytest
     tests: tests/test_auth_api.py
+    needs: [api_routes]
+  - node: migration_012
+    backend: pytest
+    tests: tests/test_migrations.py
+    needs: [db_connection]
+  - node: user_schemas
+    backend: pytest
+    tests: tests/test_user_admin.py
+    needs: [user_crud, auth_routes, api_routes]
+  - node: user_crud
+    backend: pytest
+    tests: tests/test_user_admin.py
+    needs: [db_connection, api_routes]
+  - node: auth_routes
+    backend: pytest
+    tests: tests/test_user_admin.py
     needs: [api_routes]

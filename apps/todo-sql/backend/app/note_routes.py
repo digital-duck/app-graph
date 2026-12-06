@@ -30,12 +30,13 @@ def list_notes(
     tag: str | None = Query(None, max_length=30),
     project_id: int | None = None,
     personal: bool = False,
+    done: bool | None = None,
     limit: int = Query(20, ge=1, le=100),
     offset: int = Query(0, ge=0),
     user: User = Depends(get_current_user),
     db: sqlite3.Connection = Depends(get_db),
 ) -> NotePage:
-    return note_crud.search_notes(db, user.id, q=q, kind=kind, tag=tag, project_id=project_id, personal=personal,
+    return note_crud.search_notes(db, user.id, q=q, kind=kind, tag=tag, project_id=project_id, personal=personal, done=done,
                                   limit=limit, offset=offset)
 
 

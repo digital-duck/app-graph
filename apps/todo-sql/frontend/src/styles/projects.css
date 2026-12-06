@@ -138,3 +138,9 @@
   flex: 1;
   min-width: 12rem;
 }
+
+/* an account an admin has deleted: kept, but not in use */
+.user-deleted .row-main {
+  opacity: 0.6;
+  text-decoration: line-through;
+}

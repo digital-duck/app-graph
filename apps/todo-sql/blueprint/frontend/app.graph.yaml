@@ -107,6 +107,30 @@ function:
       contract:
         consumer_requires: "GET /auth/users (admin bearer) -> User[]"
         provider_guarantees: "GET /auth/users (admin bearer) -> User[]"
+    - id: auth_api_calls_backend_update_user
+      from: auth_api.update_user
+      to: backend.update_user
+      contract:
+        consumer_requires: "PATCH /auth/users/{id} (admin bearer; any of email, password, is_admin) -> User"
+        provider_guarantees: "PATCH /auth/users/{id} (admin bearer; any of email, password, is_admin) -> User"
+    - id: auth_api_calls_backend_delete_user
+      from: auth_api.delete_user
+      to: backend.delete_user
+      contract:
+        consumer_requires: "DELETE /auth/users/{id} (admin bearer) -> User"
+        provider_guarantees: "DELETE /auth/users/{id} (admin bearer) -> User"
+    - id: auth_api_calls_backend_restore_user
+      from: auth_api.restore_user
+      to: backend.restore_user
+      contract:
+        consumer_requires: "POST /auth/users/{id}/restore (admin bearer) -> User"
+        provider_guarantees: "POST /auth/users/{id}/restore (admin bearer) -> User"
+    - id: task_api_calls_backend_list_my_tasks
+      from: task_api.list_my_tasks
+      to: backend.list_my_tasks
+      contract:
+        consumer_requires: "GET /tasks (assigned_to_me, status, project_id) -> MyTask[]"
+        provider_guarantees: "GET /tasks (assigned_to_me, status, project_id) -> MyTask[]"
     - id: project_api_calls_backend_list_projects
       from: project_api.list_projects
       to: backend.list_projects
@@ -249,8 +273,8 @@ function:
       from: note_api.list_notes
       to: backend.list_notes
       contract:
-        consumer_requires: "GET /notes (q, kind, tag, project_id, personal, limit, offset) -> NotePage"
-        provider_guarantees: "GET /notes (q, kind, tag, project_id, personal, limit, offset) -> NotePage"
+        consumer_requires: "GET /notes (q, kind, tag, project_id, personal, done, limit, offset) -> NotePage"
+        provider_guarantees: "GET /notes (q, kind, tag, project_id, personal, done, limit, offset) -> NotePage"
     - id: note_api_calls_backend_list_note_tags
       from: note_api.list_note_tags
       to: backend.list_note_tags

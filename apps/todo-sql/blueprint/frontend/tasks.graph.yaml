@@ -47,6 +47,10 @@ form:
           signature: "DELETE /projects/{project_id}/tasks/{id}/dependencies/{depends_on_id} -> Task"
           kind: call
           direction: out
+        list_my_tasks:
+          signature: "GET /tasks (assigned_to_me, status, project_id) -> MyTask[]"
+          kind: call
+          direction: out
       spec:
         interface: |
           import { request } from './http'
@@ -67,12 +71,18 @@ form:
           export function addDependency(projectId: number, id: number, dependsOnId: number): Promise<Task>
           export function removeDependency(projectId: number, id: number, dependsOnId: number): Promise<Task>
           export function deleteTask(projectId: number, id: number): Promise<void>
+          export interface MyTask extends Task { project_name: string; role: string }   // role: the user's role in that project
+          export interface MyTaskParams { assignedToMe?: boolean; status?: TaskStatus | ''; projectId?: number | null }
+          export function listMyTasks(params: MyTaskParams = {}): Promise<MyTask[]>      // tasks of every project the user belongs to
         contract: |
           - methods and paths exactly: GET /projects/{projectId}/tasks, POST /projects/{projectId}/tasks,
             PATCH /projects/{projectId}/tasks/{id} (not PUT), DELETE /projects/{projectId}/tasks/{id},
             POST /projects/{projectId}/tasks/{id}/dependencies {depends_on_id},
             DELETE /projects/{projectId}/tasks/{id}/dependencies/{dependsOnId}
           - POST and PATCH send the given object as the JSON body, unchanged
+          - listMyTasks GETs /tasks; the query is built with URLSearchParams, setting only: assigned_to_me=false when
+            assignedToMe is false (true is the default and is not sent), status when not blank, project_id when projectId is
+            not null/undefined; the URL is exactly `/tasks` without parameters and `/tasks?` plus the text otherwise
 
     task_dates:
       kind: module
@@ -122,7 +132,8 @@ form:
           .badge-blocked, .task-dependencies, .editor-heading, .dependency-list, .dependency, .timeline,
           .timeline-month, .timeline-items, .timeline-item, .timeline-milestone, .timeline-date, .timeline-note,
           .badge-high, .task-editor, .editor-fields, .board, .board-column, .board-heading, .board-count,
-          .board-cards, .card, .card-status
+          .board-cards, .card, .card-status,
+          .task-done, .note-done, .quick-add, .task-row
         contract: |
           - usable at 320px: board columns wrap onto further rows (grid auto-fit, columns about 11rem)
           - .view-switch sits at the right of the header; its [aria-pressed='true'] button is highlighted
@@ -161,10 +172,54 @@ form:
           - .tag::before shows "#"; .search-form aligns its items to the end; .search-mine span is a flex row (gap,
             normal weight) for a checkbox and its text; .search-hit .row-main is a wrapping flex row (baseline) whose
             .task-meta takes its own line
+          - .task-done is struck through and muted; .note-done has a small horizontal margin; .quick-add is a flex row
+            (gap) whose input takes the free space; .task-row .row-main is a wrapping, centre-aligned flex row with a gap
           - .badge.badge-blocked is danger-coloured like .badge.badge-high; .task-dependencies spans the editor's
             grid (grid-column: 1 / -1); .timeline-item is a wrapping row with a top border, .timeline-date has a
             fixed minimum width (about 6.5rem), .timeline-milestone has the page background, .timeline-note takes
             its own line
+
+    tasks_view:
+      kind: component
+      file: src/views/TasksView.vue
+      defines: "Tasks page: quick tasks (task notes, no project needed) and the user's tasks from every project"
+      composed_of: [vuejs, vue_router, typescript, task_api, note_api]
+      depends_on: [projects_css, tasks_css]
+      tier: 7
+      spec:
+        interface: |
+          - no props; this file is in src/views/: imports { RouterLink } from 'vue-router', { createNote, deleteNote,
+            listNotes, setNoteDone } and type Note from '../notesApi', { PRIORITY_NAMES, STATUSES, STATUS_NAMES, listMyTasks,
+            updateTask } and types MyTask, TaskStatus from '../tasksApi'
+        contract: |
+          - NO <style> block; <main class="page"> with header.page-header h1 "Tasks"
+          - first <section class="panel"> holds <form class="quick-add"> with input[name=quick-title] type=text maxlength 200
+            (aria-label "Quick task", placeholder "Add a quick task: no project needed") and button[type=submit].
+            button-primary.quick-add-button "Add", disabled while the trimmed text is empty. Submit createNote({ title
+            (trimmed), kind: 'task', body: '', url: null, author: '', tags: [], projectId: null }), reloads, and clears the
+            input only if it succeeded; a blank title does nothing
+          - second <section class="panel"> with <div class="field-form search-form"> of: select[name=mine] labelled "Project
+            tasks" ("Assigned to me" = true, "All in my projects" = false), select[name=status] ("Any status" value '' then
+            one option per STATUSES showing STATUS_NAMES) and input[name=show-done] type=checkbox "Show done"; any change reloads
+          - load(): together listNotes({ kind: 'task', done: false when "Show done" is off else undefined, limit: 100 }) and
+            listMyTasks({ assignedToMe: mine, status }); project tasks with status 'done' are dropped unless "Show done" is on or the
+            status filter is 'done'; a failure sets p.page-error role="alert" "Could not load tasks. Is the backend running?";
+            p.muted "Loading…" until the first load settles
+          - <section class="panel quick-tasks"> h2 "Quick tasks": p.empty "Nothing here. Jot one down above before it is a project."
+            when there are none, else ul.rows of li.row.task-row.quick-task: div.row-main with input[type=checkbox].quick-done
+            (checked = done, disabled unless note.can_edit, aria-label `Done: ${title}`; change calls setNoteDone(id, !done)),
+            span.note-title (class task-done when done), span.muted with the project name or "Personal"; div.actions with
+            button.button-ghost.quick-delete "Delete" (aria-label `Delete ${title}`) only when can_edit, calling deleteNote
+          - <section class="panel project-tasks"> h2 "Project tasks": p.empty "No tasks to show." when none, else ul.rows of
+            li.row.task-row.project-task (data-status): div.row-main with input[type=checkbox].project-done (checked when done,
+            disabled for a viewer, change calls updateTask(project_id, id, { status: done ? 'backlog' : 'done' })),
+            span.note-title (class task-done when done), a <RouterLink class="muted task-project" :to="/projects/ID"> with the
+            project name, span.muted.task-due "due DATE" when it has one, span.badge with PRIORITY_NAMES, span.badge.badge-blocked
+            "blocked" when blocked, span.muted with the assignee email; and, unless the user is a viewer, div.actions with
+            select.project-status (aria-label `Status of ${title}`, one option per STATUSES) that calls updateTask with the
+            chosen status
+          - after any successful change the page reloads; a failed change sets "Could not update the task.", "Could not add the
+            task." or "Could not delete the task." and changes nothing else
 
     task_meta:
       kind: component
@@ -330,6 +385,9 @@ verification:
   - node: task_api
     backend: vitest
     tests: tests/tasksApi.spec.ts
+  - node: tasks_view
+    backend: vitest
+    tests: tests/TasksView.spec.ts
   - node: task_dates
     backend: vitest
     tests: tests/dates.spec.ts

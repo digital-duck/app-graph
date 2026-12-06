@@ -18,6 +18,7 @@ from .project_routes import router as project_router
 from .note_routes import router as note_router
 from .report_routes import router as report_router
 from .search_routes import router as search_router
+from .task_routes import overview as task_overview_router
 from .task_routes import router as task_router
 
 
@@ -41,6 +42,7 @@ app.add_middleware(
 app.include_router(auth_router)
 app.include_router(project_router)
 app.include_router(task_router)
+app.include_router(task_overview_router)
 app.include_router(milestone_router)
 app.include_router(search_router)
 app.include_router(report_router)

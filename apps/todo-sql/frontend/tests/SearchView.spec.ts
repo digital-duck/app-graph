@@ -20,7 +20,7 @@ beforeEach(() => {
   vi.mocked(api.searchTasks).mockResolvedValue({ total: 2, items: [hit(1, "buy milk"), hit(2, "fix login")] });
   vi.mocked(api.listTags).mockResolvedValue(["bug", "ui"]);
   vi.mocked(projects.listProjects).mockResolvedValue([project] as never);
-  vi.mocked(auth.fetchCurrentUser).mockResolvedValue({ id: 5, email: "a@b.co", is_admin: false });
+  vi.mocked(auth.fetchCurrentUser).mockResolvedValue({ id: 5, email: "a@b.co", is_admin: false, deleted: false });
 });
 
 async function mounted() {

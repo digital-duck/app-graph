@@ -9,7 +9,7 @@ CREDENTIALS = {"email": "ada@example.com", "password": "correct horse"}
 def test_register(client):
     r = client.post("/auth/register", json=CREDENTIALS)
     assert r.status_code == 201
-    assert r.json() == {"id": 1, "email": "ada@example.com", "is_admin": True}
+    assert r.json() == {"id": 1, "email": "ada@example.com", "is_admin": True, "deleted": False}
 
 
 def test_registration_closes_after_the_first_account(client):

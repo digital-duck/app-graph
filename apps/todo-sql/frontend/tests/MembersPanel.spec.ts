@@ -30,7 +30,7 @@ beforeEach(() => {
 });
 
 async function mounted(role: Role, me: number) {
-  vi.mocked(auth.fetchCurrentUser).mockResolvedValue({ id: me, email: "x@b.co", is_admin: false });
+  vi.mocked(auth.fetchCurrentUser).mockResolvedValue({ id: me, email: "x@b.co", is_admin: false, deleted: false });
   const w = mount(MembersPanel, { props: { projectId: 7, role } });
   await flushPromises();
   return w;

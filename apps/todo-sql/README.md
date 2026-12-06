@@ -1,6 +1,6 @@
 # Project Manager (todo-sql)
 
-A project management app growing out of `apps/todo`: a Vue frontend, a FastAPI backend and SQLite, with the database declared in [SQL migrations](backend/app/migrations/) (no ORM) and the UI styled by [style sheets](frontend/src/styles/). It has accounts, projects with members and roles, and tasks inside projects with an assignee, status, priority and due date, shown as a list, a board or a timeline, grouped into milestones and ordered by dependencies, with tags, full-text search, progress reports, notes (notes, articles, videos, books, links), comments, a change history and contacts; see the [roadmap](../../docs/DEV/readme-todo-sql.md).
+A project management app growing out of `apps/todo`: a Vue frontend, a FastAPI backend and SQLite, with the database declared in [SQL migrations](backend/app/migrations/) (no ORM) and the UI styled by [style sheets](frontend/src/styles/). It has accounts, projects with members and roles, and tasks inside projects with an assignee, status, priority and due date, shown as a list, a board or a timeline, grouped into milestones and ordered by dependencies, with tags, full-text search, progress reports, notes (notes, articles, videos, books, links, tasks), comments, a change history and contacts; see the [roadmap](../../docs/DEV/readme-todo-sql.md).
 
 ## Blueprint layout
 
@@ -67,6 +67,8 @@ Eight nodes declare `uses:`, so the build looks up facts before asking the model
 - **find_tasks**: tags, search by words, tag, status, assignee; non-members see nothing
 - **report_on_progress**: counts, overdue, blocked, workload, milestones, burndown; members only
 - **keep_notes**: notes of every kind, tags, search, private or shared with a project
+- **manage_accounts**: an admin edits an account, deletes it without losing what it owns, restores it
+- **quick_tasks**: a task note needs no project; one list of your tasks from every project
 - **collaborate**: comments follow roles; the history names who made each change
 - **keep_contacts**: many details per contact, private or shared, linked to tasks and notes, in the history
 - **manage_projects**: the whole workflow

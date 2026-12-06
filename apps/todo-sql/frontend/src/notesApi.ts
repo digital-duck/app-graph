@@ -1,8 +1,8 @@
 import { request } from './http';
 
-export type NoteKind = 'note' | 'article' | 'video' | 'book' | 'link';
+export type NoteKind = 'note' | 'article' | 'video' | 'book' | 'link' | 'task';
 
-export const KINDS: NoteKind[] = ['note', 'article', 'video', 'book', 'link'];
+export const KINDS: NoteKind[] = ['note', 'article', 'video', 'book', 'link', 'task'];
 
 export const KIND_NAMES: Record<NoteKind, string> = {
   note: 'Note',
@@ -10,6 +10,7 @@ export const KIND_NAMES: Record<NoteKind, string> = {
   video: 'Video',
   book: 'Book',
   link: 'Link',
+  task: 'Task',
 };
 
 // what the form edits; projectId null is a personal note (it can only be chosen when a note is created)
@@ -21,6 +22,7 @@ export interface NoteInput {
   author: string;
   tags: string[];
   projectId: number | null;
+  done?: boolean; // for a task; left out, it is not changed
 }
 
 export interface Note {
@@ -30,6 +32,7 @@ export interface Note {
   project_id: number | null;
   project_name: string | null;
   kind: NoteKind;
+  done: boolean;
   title: string;
   body: string;
   url: string | null;
@@ -52,6 +55,7 @@ export interface NoteParams {
   tag?: string;
   projectId?: number | null;
   personal?: boolean;
+  done?: boolean;
   limit?: number;
   offset?: number;
 }
@@ -63,6 +67,7 @@ export function listNotes(params: NoteParams = {}): Promise<NotePage> {
   if (params.tag) query.set('tag', params.tag);
   if (params.personal) query.set('personal', 'true');
   else if (params.projectId != null) query.set('project_id', String(params.projectId));
+  if (params.done !== undefined) query.set('done', String(params.done));
   if (params.limit !== undefined) query.set('limit', String(params.limit));
   if (params.offset) query.set('offset', String(params.offset));
   const text = query.toString();
@@ -86,4 +91,9 @@ export function updateNote(id: number, input: NoteInput): Promise<Note> {
 
 export function deleteNote(id: number): Promise<void> {
   return request<void>(`/notes/${id}`, { method: 'DELETE' });
+}
+
+// tick a task off, or put it back
+export function setNoteDone(id: number, done: boolean): Promise<Note> {
+  return request<Note>(`/notes/${id}`, { method: 'PATCH', body: JSON.stringify({ done }) });
 }

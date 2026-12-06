@@ -2,7 +2,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import NoteForm from '../components/NoteForm.vue'
 import NoteItem from '../components/NoteItem.vue'
-import { KINDS, KIND_NAMES, createNote, deleteNote, listNoteTags, listNotes, updateNote } from '../notesApi'
+import { KINDS, KIND_NAMES, createNote, deleteNote, listNoteTags, listNotes, setNoteDone, updateNote } from '../notesApi'
 import type { Note, NoteInput } from '../notesApi'
 import { listProjects } from '../projectsApi'
 import type { Project } from '../projectsApi'
@@ -88,6 +88,16 @@ async function remove(note: Note) {
   await Promise.all([run(), loadTags()])
 }
 
+async function toggle(note: Note) {
+  try {
+    await setNoteDone(note.id, !note.done)
+  } catch {
+    error.value = 'Could not update the task.'
+    return
+  }
+  await run()
+}
+
 function edit(note: Note) {
   adding.value = false
   editing.value = note
@@ -165,7 +175,7 @@ onMounted(async () => {
         <p class="muted note-count">{{ shown }}</p>
         <p v-if="notes.length === 0" class="empty">No notes yet. Add a thought, an article, a video or a book.</p>
         <ul v-else class="rows">
-          <NoteItem v-for="n in notes" :key="n.id" :note="n" @edit="edit" @remove="remove" />
+          <NoteItem v-for="n in notes" :key="n.id" :note="n" @edit="edit" @remove="remove" @toggle="toggle" />
         </ul>
         <div v-if="total > PAGE" class="actions">
           <button type="button" class="button-secondary note-prev" :disabled="offset === 0" @click="turn(-1)">Previous</button>

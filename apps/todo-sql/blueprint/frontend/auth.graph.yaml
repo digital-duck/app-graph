@@ -59,10 +59,22 @@ form:
           signature: "GET /auth/users (admin bearer) -> User[]"
           kind: call
           direction: out
+        update_user:
+          signature: "PATCH /auth/users/{id} (admin bearer; any of email, password, is_admin) -> User"
+          kind: call
+          direction: out
+        delete_user:
+          signature: "DELETE /auth/users/{id} (admin bearer) -> User"
+          kind: call
+          direction: out
+        restore_user:
+          signature: "POST /auth/users/{id}/restore (admin bearer) -> User"
+          kind: call
+          direction: out
       spec:
         interface: |
           import { request } from './http'
-          export interface User { id: number; email: string; is_admin: boolean }
+          export interface User { id: number; email: string; is_admin: boolean; deleted: boolean }   // deleted: by an admin, soft
           export interface Token { access_token: string; token_type: string }
           export interface RegistrationStatus { open: boolean }
           export function registrationStatus(): Promise<RegistrationStatus>
@@ -70,10 +82,16 @@ form:
           export function register(email: string, password: string): Promise<User>
           export function login(email: string, password: string): Promise<Token>
           export function fetchCurrentUser(): Promise<User>
+          export interface UserChange { email?: string; password?: string; is_admin?: boolean }
+          export function updateUser(id: number, change: UserChange): Promise<User>
+          export function deleteUser(id: number): Promise<User>
+          export function restoreUser(id: number): Promise<User>
         contract: |
           - register and login POST JSON {email, password} to '/auth/register' and '/auth/login'
           - registrationStatus is exactly request('/auth/status'), listUsers exactly request('/auth/users'),
             fetchCurrentUser exactly request('/auth/me'): one argument, no init object
+          - updateUser PATCHes /auth/users/{id} with the change as JSON, unchanged; deleteUser DELETEs /auth/users/{id}
+            (a soft delete: it answers the user, marked deleted); restoreUser POSTs /auth/users/{id}/restore
           - no session changes here
 
     auth_css:

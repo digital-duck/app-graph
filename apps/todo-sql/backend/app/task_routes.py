@@ -2,14 +2,29 @@ from __future__ import annotations
 
 import sqlite3
 
-from fastapi import APIRouter, Depends, Response, status
+from fastapi import APIRouter, Depends, Query, Response, status
 
 from . import task_crud
+from .auth_deps import get_current_user
 from .database import get_db
 from .project_deps import WRITERS, Access, get_access, require_role
-from .task_schemas import DependencyAdd, Task, TaskCreate, TaskUpdate
+from .task_schemas import DependencyAdd, MyTask, Task, TaskCreate, TaskStatus, TaskUpdate
+from .user_schemas import User
 
 router = APIRouter(prefix="/projects/{project_id}/tasks", tags=["tasks"])
+overview = APIRouter(tags=["tasks"])
+
+
+@overview.get("/tasks", response_model=list[MyTask])
+def list_my_tasks(
+    assigned_to_me: bool = True,
+    status: TaskStatus | None = None,
+    project_id: int | None = Query(None),
+    user: User = Depends(get_current_user),
+    db: sqlite3.Connection = Depends(get_db),
+) -> list[MyTask]:
+    """Tasks across every project the caller belongs to, by default only those assigned to them."""
+    return task_crud.my_tasks(db, user.id, assigned_to_me=assigned_to_me, status=status, project_id=project_id)
 
 
 @router.get("", response_model=list[Task])

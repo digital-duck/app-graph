@@ -7,6 +7,7 @@ import ProjectsView from './views/ProjectsView.vue';
 import ProjectView from './views/ProjectView.vue';
 import NotesView from './views/NotesView.vue';
 import ReportsView from './views/ReportsView.vue';
+import TasksView from './views/TasksView.vue';
 import SearchView from './views/SearchView.vue';
 import UsersView from './views/UsersView.vue';
 
@@ -22,6 +23,7 @@ export function createAppRouter(history: RouterHistory = createWebHistory()): Ro
         component: ProjectView,
         props: (route) => ({ projectId: Number(route.params.id) }),
       },
+      { path: '/tasks', name: 'tasks', component: TasksView },
       { path: '/notes', name: 'notes', component: NotesView },
       { path: '/contacts', name: 'contacts', component: ContactsView },
       { path: '/reports', name: 'reports', component: ReportsView },

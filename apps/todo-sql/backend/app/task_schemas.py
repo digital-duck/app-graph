@@ -97,5 +97,11 @@ class Task(BaseModel):
     tags: list[str]
 
 
+class MyTask(Task):
+    """A task seen across projects, with the project it belongs to and what the viewer may do with it."""
+    project_name: str
+    role: str  # the viewer's role in that project
+
+
 class DependencyAdd(BaseModel):
     depends_on_id: int

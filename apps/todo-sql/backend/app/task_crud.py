@@ -4,7 +4,7 @@ import sqlite3
 
 from fastapi import HTTPException
 
-from .task_schemas import Task, TaskCreate, TaskUpdate
+from .task_schemas import MyTask, Task, TaskCreate, TaskUpdate
 
 COLUMNS = """
 t.id, t.project_id, t.title, t.description, t.status, t.priority, t.assignee_id, u.email AS assignee_email,
@@ -153,3 +153,26 @@ def remove_dependency(db: sqlite3.Connection, project_id: int, id: int, depends_
     if cursor.rowcount == 0:
         raise HTTPException(status_code=404, detail="Dependency not found")
     return get_task(db, project_id, id)
+
+
+def my_tasks(db: sqlite3.Connection, user_id: int, *, assigned_to_me: bool = True, status: str | None = None,
+             project_id: int | None = None) -> list[MyTask]:
+    """Tasks of every project the user belongs to; unfinished first, then by due date (those without one last)."""
+    where, params = ["1"], {"me": user_id}
+    if assigned_to_me:
+        where.append("t.assignee_id = :me")
+    if status:
+        where.append("t.status = :status")
+        params["status"] = status
+    if project_id is not None:
+        where.append("t.project_id = :project")
+        params["project"] = project_id
+    sql = (f"SELECT {COLUMNS}, p.name AS project_name, m.role AS role {FROM} "
+           "JOIN projects p ON p.id = t.project_id JOIN project_members m ON m.project_id = t.project_id AND m.user_id = :me "
+           f"WHERE {' AND '.join(where)} "
+           "ORDER BY t.status = 'done', t.due_date IS NULL, t.due_date, t.priority, t.id")
+    out = []
+    for row in db.execute(sql, params):
+        extra = {"project_name": row["project_name"], "role": row["role"]}
+        out.append(MyTask.model_validate({**task_from_row(row).model_dump(), **extra}))
+    return out

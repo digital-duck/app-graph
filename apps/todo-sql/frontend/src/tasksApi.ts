@@ -70,3 +70,25 @@ export function removeDependency(projectId: number, id: number, dependsOnId: num
 export function deleteTask(projectId: number, id: number): Promise<void> {
   return request<void>(`${tasksOf(projectId)}/${id}`, { method: 'DELETE' });
 }
+
+// a task seen across projects
+export interface MyTask extends Task {
+  project_name: string;
+  role: string; // the signed-in user's role in the task's project
+}
+
+export interface MyTaskParams {
+  assignedToMe?: boolean; // default true
+  status?: TaskStatus | '';
+  projectId?: number | null;
+}
+
+// the tasks of every project the user belongs to: unfinished first, then by due date
+export function listMyTasks(params: MyTaskParams = {}): Promise<MyTask[]> {
+  const query = new URLSearchParams();
+  if (params.assignedToMe === false) query.set('assigned_to_me', 'false');
+  if (params.status) query.set('status', params.status);
+  if (params.projectId != null) query.set('project_id', String(params.projectId));
+  const text = query.toString();
+  return request<MyTask[]>(text ? `/tasks?${text}` : '/tasks');
+}

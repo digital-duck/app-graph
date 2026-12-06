@@ -97,7 +97,7 @@ form:
           - projects are read joined on the caller's project_members row (role comes from it), with
             task_count and open_task_count (status <> 'done') from tasks
           - create_project also inserts the creator as owner, in the same transaction
-          - add_member: 404 "No account with that email"; 409 "Already a member"
+          - add_member: the account is looked up by email among accounts that are not deleted (deleted_at IS NULL); none is 404 "No account with that email"; 409 "Already a member"
           - without by_owner nobody may change or remove an owner or make one (403); the last owner can be
             neither demoted nor removed (409). Both conditions belong in the UPDATE/DELETE WHERE clause
 

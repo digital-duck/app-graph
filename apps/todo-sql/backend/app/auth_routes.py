@@ -8,7 +8,7 @@ from . import user_crud
 from .auth_deps import get_current_user, get_optional_user, require_admin, unauthorized
 from .database import get_db
 from .security import create_access_token
-from .user_schemas import Credentials, RegistrationStatus, Token, User, UserCreate
+from .user_schemas import Credentials, RegistrationStatus, Token, User, UserCreate, UserUpdate
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -48,3 +48,21 @@ def current_user(user: User = Depends(get_current_user)) -> User:
 @router.get("/users", response_model=list[User], dependencies=[Depends(require_admin)])
 def list_users(db: sqlite3.Connection = Depends(get_db)) -> list[User]:
     return user_crud.list_users(db)
+
+
+@router.patch("/users/{id}", response_model=User)
+def update_user(id: int, change: UserUpdate, db: sqlite3.Connection = Depends(get_db), _: User = Depends(require_admin)) -> User:
+    return user_crud.update_user(db, id, change)
+
+
+@router.delete("/users/{id}", response_model=User)
+def delete_user(id: int, db: sqlite3.Connection = Depends(get_db), admin: User = Depends(require_admin)) -> User:
+    """Soft-delete: everything the account owns stays. Returns the account, now marked deleted."""
+    if id == admin.id:
+        raise HTTPException(status_code=409, detail="You cannot delete your own account")
+    return user_crud.delete_user(db, id)
+
+
+@router.post("/users/{id}/restore", response_model=User, dependencies=[Depends(require_admin)])
+def restore_user(id: int, db: sqlite3.Connection = Depends(get_db)) -> User:
+    return user_crud.restore_user(db, id)

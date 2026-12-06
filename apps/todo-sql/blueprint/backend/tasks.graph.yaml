@@ -122,6 +122,7 @@ form:
             created_at: str, completed_at: str | None, milestone_id: int | None, depends_on: list[int],
             blocked: bool, tags: list[str])      # no defaults
           DependencyAdd(depends_on_id: int)
+          MyTask(Task): project_name: str, role: str      # a task seen across projects, with the viewer's role in its project
         contract: |
           - tags (create and update): each name is stripped, blanks and names containing chr(31) are dropped, names
             that differ only in case are one (the first spelling stays); more than 10 tags or a name over 30
@@ -140,7 +141,7 @@ form:
       tier: 8
       spec:
         interface: |
-          Imports: sqlite3; from fastapi import HTTPException; from .task_schemas import Task, TaskCreate, TaskUpdate
+          Imports: sqlite3; from fastapi import HTTPException; from .task_schemas import MyTask, Task, TaskCreate, TaskUpdate
           COLUMNS: str    # the select list of a task read, for other modules that read tasks (see below)
           FROM: str       # "FROM tasks t LEFT JOIN users u ON u.id = t.assignee_id"
           task_from_row(row: sqlite3.Row) -> Task
@@ -149,6 +150,7 @@ form:
           create_task(db, project_id: int, item: TaskCreate, creator_id: int) -> Task
           update_task(db, project_id: int, id: int, change: TaskUpdate) -> Task
           delete_task(db, project_id: int, id: int) -> None
+          my_tasks(db, user_id: int, *, assigned_to_me: bool = True, status: str | None = None, project_id: int | None = None) -> list[MyTask]
           add_dependency(db, project_id: int, id: int, depends_on_id: int) -> Task      # id waits for depends_on_id
           remove_dependency(db, project_id: int, id: int, depends_on_id: int) -> Task
         contract: |
@@ -188,6 +190,12 @@ form:
             a `with db:` after the UPDATE succeeded; tags are taken out of the model_dump before the column list is
             built, and a change with only tags still 404s for an unknown task
           - remove_dependency: 404 "Dependency not found" when no row was deleted; returns the task
+          - my_tasks reads the tasks of EVERY project the user is a member of (f"SELECT {COLUMNS}, p.name AS project_name,
+            m.role AS role {FROM} JOIN projects p ... JOIN project_members m ON m.project_id = t.project_id AND m.user_id
+            = :me", named parameters), never a project the user does not belong to; assigned_to_me (default True) keeps
+            t.assignee_id = :me; status and project_id filter when given; ordered by unfinished first
+            (t.status = 'done'), then tasks with a due date before those without (t.due_date IS NULL), then t.due_date,
+            t.priority, t.id; each row becomes a MyTask (the Task fields plus project_name and role)
       verification:
         edge:
           - removing a member or making them a viewer unassigns their tasks (the migration's triggers)
@@ -196,9 +204,13 @@ form:
       kind: module
       file: app/task_routes.py
       defines: "APIRouter exposing a project's tasks"
-      composed_of: [fastapi, task_crud, db_connection, task_schemas, project_deps]
+      composed_of: [fastapi, task_crud, db_connection, task_schemas, project_deps, auth_deps, user_schemas]
       tier: 9
       ports:
+        list_my_tasks:
+          signature: "GET /tasks (assigned_to_me, status, project_id) -> MyTask[]"
+          kind: call
+          direction: out
         list_tasks:
           signature: "GET /projects/{project_id}/tasks -> Task[]"
           kind: call
@@ -225,11 +237,14 @@ form:
           direction: out
       spec:
         interface: |
-          Imports: sqlite3; from fastapi import APIRouter, Depends, Response, status;
-          from . import task_crud; from .database import get_db;
+          Imports: sqlite3; from fastapi import APIRouter, Depends, Query, Response, status;
+          from . import task_crud; from .auth_deps import get_current_user; from .database import get_db;
           from .project_deps import WRITERS, Access, get_access, require_role;
-          from .task_schemas import DependencyAdd, Task, TaskCreate, TaskUpdate
+          from .task_schemas import DependencyAdd, MyTask, Task, TaskCreate, TaskStatus, TaskUpdate; from .user_schemas import User
           router = APIRouter(prefix="/projects/{project_id}/tasks", tags=["tasks"])
+          overview = APIRouter(tags=["tasks"])      # a second router, mounted by main.py next to router
+          GET    "/tasks" on overview (assigned_to_me: bool = True, status: TaskStatus | None = None,
+                 project_id: int | None = Query(None); user = Depends(get_current_user)) -> list[MyTask]
           GET    ""       -> list[Task]       (get_access: any member)
           POST   ""       -> Task  (201)      (require_role(WRITERS))
           PATCH  "/{id}"  -> Task             (require_role(WRITERS)), body TaskUpdate
@@ -241,6 +256,8 @@ form:
           - route paths are "" (not "/"), so no redirect
           - the project id passed to task_crud is access.project.id; create_task also gets access.user.id
           - 401 without a token, 404 for non-members, 403 for viewers who write
+          - GET /tasks answers task_crud.my_tasks(db, user.id, ...) for the signed-in user: the tasks of the projects they
+            belong to (assigned to them unless assigned_to_me=false); 401 without a token
 
 verification:
   - node: migration_005
@@ -257,4 +274,16 @@ verification:
   - node: task_routes
     backend: pytest
     tests: tests/test_task_routes.py
+    needs: [api_routes]
+  - node: task_schemas
+    backend: pytest
+    tests: tests/test_note_tasks.py
+    needs: [task_crud, task_routes, api_routes]
+  - node: task_crud
+    backend: pytest
+    tests: tests/test_note_tasks.py
+    needs: [db_connection, api_routes, project_crud, user_crud]
+  - node: task_routes
+    backend: pytest
+    tests: tests/test_note_tasks.py
     needs: [api_routes]
