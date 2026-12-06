@@ -288,6 +288,7 @@ Each phase ends with a working app and passing tests.
 | 7. Notes (done) | Notes of any kind (text, blog or web link, video, book reference), tags, search, per project or standalone | A note of each kind can be added, found by words or tag, and kept private or shared with its project |
 | 8. Collaboration (done) | Comments, activity history | History shows who changed what |
 | 9. Contacts (done) | People and organisations outside the app's users: name, organisation, role, notes, tags, and any number of emails, phones, postal addresses and web addresses (URLs); linked to projects, tasks and notes; searchable; personal or shared with a project | A contact can be added, found by name, email, organisation or tag, linked to a project and a note, and kept private or shared with its project |
+| 10. Mobile (next, not started) | An Android app (Expo, React Native) on todo-sql's API: sign in, then tasks first; see 2.8 | A user can sign in on a phone and see, add, finish and delete their own tasks, with the same permission rules as the web app |
 
 Migrations come first because every later phase changes a database that already holds data. Auth
 precedes projects because membership needs users.
@@ -457,9 +458,25 @@ The design as agreed before the phase; it was built as written:
 
 ### 2.8 Next step
 
-The roadmap is complete. Candidates for later, none planned: run the acceptance checklist on real data; show
-tags changes in the history; edit milestones in the page; import and export of contacts; deployment (one process
-serving the built frontend, backups of the database file, HTTPS).
+**Phase 10: a mobile app on top of todo-sql.** Planned, not started; to be run as OpenSpec changes (`openspec/`),
+beginning with an `openspec explore`. The starting point is `apps/todo-mobile/`, a hand-written one-screen Expo app
+(SDK 58) on the older `apps/todo` backend, with no login and no blueprint; its review is summarised here:
+
+- It needs a rewrite of the API client and screen, not a port: todo-sql needs sign-in (`/auth/login`, a bearer token on
+  every request), and its data is projects, tasks (personal tasks have no project), notes and contacts.
+- Its `serve.py` opens an unauthenticated API to the whole network; todo-sql must not be run that way.
+- Decided: the app will live in `apps/todo-sql/mobile/` and be added to the blueprint when building starts, which keeps
+  decision 2.1 ("everything inside `apps/todo-sql`"). The existing `apps/todo-mobile/` stays as the old baseline.
+- Still open, to settle in the first change: the blueprint's `mobile` component importing the backend, so call contracts
+  are checked; where the token is kept on the phone (secure storage, not plain storage); HTTP in development against
+  HTTPS for any real use, since release Android builds refuse plain HTTP; and whether the first slice is tasks only
+  (suggested) before projects, notes and contacts.
+- Navigation will need Expo Router once there is more than one screen.
+
+Other candidates, none planned: run the acceptance checklist on real data; show tag changes in the history; edit
+milestones in the page; import and export of contacts; deployment (one process serving the built frontend, backups
+of the database file, HTTPS). The lessons from phases 0 to 9 are in [lesson-learned-todo-sql.md](lesson-learned-todo-sql.md),
+and the change flow in [openspec-change-flow-todo-sql.md](openspec-change-flow-todo-sql.md).
 
 ---
 
