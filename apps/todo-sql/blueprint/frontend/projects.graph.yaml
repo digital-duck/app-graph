@@ -96,7 +96,7 @@ form:
         contract: |
           - .field input[type='checkbox'] has width auto (the .field rule makes other inputs full width, which would stretch a checkbox across its cell)
           - .user-deleted .row-main (an account an admin has deleted) is struck through and dimmed (opacity about 0.6)
-          - pages use the full width of the area beside the sidebar (width 100%, max width about 90rem), usable at 320px; long names and emails wrap, and a row's controls move below a name that would
+          - pages use the full width of the area beside the sidebar (width 100%, no max width: the page fills the browser), usable at 320px; long names and emails wrap, and a row's controls move below a name that would
             otherwise get less than about 12rem
 
     project_form:

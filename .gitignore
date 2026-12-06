@@ -251,3 +251,8 @@ pnpm-debug.log*
 *.db
 *.sqlite3
 server.log
+
+# todo-sql: test-runner output, database backups and exports (exports hold password hashes)
+.vitest/
+apps/*/backend/*.pre-phase*.db
+apps/*/backend/*-20[0-9][0-9]-[0-9][0-9]-[0-9][0-9].json

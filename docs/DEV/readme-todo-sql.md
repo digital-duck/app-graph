@@ -151,7 +151,7 @@ progress in `PRAGMA user_version`. Rules:
 
 | Area | Files |
 |---|---|
-| Shell | `main.ts`, `App.vue` (app bar), `router.ts`, `http.ts` |
+| Shell | `main.ts`, `App.vue` (top bar and sidebar), `router.ts`, `http.ts` |
 | Auth | `session.ts`, `authApi.ts`, `views/LoginView.vue`, `views/UsersView.vue` |
 | Projects | `projectsApi.ts`, `views/ProjectsView.vue`, `views/ProjectView.vue`, `components/ProjectForm.vue`, `components/MembersPanel.vue` |
 | Tasks | `tasksApi.ts`, `dates.ts`, `components/TasksPanel.vue`, `TaskItem.vue`, `TaskBoard.vue`, `TaskEditor.vue`, `TaskMeta.vue`, `TaskTimeline.vue` |
@@ -877,7 +877,8 @@ Decisions:
 - After the phase 8 bug, deleting is tested for each linked thing (contact, task, note, whole project), in the unit
   tests, in the browser run and in the new acceptance script.
 
-@@RESULTS9@@
+Results: not recorded at the time. Later changes (personal tasks, one list layout, a top bar) are in the git history; see
+[lesson-learned-todo-sql.md](lesson-learned-todo-sql.md).
 
 ---
 

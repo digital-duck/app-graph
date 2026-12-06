@@ -38,23 +38,30 @@ form:
     shell_css:
       kind: module
       file: src/styles/shell.css
-      defines: "The left sidebar: navigation, signed-in user, sign out; the page beside it"
+      defines: "The top bar (logo, admin links, signed-in user, sign out), the left sidebar of pages, and the page beside it"
       composed_of: [css, tokens_css]
       tier: 2
       spec:
         interface: |
           Output: plain CSS only, all values from tokens.css variables.
-          Classes: .app-shell, .app-content, .app-sidebar, .app-nav, .app-nav-heading, .app-account, .app-user, .app-signout
+          Classes: .app-root, .app-topbar, .app-brand, .app-brand-name, .app-logo, .app-logo-person, .app-topbar-end,
+          .app-admin-nav, .app-shell, .app-content, .app-sidebar, .app-nav, .app-user, .app-signout
         contract: |
+          - .app-topbar is a full-width flex row (space between, centred, wrapping is allowed) in a card like a panel (border,
+            large radius, surface, card shadow, small vertical and normal horizontal padding), with a bottom margin
+          - .app-brand is the logo link: flex, gap, accent colour, bold, larger text, no underline; .app-logo is 2rem square;
+            .app-logo-person is filled with the surface colour
+          - .app-topbar-end groups, at the right, .app-admin-nav, .app-user and .app-signout: flex, wrapping, centred,
+            right-aligned, gap, min-width 0
+          - .app-admin-nav links look like the sidebar's: padded, bold, muted, no underline, rounded hover background; the
+            active link (a.router-link-active) uses the accent colour on the hover background
           - .app-shell is a two-column grid: a sidebar of about 12rem and the page (minmax(0, 1fr), so the page uses all the
             remaining width and never overflows), aligned to the start, with the usual large gap
           - .app-sidebar is a sticky (top: the normal gap) column in a card like a panel (border, large radius, surface, card
             shadow, padding); .app-nav is a column of links, each padded, bold, muted, without underline, with a rounded
             hover background; the active link (a.router-link-active) uses the accent colour on the hover background
-          - .app-nav-heading is a small uppercase muted label with a top margin (it heads the admin links)
-          - .app-account is a column with a top border and padding holding .app-user (wraps anywhere, small, muted) and
-            .app-signout (bordered, surface background, small)
-          - below 48rem the grid is one column, the sidebar is not sticky, .app-nav is a wrapping row and .app-nav-heading is hidden
+          - .app-user wraps anywhere, small, muted; .app-signout is bordered, surface background, small, with a hover background
+          - below 48rem the grid is one column, the sidebar is not sticky and .app-nav is a wrapping row
 
     app_router:
       kind: module
@@ -77,7 +84,7 @@ form:
     App_vue:
       kind: component
       file: src/App.vue
-      defines: "Root component: sidebar when signed in, and the routed page"
+      defines: "Root component: top bar and sidebar when signed in, and the routed page"
       composed_of: [vuejs, vue_router, typescript, session, auth_api]
       depends_on: [shell_css, app_router]
       tier: 8
@@ -87,13 +94,16 @@ form:
             { endSession, sessionToken } from './session'
         contract: |
           - NO <style> block
-          - the root is <div :class="{ 'app-shell': sessionToken }"> holding, only when sessionToken is set,
-            <aside class="app-sidebar"> and then <div class="app-content"> with <RouterView /> (so a signed-out page, such
-            as the login, has no sidebar)
-          - the aside has nav.app-nav (aria-label "Main") with RouterLinks to /projects ("Projects"), /tasks ("Tasks"),
-            /notes ("Notes"), /contacts ("Contacts") and, only for an admin, a
-            span.app-nav-heading "Admin" followed by links to /users ("Users") and /data ("Data"); then div.app-account with
-            the user's email in span.app-user and a type="button" .app-signout "Sign out" that calls endSession
+          - the root is <div class="app-root"> holding, only when sessionToken is set, <header class="app-topbar">, and then
+            <div :class="{ 'app-shell': sessionToken }"> with, only when sessionToken is set, <aside class="app-sidebar">, and then
+            <div class="app-content"> with <RouterView /> (so a signed-out page, such as the login, has no bar and no sidebar)
+          - the header has a RouterLink.app-brand to /projects (aria-label "Home: projects") holding an inline
+            svg.app-logo (viewBox 0 0 32 32, a checklist card with a person: decorative, aria-hidden, stroke currentColor,
+            the person's circle and path with class app-logo-person) and span.app-brand-name "Todo"; then div.app-topbar-end with,
+            only for an admin, nav.app-admin-nav (aria-label "Admin") with RouterLinks to /users ("Users") and /data ("Data"),
+            then the user's email in span.app-user and a type="button" .app-signout "Sign out" that calls endSession
+          - the aside has only nav.app-nav (aria-label "Main") with RouterLinks to /projects ("Projects"), /tasks ("Tasks"),
+            /notes ("Notes"), /contacts ("Contacts"); no email, sign out or admin links
           - loads the user whenever the token changes (and on mount); errors are ignored
           - when the token goes away on a non-public route, push {name: 'login', query: {redirect}}
 
