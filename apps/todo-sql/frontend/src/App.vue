@@ -31,26 +31,39 @@ watch(sessionToken, (token) => {
 </script>
 
 <template>
-  <div :class="{ 'app-shell': sessionToken }">
-    <aside v-if="sessionToken" class="app-sidebar">
-      <nav class="app-nav" aria-label="Main">
-        <RouterLink to="/projects">Projects</RouterLink>
-        <RouterLink to="/tasks">Tasks</RouterLink>
-        <RouterLink to="/notes">Notes</RouterLink>
-        <RouterLink to="/contacts">Contacts</RouterLink>
-        <template v-if="user?.is_admin">
-          <span class="app-nav-heading">Admin</span>
+  <div class="app-root">
+    <header v-if="sessionToken" class="app-topbar">
+      <RouterLink class="app-brand" to="/projects" aria-label="Home: projects">
+        <svg class="app-logo" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="3" y="3" width="20" height="25" rx="3" />
+          <path d="M7 11l1.5 1.5L11.5 9.5M14.5 11H19" />
+          <path d="M7 19l1.5 1.5L11.5 17.5M14.5 19H17" />
+          <circle class="app-logo-person" cx="24" cy="17" r="3.5" />
+          <path class="app-logo-person" d="M17.5 29c.7-3.3 3.2-5.2 6.5-5.2s5.8 1.9 6.5 5.2z" />
+        </svg>
+        <span class="app-brand-name">Todo</span>
+      </RouterLink>
+      <div class="app-topbar-end">
+        <nav v-if="user?.is_admin" class="app-admin-nav" aria-label="Admin">
           <RouterLink to="/users">Users</RouterLink>
           <RouterLink to="/data">Data</RouterLink>
-        </template>
-      </nav>
-      <div class="app-account">
+        </nav>
         <span class="app-user">{{ user?.email }}</span>
         <button type="button" class="app-signout" @click="endSession">Sign out</button>
       </div>
-    </aside>
-    <div class="app-content">
-      <RouterView />
+    </header>
+    <div :class="{ 'app-shell': sessionToken }">
+      <aside v-if="sessionToken" class="app-sidebar">
+        <nav class="app-nav" aria-label="Main">
+          <RouterLink to="/projects">Projects</RouterLink>
+          <RouterLink to="/tasks">Tasks</RouterLink>
+          <RouterLink to="/notes">Notes</RouterLink>
+          <RouterLink to="/contacts">Contacts</RouterLink>
+        </nav>
+      </aside>
+      <div class="app-content">
+        <RouterView />
+      </div>
     </div>
   </div>
 </template>

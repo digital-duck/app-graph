@@ -33,38 +33,42 @@ describe("App", () => {
   it("signed out: login page, no app bar, no user request", async () => {
     const { w } = await mounted();
     expect(w.find("aside.app-sidebar").exists()).toBe(false);
+    expect(w.find("header.app-topbar").exists()).toBe(false);
     expect(w.text()).toContain("Sign in");
     expect(auth.fetchCurrentUser).not.toHaveBeenCalled();
   });
 
-  it("signed in: shows who, and the projects", async () => {
+  it("signed in: the top bar has the logo, the admin links and who is signed in; the sidebar the pages", async () => {
     startSession("tok");
     const { w } = await mounted();
-    expect(w.find("aside.app-sidebar").text()).toContain("ada@example.com");
+    const bar = w.find("header.app-topbar");
+    expect(bar.find("a.app-brand").attributes("href")).toBe("/projects");
+    expect(bar.find("svg.app-logo").exists()).toBe(true);
+    expect(bar.text()).toContain("ada@example.com");
+    expect(bar.find(".app-signout").text()).toBe("Sign out");
+    expect(bar.find("nav[aria-label=Admin]").text()).toContain("Users");
+    expect(bar.find("nav[aria-label=Admin]").text()).toContain("Data");
+    const side = w.find("aside.app-sidebar").text();
+    expect(side).toMatch(/Projects.*Tasks.*Notes.*Contacts/);
+    for (const gone of ["ada@example.com", "Sign out", "Users", "Data", "Search", "Reports"]) expect(side).not.toContain(gone);
     expect(w.text()).toContain("No projects yet");
-    expect(w.find("aside.app-sidebar").text()).toContain("Users");
-    expect(w.find("aside.app-sidebar").text()).toContain("Data");
-    expect(w.find("aside.app-sidebar").text()).not.toContain("Search");
-    expect(w.find("aside.app-sidebar").text()).not.toContain("Reports");
-    expect(w.find("aside.app-sidebar").text()).toContain("Notes");
-    expect(w.find("aside.app-sidebar").text()).toContain("Tasks");
-    expect(w.find("aside.app-sidebar").text()).toContain("Contacts");
   });
 
-  it("hides the users link from non-admins", async () => {
+  it("hides the admin links from non-admins", async () => {
     vi.mocked(auth.fetchCurrentUser).mockResolvedValue({ id: 2, email: "bob@example.com", is_admin: false, deleted: false });
     startSession("tok");
     const { w } = await mounted();
-    expect(w.find("aside.app-sidebar").text()).not.toContain("Users");
-    expect(w.find("aside.app-sidebar").text()).not.toContain("Data");
+    expect(w.find("header.app-topbar").text()).toContain("bob@example.com");
+    expect(w.find("nav[aria-label=Admin]").exists()).toBe(false);
   });
 
   it("sign out goes to login", async () => {
     startSession("tok");
     const { w, router } = await mounted();
-    await w.find("aside button").trigger("click");
+    await w.find("header.app-topbar .app-signout").trigger("click");
     await flushPromises();
     expect(router.currentRoute.value.name).toBe("login");
     expect(w.find("aside.app-sidebar").exists()).toBe(false);
+    expect(w.find("header.app-topbar").exists()).toBe(false);
   });
 });
