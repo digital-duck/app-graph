@@ -1,30 +1,40 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { listProjects } from '../projectsApi'
 import type { Project } from '../projectsApi'
-import { PRIORITY_NAMES, STATUSES, STATUS_NAMES, createPersonalTask, deletePersonalTask, listMyTasks, updatePersonalTask, updateTask } from '../tasksApi'
+import { listTags } from '../searchApi'
+import { PRIORITY_NAMES, STATUSES, STATUS_NAMES, createPersonalTask, createTask, deletePersonalTask, listMyTasks, updatePersonalTask, updateTask } from '../tasksApi'
 import type { MyTask, TaskStatus } from '../tasksApi'
 
 // one list of tasks: those of my projects and my personal ones (a task need not belong to a project)
-type Scope = 'mine' | 'all' | 'personal'
-const filters = reactive({ scope: 'mine' as Scope, status: '' as '' | TaskStatus, showDone: false })
+const filters = reactive({ q: '', scope: '' as '' | 'personal' | number, status: '' as '' | TaskStatus, tag: '', mine: false, showDone: false })
 const tasks = ref<MyTask[]>([])
 const projects = ref<Project[]>([])
-const title = ref<string>('')
+const tags = ref<string[]>([])
 const error = ref<string>('')
 const loading = ref<boolean>(true)
+const adding = ref<boolean>(false)
+const fresh = reactive({ title: '', description: '', priority: 2, due_date: '', project_id: null as number | null })
 // the row being edited ('PROJECT-ID', PROJECT empty for a personal task) and its form
 const editing = ref<string>('')
 const draft = reactive({ title: '', description: '', status: 'backlog' as TaskStatus, priority: 2, due_date: '', project_id: null as number | null })
 
 const keyOf = (t: MyTask) => `${t.project_id ?? ''}-${t.id}`
 const writable = (t: MyTask) => t.role !== 'viewer'
-const movable = () => projects.value.filter((p) => p.role !== 'viewer')
+const movable = computed(() => projects.value.filter((p) => p.role !== 'viewer'))
+const shown = computed(() => (tasks.value.length === 1 ? '1 task' : `${tasks.value.length} tasks`))
 
 async function load() {
   try {
-    const all = await listMyTasks({ assignedToMe: filters.scope === 'mine', personal: filters.scope === 'personal', status: filters.status })
+    const all = await listMyTasks({
+      assignedToMe: filters.mine,
+      personal: filters.scope === 'personal',
+      projectId: typeof filters.scope === 'number' ? filters.scope : null,
+      status: filters.status,
+      q: filters.q,
+      tag: filters.tag,
+    })
     tasks.value = filters.showDone || filters.status === 'done' ? all : all.filter((t) => t.status !== 'done')
     error.value = ''
   } catch {
@@ -32,6 +42,21 @@ async function load() {
   }
   loading.value = false
 }
+
+// tags belong to a project: offer them once one is chosen, and forget a tag the new project lacks
+watch(
+  () => filters.scope,
+  async (scope) => {
+    filters.tag = ''
+    tags.value = []
+    if (typeof scope !== 'number') return
+    try {
+      tags.value = await listTags(scope)
+    } catch {
+      tags.value = []
+    }
+  },
+)
 
 async function guarded(action: () => Promise<unknown>, failure: string) {
   try {
@@ -44,10 +69,14 @@ async function guarded(action: () => Promise<unknown>, failure: string) {
 }
 
 async function add() {
-  const text = title.value.trim()
+  const text = fresh.title.trim()
   if (!text) return
-  await guarded(() => createPersonalTask({ title: text }), 'Could not add the task.')
-  if (!error.value) title.value = ''
+  const body = { title: text, description: fresh.description.trim(), priority: fresh.priority, due_date: fresh.due_date || null }
+  await guarded(() => (fresh.project_id === null ? createPersonalTask(body) : createTask(fresh.project_id, body)), 'Could not add the task.')
+  if (!error.value) {
+    Object.assign(fresh, { title: '', description: '', priority: 2, due_date: '' })
+    adding.value = false
+  }
 }
 
 const toggle = (t: MyTask) => setStatus(t, t.status === 'done' ? 'backlog' : 'done')
@@ -94,23 +123,55 @@ onMounted(async () => {
   <main class="page">
     <header class="page-header">
       <h1>Tasks</h1>
+      <button v-if="!adding" type="button" class="button-primary task-new" @click="adding = true">New task</button>
     </header>
 
-    <section class="panel">
-      <form class="quick-add" @submit.prevent="add">
-        <input v-model="title" name="quick-title" type="text" maxlength="200" autocomplete="off" aria-label="Quick task" placeholder="Add a task: no project needed" />
-        <button type="submit" class="button-primary quick-add-button" :disabled="!title.trim()">Add</button>
+    <section v-if="adding" class="panel task-editor">
+      <form class="field-form task-add" @submit.prevent="add">
+        <label class="field field-wide">
+          Title
+          <input v-model="fresh.title" name="new-title" type="text" maxlength="200" required autocomplete="off" />
+        </label>
+        <label class="field">
+          Belongs to
+          <select v-model="fresh.project_id" name="new-project">
+            <option :value="null">None (personal)</option>
+            <option v-for="p in movable" :key="p.id" :value="p.id">{{ p.name }}</option>
+          </select>
+        </label>
+        <label class="field">
+          Priority
+          <select v-model.number="fresh.priority" name="new-priority">
+            <option v-for="(name, value) in PRIORITY_NAMES" :key="value" :value="Number(value)">{{ name }}</option>
+          </select>
+        </label>
+        <label class="field">
+          Due date
+          <input v-model="fresh.due_date" name="new-due" type="date" />
+        </label>
+        <label class="field field-wide">
+          Description
+          <textarea v-model="fresh.description" name="new-text" rows="3" maxlength="5000"></textarea>
+        </label>
+        <div class="actions field-wide">
+          <button type="submit" class="button-primary task-add-save" :disabled="!fresh.title.trim()">Add task</button>
+          <button type="button" class="button-secondary task-add-cancel" @click="adding = false">Cancel</button>
+        </div>
       </form>
     </section>
 
     <section class="panel">
-      <div class="field-form search-form">
+      <form class="field-form search-form" role="search" @submit.prevent="load">
+        <label class="field field-wide">
+          Words
+          <input v-model="filters.q" name="q" type="text" maxlength="200" autocomplete="off" placeholder="Title or description" />
+        </label>
         <label class="field">
-          Show
+          Where
           <select v-model="filters.scope" name="scope" @change="load">
-            <option value="mine">Mine: assigned to me and personal</option>
-            <option value="all">All in my projects, and personal</option>
-            <option value="personal">Personal only</option>
+            <option value="">Everywhere</option>
+            <option value="personal">Personal</option>
+            <option v-for="p in projects" :key="p.id" :value="p.id">{{ p.name }}</option>
           </select>
         </label>
         <label class="field">
@@ -120,16 +181,30 @@ onMounted(async () => {
             <option v-for="s in STATUSES" :key="s" :value="s">{{ STATUS_NAMES[s] }}</option>
           </select>
         </label>
+        <label v-if="tags.length > 0" class="field">
+          Tag
+          <select v-model="filters.tag" name="tag" @change="load">
+            <option value="">Any tag</option>
+            <option v-for="t in tags" :key="t" :value="t">{{ t }}</option>
+          </select>
+        </label>
+        <label class="field search-mine">
+          <span><input v-model="filters.mine" name="mine" type="checkbox" @change="load" /> Assigned to me</span>
+        </label>
         <label class="field search-mine">
           <span><input v-model="filters.showDone" name="show-done" type="checkbox" @change="load" /> Show done</span>
         </label>
-      </div>
+        <div class="actions">
+          <button type="submit" class="button-primary">Search</button>
+        </div>
+      </form>
     </section>
 
     <p v-if="error" class="page-error" role="alert">{{ error }}</p>
     <p v-if="loading" class="muted">Loading…</p>
     <section v-else class="panel task-list">
-      <p v-if="tasks.length === 0" class="empty">No tasks to show. Add one above before it is a project.</p>
+      <p class="muted task-count">{{ shown }}</p>
+      <p v-if="tasks.length === 0" class="empty">No tasks to show. Add one before there is a project.</p>
       <ul v-else class="rows">
         <li v-for="t in tasks" :key="keyOf(t)" class="row task-row" :class="t.project_id === null ? 'personal-task' : 'project-task'" :data-status="t.status">
           <form v-if="editing === keyOf(t)" class="field-form task-edit" @submit.prevent="save(t)">
@@ -157,7 +232,7 @@ onMounted(async () => {
               Project
               <select v-model="draft.project_id" name="edit-project">
                 <option :value="null">None (personal)</option>
-                <option v-for="p in movable()" :key="p.id" :value="p.id">{{ p.name }}</option>
+                <option v-for="p in movable" :key="p.id" :value="p.id">{{ p.name }}</option>
               </select>
             </label>
             <label class="field field-wide">

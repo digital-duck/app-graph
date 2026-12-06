@@ -78,6 +78,8 @@ describe("task_api", () => {
     expect(lastCall()).toMatchObject({ url: `${BASE}/tasks`, method: "GET" });
     await api.listMyTasks({ assignedToMe: false, status: "done", projectId: 7 });
     expect(lastCall().url).toBe(`${BASE}/tasks?assigned_to_me=false&status=done&project_id=7`);
+    await api.listMyTasks({ q: " bank ", tag: "docs", status: "done" });
+    expect(lastCall().url).toBe(`${BASE}/tasks?status=done&q=bank&tag=docs`);
     await api.listMyTasks({ personal: true, projectId: 7 });
     expect(lastCall().url).toBe(`${BASE}/tasks?personal=true`);
   });

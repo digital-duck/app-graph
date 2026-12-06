@@ -36,10 +36,8 @@ watch(sessionToken, (token) => {
       <nav class="app-nav" aria-label="Main">
         <RouterLink to="/projects">Projects</RouterLink>
         <RouterLink to="/tasks">Tasks</RouterLink>
-        <RouterLink to="/search">Search</RouterLink>
         <RouterLink to="/notes">Notes</RouterLink>
         <RouterLink to="/contacts">Contacts</RouterLink>
-        <RouterLink to="/reports">Reports</RouterLink>
         <template v-if="user?.is_admin">
           <span class="app-nav-heading">Admin</span>
           <RouterLink to="/users">Users</RouterLink>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { deleteUser, listUsers, register, restoreUser, updateUser } from '../authApi'
 import type { UserChange } from '../authApi'
 import type { User } from '../authApi'
@@ -9,6 +9,19 @@ const users = ref<User[]>([])
 const email = ref<string>('')
 const password = ref<string>('')
 const error = ref<string>('')
+const adding = ref<boolean>(false)
+const filters = reactive({ q: '', status: '', admin: '' })
+
+const shown = computed(() => {
+  const words = filters.q.toLowerCase().split(/\s+/).filter(Boolean)
+  return users.value.filter(
+    (u) =>
+      (!filters.status || (filters.status === 'deleted') === u.deleted) &&
+      (!filters.admin || (filters.admin === 'admin') === u.is_admin) &&
+      words.every((w) => u.email.includes(w)),
+  )
+})
+const count = computed(() => (shown.value.length === 1 ? '1 account' : `${shown.value.length} accounts`))
 
 const MESSAGES: Record<number, string> = {
   403: 'Only an admin can manage accounts.',
@@ -87,17 +100,68 @@ async function onAdd() {
     users.value = [...users.value, created]
     email.value = ''
     password.value = ''
+    adding.value = false
   })
 }
 </script>
 
 <template>
   <main class="page">
-    <section class="panel">
+    <header class="page-header">
       <h1>Users</h1>
+      <button v-if="!adding" type="button" class="button-primary user-new" @click="adding = true">New user</button>
+    </header>
+
+    <section v-if="adding" class="panel user-editor">
+      <form class="field-form user-add" @submit.prevent="onAdd">
+        <label class="field">
+          Email
+          <input v-model="email" type="email" autocomplete="off" required />
+        </label>
+        <label class="field">
+          Initial password
+          <input v-model="password" type="password" autocomplete="new-password" minlength="8" required />
+        </label>
+        <div class="actions field-wide">
+          <button type="submit" class="button-primary" :disabled="!email || !password">Add account</button>
+          <button type="button" class="button-secondary user-add-cancel" @click="adding = false">Cancel</button>
+        </div>
+      </form>
+    </section>
+
+    <section class="panel">
+      <form class="field-form search-form" role="search" @submit.prevent>
+        <label class="field field-wide">
+          Words
+          <input v-model="filters.q" name="q" type="text" maxlength="200" autocomplete="off" placeholder="Email" />
+        </label>
+        <label class="field">
+          Account
+          <select v-model="filters.status" name="status">
+            <option value="">Any account</option>
+            <option value="active">Active</option>
+            <option value="deleted">Deleted</option>
+          </select>
+        </label>
+        <label class="field">
+          Role
+          <select v-model="filters.admin" name="admin">
+            <option value="">Any role</option>
+            <option value="admin">Admin</option>
+            <option value="user">User</option>
+          </select>
+        </label>
+        <div class="actions">
+          <button type="submit" class="button-primary">Search</button>
+        </div>
+      </form>
+    </section>
+
+    <section class="panel user-results">
       <p v-if="error" class="page-error" role="alert">{{ error }}</p>
+      <p class="muted user-count">{{ count }}</p>
       <ul class="rows">
-        <li v-for="user in users" :key="user.id" class="row" :class="{ 'user-deleted': user.deleted }">
+        <li v-for="user in shown" :key="user.id" class="row" :class="{ 'user-deleted': user.deleted }">
           <form v-if="editing?.id === user.id" class="field-form user-edit" @submit.prevent="onSave">
             <label class="field">
               Email
@@ -132,22 +196,6 @@ async function onAdd() {
           </template>
         </li>
       </ul>
-    </section>
-    <section class="panel">
-      <h2>Add an account</h2>
-      <form class="field-form" @submit.prevent="onAdd">
-        <label class="field">
-          Email
-          <input v-model="email" type="email" autocomplete="off" required />
-        </label>
-        <label class="field">
-          Initial password
-          <input v-model="password" type="password" autocomplete="new-password" minlength="8" required />
-        </label>
-        <div class="actions field-wide">
-          <button type="submit" class="button-primary" :disabled="!email || !password">Add account</button>
-        </div>
-      </form>
     </section>
   </main>
 </template>

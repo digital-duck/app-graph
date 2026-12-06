@@ -28,8 +28,8 @@ blueprint/
   frontend/projects.graph.yaml  project API, pages, members
   frontend/tasks.graph.yaml   tasks API, components, tasks.css
   frontend/planning.graph.yaml milestones API and panel, timeline
-  frontend/search.graph.yaml  search API and page
-  frontend/reports.graph.yaml report API, burndown chart, report panel, reports page
+  frontend/search.graph.yaml  search API (project tags); the search itself is on the Tasks page
+  frontend/reports.graph.yaml report API, burndown chart, report panel
   frontend/notes.graph.yaml   notes API, form, card, page
   frontend/collaboration.graph.yaml  comment threads, history panel
   frontend/contacts.graph.yaml       contacts page, form, card, links
@@ -66,7 +66,7 @@ Eight nodes declare `uses:`, so the build looks up facts before asking the model
 - **work_on_tasks**: create, complete and delete tasks in a project
 - **assign_and_move**: assign a task to a member and move it to done
 - **plan_with_milestones**: milestones, task dependencies, blocked tasks, cycle refusal
-- **find_tasks**: tags, search by words, tag, status, assignee; non-members see nothing
+- **find_tasks**: tags, search (the Tasks page) by words, tag, status, assignee; non-members see nothing
 - **report_on_progress**: counts, overdue, blocked, workload, milestones, burndown; members only
 - **keep_notes**: notes of every kind, tags, search, private or shared with a project
 - **manage_accounts**: an admin edits an account, deletes it without losing what it owns, restores it

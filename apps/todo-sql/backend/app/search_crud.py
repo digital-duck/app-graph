@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import re
 import sqlite3
 
 from . import task_crud
@@ -12,15 +11,7 @@ _FROM = f"""
 JOIN projects p ON p.id = t.project_id
 JOIN project_members m ON m.project_id = t.project_id AND m.user_id = ?
 """
-_WORD = re.compile(r"\w+")
-
-
-def _match(text: str) -> str | None:
-    """An FTS5 query from free text: every word must match, the last as a prefix. None if there is no word at all."""
-    words = _WORD.findall(text)
-    if not words:
-        return None
-    return " ".join(f'"{w}"' for w in words[:-1] + [""]).replace('""', f'"{words[-1]}"*')
+_match = task_crud.fts_match
 
 
 def search_tasks(db: sqlite3.Connection, user_id: int, *, q: str = "", project_id: int | None = None, tag: str | None = None,

@@ -48,7 +48,7 @@ form:
           kind: call
           direction: out
         list_my_tasks:
-          signature: "GET /tasks (assigned_to_me, status, project_id, personal) -> MyTask[]"
+          signature: "GET /tasks (assigned_to_me, status, project_id, personal, q, tag) -> MyTask[]"
           kind: call
           direction: out
         create_personal_task:
@@ -85,7 +85,7 @@ form:
           export function removeDependency(projectId: number, id: number, dependsOnId: number): Promise<Task>
           export function deleteTask(projectId: number, id: number): Promise<void>
           export interface MyTask extends Task { project_name: string | null; role: string }   // role: the user's role in its project ('owner' for a personal task)
-          export interface MyTaskParams { assignedToMe?: boolean; status?: TaskStatus | ''; projectId?: number | null; personal?: boolean }
+          export interface MyTaskParams { assignedToMe?: boolean; status?: TaskStatus | ''; projectId?: number | null; personal?: boolean; q?: string; tag?: string }
           export function listMyTasks(params: MyTaskParams = {}): Promise<MyTask[]>      // personal tasks and those of every project the user belongs to
           export interface PersonalTaskInput { title: string; description: string; status: TaskStatus; priority: number; due_date: string | null }
           export function createPersonalTask(task: Partial<PersonalTaskInput> & { title: string }): Promise<Task>
@@ -98,7 +98,7 @@ form:
             DELETE /projects/{projectId}/tasks/{id}/dependencies/{dependsOnId}
           - POST and PATCH send the given object as the JSON body, unchanged
           - listMyTasks GETs /tasks; the query is built with URLSearchParams, setting only: assigned_to_me=false when
-            assignedToMe is false (true is the default and is not sent), status when not blank, project_id when projectId is
+            assignedToMe is false (true is the default and is not sent), status when not blank, q (trimmed, only when not blank), tag when set, project_id when projectId is
             not null/undefined, or `personal=true` instead of project_id when personal is true (personal wins); the URL is exactly `/tasks` without parameters and `/tasks?` plus the text otherwise
           - createPersonalTask POSTs /tasks with the object as JSON; updatePersonalTask PATCHes /tasks/{id} with the change as JSON;
             deletePersonalTask DELETEs /tasks/{id}
@@ -202,40 +202,46 @@ form:
     tasks_view:
       kind: component
       file: src/views/TasksView.vue
-      defines: "Tasks page: one list of the user's tasks, personal ones (no project) and those of every project; add, edit, tick off, move into a project"
-      composed_of: [vuejs, vue_router, typescript, task_api, project_api]
+      defines: "Tasks page: search the user's tasks, personal ones (no project) and those of every project, in the layout of the Notes page; add, edit, tick off, move into a project"
+      composed_of: [vuejs, vue_router, typescript, task_api, project_api, search_api]
       depends_on: [projects_css, tasks_css]
       tier: 7
       spec:
         interface: |
           - no props; this file is in src/views/: imports { RouterLink } from 'vue-router', { listProjects } and type Project from
-            '../projectsApi', { PRIORITY_NAMES, STATUSES, STATUS_NAMES, createPersonalTask, deletePersonalTask, listMyTasks,
-            updatePersonalTask, updateTask } and types MyTask, TaskStatus from '../tasksApi'
+            '../projectsApi', { listTags } from '../searchApi', { PRIORITY_NAMES, STATUSES, STATUS_NAMES, createPersonalTask, createTask,
+            deletePersonalTask, listMyTasks, updatePersonalTask, updateTask } and types MyTask, TaskStatus from '../tasksApi'
         contract: |
-          - NO <style> block; <main class="page"> with header.page-header h1 "Tasks"
-          - first <section class="panel"> holds <form class="quick-add"> with input[name=quick-title] type=text maxlength 200
-            (aria-label "Quick task", placeholder "Add a task: no project needed") and button[type=submit].button-primary.
-            quick-add-button "Add", disabled while the trimmed text is empty. Submit createPersonalTask({ title (trimmed) }), reloads, and
-            clears the input only if it succeeded; a blank title does nothing
-          - second <section class="panel"> with <div class="field-form search-form"> of: select[name=scope] labelled "Show" ("mine" =
-            "Mine: assigned to me and personal", "all" = "All in my projects, and personal", "personal" = "Personal only"),
-            select[name=status] ("Any status" value '' then one option per STATUSES showing STATUS_NAMES) and
-            input[name=show-done] type=checkbox "Show done" (its label has the classes "field search-mine", so the box sits beside its
-            text); any change reloads
-          - load(): listMyTasks({ assignedToMe: scope === 'mine', personal: scope === 'personal', status }); tasks with status 'done' are
-            dropped unless "Show done" is on or the status filter is 'done'; a failure sets p.page-error role="alert" "Could not load
-            tasks. Is the backend running?"; p.muted "Loading…" until the first load settles. On mount listProjects is read first (a
-            failure leaves none)
-          - <section class="panel task-list"> with p.empty "No tasks to show. Add one above before it is a project." when there are none, else
-            ul.rows of li.row.task-row with class personal-task (project_id null) or project-task, data-status. A row that is not being edited
-            has div.row-main: input[type=checkbox].task-check.task-done-box (checked when done, disabled for a viewer, aria-label
-            `Done: ${title}`; change sets the status to 'backlog' when it was done, else to 'done'), span.note-title (class task-done when
-            done), for a project task a <RouterLink class="muted task-project" :to="/projects/ID"> with the project name and for a personal one
-            span.muted.task-project "Personal", span.badge.task-status-badge with the status name only when it is 'in_progress', span.muted.
-            task-due "due DATE" when it has one, span.badge with PRIORITY_NAMES, span.badge.badge-blocked "blocked" when blocked, span.muted with
-            the assignee email, and p.muted.task-details with the description when it has one. Unless the user is a viewer there is div.actions
-            with button.button-secondary.task-edit-button "Edit" (aria-label `Edit ${title}`) and, for a personal task only,
-            button.button-ghost.task-delete "Delete" (aria-label `Delete ${title}`) calling deletePersonalTask
+          - NO <style> block; <main class="page"> with header.page-header: h1 "Tasks" and, while not adding, button[type=button].
+            button-primary.task-new "New task"
+          - New task opens <section class="panel task-editor"> with <form class="field-form task-add"> of: input[name=new-title] (maxlength 200,
+            required, "field-wide"), select[name=new-project] labelled "Belongs to" ("None (personal)" with value null, then the projects where the
+            user's role is not 'viewer'), select[name=new-priority] (PRIORITY_NAMES, numeric, default 2), input[name=new-due] type=date,
+            textarea[name=new-text] labelled "Description" (maxlength 5000), and button[type=submit].button-primary.task-add-save "Add task"
+            (disabled while the trimmed title is empty) and button.button-secondary.task-add-cancel "Cancel". Submit: createPersonalTask when no
+            project is chosen, else createTask(projectId, ...), with { title (trimmed), description (trimmed), priority, due_date (null when
+            empty) }; success reloads, clears the form and closes it; a failure sets "Could not add the task." and leaves it open
+          - a <section class="panel"> with <form class="field-form search-form" role="search"> (submit reloads) of: input[name=q] type=text
+            maxlength 200 labelled "Words" ("field-wide", placeholder "Title or description"); select[name=scope] labelled "Where" ("Everywhere"
+            value '', "Personal" value 'personal', then one option per project, value its id); select[name=status] ("Any status" value '' then
+            STATUSES with STATUS_NAMES); select[name=tag] ("Any tag", then the tags) only when a project is chosen AND it has tags;
+            input[name=mine] type=checkbox "Assigned to me" and input[name=show-done] type=checkbox "Show done" (each in a label.field.search-mine);
+            and div.actions with button[type=submit].button-primary "Search". Changing a select or a checkbox reloads at once
+          - choosing another place clears the tag and loads that project's tags with listTags (none for Everywhere or Personal, or on a failure)
+          - load(): listMyTasks({ assignedToMe: mine, personal: scope === 'personal', projectId: scope when it is a number else null, status, q, tag });
+            tasks with status 'done' are dropped unless "Show done" is on or the status filter is 'done'; a failure sets p.page-error role="alert"
+            "Could not load tasks. Is the backend running?". On mount listProjects is read first (a failure leaves none)
+          - <section class="panel task-list">: p.muted "Loading…" until the first load settles; then p.muted.task-count ("1 task", else "N tasks"),
+            p.empty "No tasks to show. Add one before there is a project." when there are none, else ul.rows of li.row.task-row with class
+            personal-task (project_id null) or project-task, data-status. A row that is not being edited has div.row-main:
+            input[type=checkbox].task-check.task-done-box (checked when done, disabled for a viewer, aria-label `Done: ${title}`; change sets the
+            status to 'backlog' when it was done, else to 'done'), span.note-title (class task-done when done), for a project task a
+            <RouterLink class="muted task-project" :to="/projects/ID"> with the project name and for a personal one span.muted.task-project
+            "Personal", span.badge.task-status-badge with the status name only when it is 'in_progress', span.muted.task-due "due DATE" when it has
+            one, span.badge with PRIORITY_NAMES, span.badge.badge-blocked "blocked" when blocked, span.muted with the assignee email, and
+            p.muted.task-details with the description when it has one. Unless the user is a viewer there is div.actions with
+            button.button-secondary.task-edit-button "Edit" (aria-label `Edit ${title}`) and, for a personal task only, button.button-ghost.
+            task-delete "Delete" (aria-label `Delete ${title}`) calling deletePersonalTask
           - a status change goes through updatePersonalTask(id, { status }) for a personal task and updateTask(project_id, id, { status }) for a project one
           - Edit replaces that row's content by <form class="field-form task-edit"> with input[name=edit-title] (maxlength 200, required),
             select[name=edit-status] (STATUSES), select[name=edit-priority] (PRIORITY_NAMES, numeric), input[name=edit-due] type=date,
@@ -246,8 +252,7 @@ form:
             updatePersonalTask(id, { title, description, status, priority, due_date (null when empty), and project_id only when a project was
             chosen }) and a project task calls updateTask(project_id, id, { title, description, status, priority, due_date }); success reloads and closes
             the form, a failure sets "Could not save the task." and leaves the form open. Cancel closes it without saving
-          - after any successful change the page reloads; a failed change sets "Could not update the task.", "Could not add the task." or
-            "Could not delete the task." and changes nothing else
+          - after any successful change the page reloads; a failed change sets "Could not update the task." or "Could not delete the task." and changes nothing else
 
     task_meta:
       kind: component

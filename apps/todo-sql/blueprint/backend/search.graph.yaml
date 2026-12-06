@@ -78,7 +78,7 @@ form:
             tag: str | None = None, status: str | None = None, assignee_id: int | None = None, limit: int = 20,
             offset: int = 0) -> SearchResult
           list_tags(db, project_id: int) -> list[str]
-          _match(text: str) -> str | None        # module-level, tested directly
+          _match(text: str) -> str | None        # module-level, tested directly; it is task_crud.fts_match under another name
         contract: |
           - _match(text): the FTS5 query for free text, or None when text has no word: _match("old mil") == '"old" "mil"*',
             _match("milk") == '"milk"*', _match("!!") is None (the rule is the "text" bullet below)

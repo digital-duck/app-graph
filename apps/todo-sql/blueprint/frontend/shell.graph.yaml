@@ -60,16 +60,16 @@ form:
       kind: module
       file: src/router.ts
       defines: "vue-router routes and the guard that keeps signed-out visitors on the login page"
-      composed_of: [vue_router, typescript, session, login_view, projects_view, project_view, users_view, search_view, reports_view, notes_view, contacts_view, tasks_view, data_view]
+      composed_of: [vue_router, typescript, session, login_view, projects_view, project_view, users_view, notes_view, contacts_view, tasks_view, data_view]
       tier: 7
       spec:
         interface: |
           export function createAppRouter(history: RouterHistory = createWebHistory()): Router
           imports: './views/LoginView.vue', './views/ProjectsView.vue', './views/ProjectView.vue',
-          './views/UsersView.vue', './views/DataView.vue', './views/TasksView.vue', './views/SearchView.vue', './views/NotesView.vue', './views/ContactsView.vue', './views/ReportsView.vue', './session'
+          './views/UsersView.vue', './views/DataView.vue', './views/TasksView.vue', './views/NotesView.vue', './views/ContactsView.vue', './session'
           routes: /login (name 'login', LoginView, meta.public), /projects (name 'projects', ProjectsView),
           /projects/:id(\d+) (name 'project', ProjectView, props: projectId = Number(id)),
-          /tasks (name 'tasks', TasksView), /search (name 'search', SearchView), /notes (name 'notes', NotesView), /contacts (name 'contacts', ContactsView), /reports (name 'reports', ReportsView), /users (name 'users', UsersView), /data (name 'data', DataView), anything else redirects to /projects
+          /tasks (name 'tasks', TasksView), /search redirects to /tasks (task search is part of the Tasks page), /notes (name 'notes', NotesView), /contacts (name 'contacts', ContactsView), /reports redirects to /projects (progress is on the Projects page), /users (name 'users', UsersView), /data (name 'data', DataView), anything else redirects to /projects
         contract: |
           - beforeEach: a non-public route without a session goes to {name: 'login', query: {redirect: to.fullPath}};
             login with a session goes to projects
@@ -91,7 +91,7 @@ form:
             <aside class="app-sidebar"> and then <div class="app-content"> with <RouterView /> (so a signed-out page, such
             as the login, has no sidebar)
           - the aside has nav.app-nav (aria-label "Main") with RouterLinks to /projects ("Projects"), /tasks ("Tasks"),
-            /search ("Search"), /notes ("Notes"), /contacts ("Contacts") and /reports ("Reports") and, only for an admin, a
+            /notes ("Notes"), /contacts ("Contacts") and, only for an admin, a
             span.app-nav-heading "Admin" followed by links to /users ("Users") and /data ("Data"); then div.app-account with
             the user's email in span.app-user and a type="button" .app-signout "Sign out" that calls endSession
           - loads the user whenever the token changes (and on mount); errors are ignored
@@ -124,7 +124,7 @@ form:
           Running the dev server (npm run dev, http://localhost:5173, backend expected at
           http://localhost:8000); Running tests (npm test); Pages (/login, /projects, /projects/:id, /users); Authentication
           (token in localStorage, sent as a bearer header, a 401 signs out); Components (LoginView,
-          ProjectsView, ProjectView, UsersView, ProjectForm, MembersPanel, MilestonesPanel, SearchView, TaskTimeline, TasksPanel, TaskBoard, TaskEditor, TaskItem, TaskMeta, App); Styling (tokens.css, base.css, one sheet per area).
+          ProjectsView, ProjectView, UsersView, ProjectForm, MembersPanel, MilestonesPanel, TaskTimeline, TasksPanel, TaskBoard, TaskEditor, TaskItem, TaskMeta, App); Styling (tokens.css, base.css, one sheet per area).
 
 verification:
   - node: http_client

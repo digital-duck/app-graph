@@ -106,27 +106,6 @@ form:
             done"; h3 "Milestones" and ul.rows.report-milestones of li.row: span.row-main with the name and, if it has a
             due date, a span.muted " · due DATE"; span.overdue "Overdue" when overdue; span.muted "N of M done"
 
-    reports_view:
-      kind: component
-      file: src/views/ReportsView.vue
-      defines: "Reports page: every project's progress"
-      composed_of: [vuejs, vue_router, typescript, report_api, project_api]
-      depends_on: [projects_css, tasks_css]
-      tier: 6
-      spec:
-        interface: |
-          - no props; this file is in src/views/: imports { getProjectsProgress } and type ProjectProgress from
-            '../reportsApi', { STATUS_LABELS } and type ProjectStatus from '../projectsApi', { RouterLink } from 'vue-router'
-        contract: |
-          - NO <style> block; <main class="page"> with h1 "Reports" and one .panel
-          - loads on mount; p.page-error role="alert" "Could not load the reports. Is the backend running?" on failure
-            (and then no empty text); p.muted "Loading…"; p.empty "No projects yet." when there are none
-          - ul.rows.report-projects of li.row.report-project: div.row-main with a RouterLink.project-link to
-            { name: 'project', params: { id: project_id } } (the name) and span.muted " · STATUS" (STATUS_LABELS of
-            the status, else the raw status); <progress class="progress-bar" max="100" :value="percent_done"
-            aria-label "NAME: N% done">; span.muted.report-done "N of M done"; and, only when overdue > 0,
-            span.overdue.report-overdue-badge "N overdue"
-
 verification:
   - node: report_api
     backend: vitest
@@ -137,6 +116,3 @@ verification:
   - node: report_panel
     backend: vitest
     tests: tests/ReportPanel.spec.ts
-  - node: reports_view
-    backend: vitest
-    tests: tests/ReportsView.spec.ts

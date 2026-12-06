@@ -19,9 +19,10 @@ beforeEach(() => {
 async function add() {
   const w = mount(UsersView);
   await flushPromises();
-  await w.find("input[type=email]").setValue("bob@b.co");
-  await w.find("input[type=password]").setValue("correct horse");
-  await w.find("form").trigger("submit");
+  await w.find(".user-new").trigger("click");
+  await w.find("form.user-add input[type=email]").setValue("bob@b.co");
+  await w.find("form.user-add input[type=password]").setValue("correct horse");
+  await w.find("form.user-add").trigger("submit");
   await flushPromises();
   return w;
 }
@@ -32,6 +33,28 @@ describe("UsersView", () => {
     expect(api.register).toHaveBeenCalledWith("bob@b.co", "correct horse");
     expect(w.text()).toContain("ada@b.co");
     expect(w.text()).toContain("bob@b.co");
+  });
+
+  it("filters the accounts by words, state and role, and counts them", async () => {
+    vi.mocked(api.listUsers).mockResolvedValue([
+      { id: 1, email: "ada@b.co", is_admin: true, deleted: false },
+      { id: 2, email: "bob@b.co", is_admin: false, deleted: false },
+      { id: 3, email: "cy@b.co", is_admin: false, deleted: true },
+    ]);
+    const w = mount(UsersView);
+    await flushPromises();
+    const rows = () => w.findAll("li.row").map((r) => r.text());
+    expect(w.find(".user-count").text()).toBe("3 accounts");
+    await w.find("input[name=q]").setValue("BO");
+    expect(rows()).toHaveLength(1);
+    expect(w.find(".user-count").text()).toBe("1 account");
+    await w.find("input[name=q]").setValue("");
+    await w.find("select[name=status]").setValue("deleted");
+    expect(rows()[0]).toContain("cy@b.co");
+    await w.find("select[name=status]").setValue("active");
+    await w.find("select[name=admin]").setValue("admin");
+    expect(rows()).toHaveLength(1);
+    expect(rows()[0]).toContain("ada@b.co");
   });
 
   it("explains a duplicate", async () => {

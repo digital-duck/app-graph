@@ -23,7 +23,7 @@ describe("router", () => {
     },
   );
 
-  it.each([["/projects", "projects"], ["/projects/3", "project"], ["/users", "users"], ["/search", "search"], ["/reports", "reports"], ["/notes", "notes"], ["/contacts", "contacts"], ["/projects/x", "projects"]])(
+  it.each([["/projects", "projects"], ["/projects/3", "project"], ["/users", "users"], ["/search", "tasks"], ["/reports", "projects"], ["/notes", "notes"], ["/contacts", "contacts"], ["/projects/x", "projects"]])(
     "signed in, %s is %s",
     async (path, name) => {
       startSession("tok");

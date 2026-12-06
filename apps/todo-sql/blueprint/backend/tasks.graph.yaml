@@ -210,7 +210,8 @@ form:
           create_task(db, project_id: int, item: TaskCreate, creator_id: int) -> Task
           update_task(db, project_id: int, id: int, change: TaskUpdate) -> Task
           delete_task(db, project_id: int, id: int) -> None
-          my_tasks(db, user_id: int, *, assigned_to_me: bool = True, status: str | None = None, project_id: int | None = None, personal: bool = False) -> list[MyTask]
+          my_tasks(db, user_id: int, *, assigned_to_me: bool = True, status: str | None = None, project_id: int | None = None, personal: bool = False, q: str = "", tag: str | None = None) -> list[MyTask]
+          fts_match(text: str) -> str | None      # an FTS5 query: every word must match, the last as a prefix; None when there is no word
           get_personal_task(db, user_id: int, id: int) -> Task
           create_personal_task(db, user_id: int, item: PersonalTaskCreate) -> Task
           update_personal_task(db, user_id: int, id: int, change: PersonalTaskUpdate) -> Task
@@ -259,7 +260,9 @@ form:
             projects p ... LEFT JOIN project_members m ON m.project_id = t.project_id AND m.user_id = :me", named parameters),
             never a project the user does not belong to nor another user's personal task; personal=True keeps only the
             personal ones, else project_id keeps that project's; assigned_to_me (default True) keeps (t.assignee_id = :me OR
-            t.project_id IS NULL), so personal tasks always show; status filters when given; ordered by unfinished first
+            t.project_id IS NULL), so personal tasks always show; status filters when given; tag keeps the tasks carrying a tag of that
+            name (EXISTS over task_tags and tags); q keeps those whose rowid is in task_search MATCH fts_match(q), and a q with no word at all
+            answers an empty list (personal tasks are in task_search too); ordered by unfinished first
             (t.status = 'done'), then tasks with a due date before those without (t.due_date IS NULL), then t.due_date,
             t.priority, t.id; each row becomes a MyTask (the Task fields plus project_name and role)
           - personal tasks (project_id IS NULL): get_personal_task is HTTP 404 "Task not found" unless the row is a personal task
@@ -283,7 +286,7 @@ form:
       tier: 9
       ports:
         list_my_tasks:
-          signature: "GET /tasks (assigned_to_me, status, project_id, personal) -> MyTask[]"
+          signature: "GET /tasks (assigned_to_me, status, project_id, personal, q, tag) -> MyTask[]"
           kind: call
           direction: out
         create_personal_task:
@@ -332,7 +335,7 @@ form:
           router = APIRouter(prefix="/projects/{project_id}/tasks", tags=["tasks"])
           overview = APIRouter(tags=["tasks"])      # a second router, mounted by main.py next to router
           GET    "/tasks" on overview (assigned_to_me: bool = True, status: TaskStatus | None = None,
-                 project_id: int | None = Query(None), personal: bool = False; user = Depends(get_current_user)) -> list[MyTask]
+                 project_id: int | None = Query(None), personal: bool = False, q: str = Query("", max_length=200), tag: str | None = Query(None); user = Depends(get_current_user)) -> list[MyTask]
           POST   "/tasks" on overview (PersonalTaskCreate) -> Task (201); PATCH "/tasks/{id}" (PersonalTaskUpdate) -> Task;
                  DELETE "/tasks/{id}" -> None (204); each with user = Depends(get_current_user) and db = Depends(get_db)
           GET    ""       -> list[Task]       (get_access: any member)

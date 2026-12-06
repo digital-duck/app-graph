@@ -10,6 +10,7 @@ import { endSession, startSession } from "../src/session";
 import * as projects from "../src/projectsApi";
 
 vi.mock("../src/authApi");
+vi.mock("../src/reportsApi", () => ({ getProjectsProgress: vi.fn().mockResolvedValue([]), getProjectReport: vi.fn() }));
 vi.mock("../src/projectsApi", async (original) => ({ ...(await original<object>()), listProjects: vi.fn() }));
 
 beforeEach(() => {
@@ -43,8 +44,8 @@ describe("App", () => {
     expect(w.text()).toContain("No projects yet");
     expect(w.find("aside.app-sidebar").text()).toContain("Users");
     expect(w.find("aside.app-sidebar").text()).toContain("Data");
-    expect(w.find("aside.app-sidebar").text()).toContain("Search");
-    expect(w.find("aside.app-sidebar").text()).toContain("Reports");
+    expect(w.find("aside.app-sidebar").text()).not.toContain("Search");
+    expect(w.find("aside.app-sidebar").text()).not.toContain("Reports");
     expect(w.find("aside.app-sidebar").text()).toContain("Notes");
     expect(w.find("aside.app-sidebar").text()).toContain("Tasks");
     expect(w.find("aside.app-sidebar").text()).toContain("Contacts");

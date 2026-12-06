@@ -154,13 +154,23 @@ form:
           - no props; this file is in src/views/: import ProjectForm from '../components/ProjectForm.vue'
             and from '../projectsApi'
         contract: |
-          - NO <style> block; <main class="page"> with a .panel, h1 "Projects"
-          - button.new-project (.button-primary) shows ProjectForm; saving calls createProject and pushes
-            {name: 'project', params: {id}}
+          - NO <style> block; <main class="page"> in the layout of the Notes page: header.page-header with h1 "Projects" and, while not
+            creating, button.new-project (.button-primary) "New project"; it opens <section class="panel project-editor"> with ProjectForm
+            (submit label "Create project"); saving calls createProject and pushes {name: 'project', params: {id}}
+          - after the list, getProjectsProgress() (from '../reportsApi') is read once; a failure just leaves the progress out. Each row then
+            also shows progress.progress-bar (max 100, value percent_done, aria-label `NAME: N% done`), span.muted.report-done "DONE of TOTAL done"
+            and, when overdue > 0, span.overdue.report-overdue-badge "N overdue"
+          - a <section class="panel"> with <form class="field-form search-form" role="search"> (submit does nothing more: the filters apply
+            as they change, to the projects already loaded) of: input[name=q] labelled "Words" (field-wide, every word must occur in the
+            name or description, ignoring case), select[name=status] ("Any status" value '', then STATUS_LABELS), select[name=role] labelled
+            "My role" ("Any role", then ROLES), input[name=overdue] type=checkbox "Overdue only" (in a label.field.search-mine; keeps the projects
+            with overdue tasks) and div.actions with button[type=submit].button-primary "Search"
+          - <section class="panel project-results"> with p.muted.project-count ("1 project", else "N projects"; none while loading or failed)
+            and the rows
           - each row: RouterLink.project-link to the project, "N open of M tasks" (and " · due DATE"),
             status label and the user's role as badges
-          - "Loading…", then "No projects yet. ..." when empty; load failure shows .page-error
-            "Could not load projects. Is the backend running?" instead of the empty text
+          - "Loading…", then "No projects yet. ..." when there are none, p.empty "No projects match." when the filters hide them all; load failure
+            shows .page-error "Could not load projects. Is the backend running?" instead of the empty text
 
     project_view:
       kind: component
@@ -203,8 +213,18 @@ form:
           - no props; imports { deleteUser, listUsers, register, restoreUser, updateUser } and type User, UserChange from
             '../authApi', { ApiError } from '../http'
         contract: |
-          - NO <style> block; <main class="page">, h1 "Users", rows (li.row, plus class user-deleted for a deleted
-            account) with email, an "admin" badge and, for a deleted account, a span.badge.user-deleted-badge "deleted"
+          - NO <style> block; <main class="page"> in the layout of the Notes page: header.page-header with h1 "Users" and, while not adding,
+            button.button-primary.user-new "New user"; it opens <section class="panel user-editor"> with <form class="field-form user-add">:
+            inputs type=email and type=password (minlength 8) and button[type=submit].button-primary "Add account" (disabled while either is
+            empty) and button.button-secondary.user-add-cancel "Cancel"; after register succeeds the user it returns is appended (no reload),
+            the inputs are cleared and the form closes
+          - a <section class="panel"> with <form class="field-form search-form" role="search"> (the filters apply as they change, to the accounts
+            already loaded) of: input[name=q] "Words" (every word must occur in the email, ignoring case), select[name=status] labelled "Account"
+            ("Any account", "Active" value active, "Deleted" value deleted) and select[name=admin] labelled "Role" ("Any role", "Admin" value admin,
+            "User" value user) and a "Search" submit button
+          - <section class="panel user-results"> with the error, p.muted.user-count ("1 account", else "N accounts") and the rows: ul.rows of
+            li.row, plus class user-deleted for a deleted account, with email, an "admin" badge and, for a deleted account, a
+            span.badge.user-deleted-badge "deleted"
           - a row that is not being edited has div.actions: for a live account button.button-secondary.user-edit-button
             "Edit" (aria-label `Edit ${email}`) and button.button-ghost.user-delete "Delete" (aria-label `Delete ${email}`);
             for a deleted account only button.button-secondary.user-restore "Restore" (aria-label `Restore ${email}`)
@@ -218,9 +238,6 @@ form:
             button.button-ghost.user-keep "Keep" that cancels; the second calls deleteUser(id) and the row stays, replaced
             by the user the call returns (marked deleted); starting an edit cancels a pending delete. Restore calls
             restoreUser and replaces the row the same way. Deleting only disables the account: nothing it owns disappears
-          - second panel "Add an account": inputs type=email and type=password, submit calls register
-          - after register succeeds the user it returns is appended to the list (no reload), and the
-            inputs are cleared
           - errors in .page-error role="alert": 403 "Only an admin can manage accounts.", 404 "That account no longer exists.",
             409 "That email is already registered, or the change is not allowed: your own account and the last admin stay.", 422
             (valid email, password of 8 to 72 characters), otherwise "Could not reach the server."

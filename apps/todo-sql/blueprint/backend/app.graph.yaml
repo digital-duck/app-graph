@@ -174,7 +174,7 @@ function:
     - name: list_my_tasks
       kind: port
       from: task_routes.list_my_tasks
-      signature: "GET /tasks (assigned_to_me, status, project_id, personal) -> MyTask[]"
+      signature: "GET /tasks (assigned_to_me, status, project_id, personal, q, tag) -> MyTask[]"
     - name: create_personal_task
       kind: port
       from: task_routes.create_personal_task

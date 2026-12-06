@@ -22,12 +22,14 @@ def list_my_tasks(
     status: TaskStatus | None = None,
     project_id: int | None = Query(None),
     personal: bool = False,
+    q: str = Query("", max_length=200),
+    tag: str | None = Query(None),
     user: User = Depends(get_current_user),
     db: sqlite3.Connection = Depends(get_db),
 ) -> list[MyTask]:
     """The caller's personal tasks and the tasks of every project they belong to (by default those assigned to them)."""
     return task_crud.my_tasks(db, user.id, assigned_to_me=assigned_to_me, status=status, project_id=project_id,
-                              personal=personal)
+                              personal=personal, q=q, tag=tag)
 
 
 @overview.post("/tasks", response_model=Task, status_code=status.HTTP_201_CREATED)

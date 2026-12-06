@@ -284,7 +284,7 @@ applications:
       - Tags and full-text search find tasks across the projects a user belongs to
     needs:
       backend: [search_routes, task_routes, project_routes, auth_routes]
-      frontend: [search_view, task_editor]
+      frontend: [tasks_view, task_editor]
     tier: 1
     spec:
       user_story: |
@@ -303,6 +303,8 @@ applications:
         - GET /search?q=<token>&tag=BUG finds 1 (tags ignore case); &status=in_progress finds 1
         - PATCH a task {tags: []} clears them; PATCH a task's title to include "<token> zebra" then q "zebra" finds
           it; deleting it makes q "zebra" find nothing
+        - GET /tasks?assigned_to_me=false&q=<token> finds the same 3 (the Tasks page searches through it): q="<token> logi" finds 1, q with only
+          punctuation answers an empty list, &tag=BUG finds 1, &status=in_progress finds 1; a second account sees none of them
         - GET /projects/{id}/tags lists the tags in use, by name
         - a second account that is not a member finds 0 with the same q, and gets 404 for the project's tags; limit=0
           is 422; limit=2 with q=<token> returns 2 items and total 3, and offset=2 returns the third
@@ -314,7 +316,7 @@ applications:
       - Progress, overdue work, workload and a burndown are reported per project
     needs:
       backend: [report_routes, task_routes, project_routes, auth_routes]
-      frontend: [report_panel, reports_view]
+      frontend: [report_panel, projects_view]
     tier: 1
     spec:
       user_story: |

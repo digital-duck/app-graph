@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import sqlite3
 
 from fastapi import HTTPException
@@ -155,8 +156,19 @@ def remove_dependency(db: sqlite3.Connection, project_id: int, id: int, depends_
     return get_task(db, project_id, id)
 
 
+_WORD = re.compile(r"\w+")
+
+
+def fts_match(text: str) -> str | None:
+    """An FTS5 query from free text: every word must match, the last as a prefix. None if there is no word at all."""
+    words = _WORD.findall(text)
+    if not words:
+        return None
+    return " ".join(f'"{w}"' for w in words[:-1] + [""]).replace('""', f'"{words[-1]}"*')
+
+
 def my_tasks(db: sqlite3.Connection, user_id: int, *, assigned_to_me: bool = True, status: str | None = None,
-             project_id: int | None = None, personal: bool = False) -> list[MyTask]:
+             project_id: int | None = None, personal: bool = False, q: str = "", tag: str | None = None) -> list[MyTask]:
     """The user's personal tasks and the tasks of every project they belong to; unfinished first, then by due date
     (those without one last). assigned_to_me keeps the personal tasks and the project tasks assigned to them."""
     where, params = ["(t.project_id IS NULL AND t.creator_id = :me OR m.user_id IS NOT NULL)"], {"me": user_id}
@@ -170,6 +182,15 @@ def my_tasks(db: sqlite3.Connection, user_id: int, *, assigned_to_me: bool = Tru
     if status:
         where.append("t.status = :status")
         params["status"] = status
+    if tag:
+        where.append("EXISTS (SELECT 1 FROM task_tags tt JOIN tags g ON g.id = tt.tag_id WHERE tt.task_id = t.id AND g.name = :tag)")
+        params["tag"] = tag
+    if q.strip():
+        match = fts_match(q)
+        if match is None:
+            return []
+        where.append("t.id IN (SELECT rowid FROM task_search WHERE task_search MATCH :match)")
+        params["match"] = match
     sql = (f"SELECT {COLUMNS}, p.name AS project_name, coalesce(m.role, 'owner') AS role {FROM} "
            "LEFT JOIN projects p ON p.id = t.project_id "
            "LEFT JOIN project_members m ON m.project_id = t.project_id AND m.user_id = :me "

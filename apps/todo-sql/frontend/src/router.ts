@@ -7,9 +7,7 @@ import LoginView from './views/LoginView.vue';
 import ProjectsView from './views/ProjectsView.vue';
 import ProjectView from './views/ProjectView.vue';
 import NotesView from './views/NotesView.vue';
-import ReportsView from './views/ReportsView.vue';
 import TasksView from './views/TasksView.vue';
-import SearchView from './views/SearchView.vue';
 import UsersView from './views/UsersView.vue';
 
 export function createAppRouter(history: RouterHistory = createWebHistory()): Router {
@@ -27,8 +25,8 @@ export function createAppRouter(history: RouterHistory = createWebHistory()): Ro
       { path: '/tasks', name: 'tasks', component: TasksView },
       { path: '/notes', name: 'notes', component: NotesView },
       { path: '/contacts', name: 'contacts', component: ContactsView },
-      { path: '/reports', name: 'reports', component: ReportsView },
-      { path: '/search', name: 'search', component: SearchView },
+      { path: '/reports', redirect: '/projects' }, // progress is on the Projects page
+      { path: '/search', redirect: '/tasks' }, // task search is part of the Tasks page
       // the backend refuses these requests from anyone but an admin
       { path: '/users', name: 'users', component: UsersView },
       { path: '/data', name: 'data', component: DataView },

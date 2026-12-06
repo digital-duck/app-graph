@@ -80,6 +80,8 @@ export interface MyTask extends Task {
 export interface MyTaskParams {
   assignedToMe?: boolean; // default true
   status?: TaskStatus | '';
+  q?: string;
+  tag?: string;
   projectId?: number | null;
   personal?: boolean; // only the personal tasks; wins over projectId
 }
@@ -89,6 +91,8 @@ export function listMyTasks(params: MyTaskParams = {}): Promise<MyTask[]> {
   const query = new URLSearchParams();
   if (params.assignedToMe === false) query.set('assigned_to_me', 'false');
   if (params.status) query.set('status', params.status);
+  if (params.q?.trim()) query.set('q', params.q.trim());
+  if (params.tag) query.set('tag', params.tag);
   if (params.personal) query.set('personal', 'true');
   else if (params.projectId != null) query.set('project_id', String(params.projectId));
   const text = query.toString();

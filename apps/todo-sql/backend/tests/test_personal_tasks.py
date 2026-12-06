@@ -132,3 +132,17 @@ def test_task_notes_of_an_older_database_become_tasks(tmp_path):
         conn.execute("INSERT INTO tasks (title, creator_id) VALUES ('p', 1)")
     with pytest.raises(sqlite3.IntegrityError):
         conn.execute("INSERT INTO tasks (title, creator_id, assignee_id) VALUES ('p', 1, 1)")
+
+
+def test_my_tasks_filter_by_words_and_tag(auth_client):
+    pid = auth_client.post("/projects", json={"name": "P"}).json()["id"]
+    tid = auth_client.post(f"/projects/{pid}/tasks", json={"title": "write the manual", "tags": ["docs"]}).json()["id"]
+    auth_client.post("/tasks", json={"title": "buy stamps"})
+    everything = {"assigned_to_me": "false"}
+    titles = lambda **p: [t["title"] for t in auth_client.get("/tasks", params={**everything, **p}).json()]  # noqa: E731
+    assert titles(q="manu") == ["write the manual"]
+    assert titles(q="stam") == ["buy stamps"]
+    assert titles(q="!!") == []
+    assert titles(tag="docs") == ["write the manual"]
+    assert titles(q="stamps", tag="docs") == []
+    assert tid

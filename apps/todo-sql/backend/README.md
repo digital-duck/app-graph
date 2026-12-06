@@ -102,7 +102,7 @@ pytest tests/
 | PUT, DELETE | `/projects/{project_id}/members/{user_id}` | Change role; remove. |
 | GET | `/admin/export` | All data as one JSON document: every table, ids kept (admin). It holds password hashes: keep it private. |
 | POST | `/admin/import` | Replace ALL data with an export file, all or nothing (admin); 422 and no change for a file that is not valid. |
-| GET | `/tasks` | Your personal tasks and those of every project you belong to: `assigned_to_me` (default true; personal tasks always show), `status`, `project_id`, `personal`. |
+| GET | `/tasks` | Your personal tasks and those of every project you belong to: `assigned_to_me` (default true; personal tasks always show), `status`, `project_id`, `personal`, `q` (words), `tag`. |
 | POST | `/tasks` | A personal task: `title`, optional `description`, `status`, `priority`, `due_date`; it belongs to no project and only you see it (201). |
 | PATCH, DELETE | `/tasks/{id}` | Change or delete a personal task; `project_id` moves it into a project. |
 | GET, POST | `/projects/{project_id}/tasks` | List; create (201). |

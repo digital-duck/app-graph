@@ -131,8 +131,8 @@ function:
       from: task_api.list_my_tasks
       to: backend.list_my_tasks
       contract:
-        consumer_requires: "GET /tasks (assigned_to_me, status, project_id, personal) -> MyTask[]"
-        provider_guarantees: "GET /tasks (assigned_to_me, status, project_id, personal) -> MyTask[]"
+        consumer_requires: "GET /tasks (assigned_to_me, status, project_id, personal, q, tag) -> MyTask[]"
+        provider_guarantees: "GET /tasks (assigned_to_me, status, project_id, personal, q, tag) -> MyTask[]"
     - id: admin_api_calls_backend_export_data
       from: admin_api.export_data
       to: backend.export_data
