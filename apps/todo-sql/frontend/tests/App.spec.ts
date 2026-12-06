@@ -31,7 +31,7 @@ async function mounted() {
 describe("App", () => {
   it("signed out: login page, no app bar, no user request", async () => {
     const { w } = await mounted();
-    expect(w.find("header.app-bar").exists()).toBe(false);
+    expect(w.find("aside.app-sidebar").exists()).toBe(false);
     expect(w.text()).toContain("Sign in");
     expect(auth.fetchCurrentUser).not.toHaveBeenCalled();
   });
@@ -39,29 +39,31 @@ describe("App", () => {
   it("signed in: shows who, and the projects", async () => {
     startSession("tok");
     const { w } = await mounted();
-    expect(w.find("header.app-bar").text()).toContain("ada@example.com");
+    expect(w.find("aside.app-sidebar").text()).toContain("ada@example.com");
     expect(w.text()).toContain("No projects yet");
-    expect(w.find("header.app-bar").text()).toContain("Users");
-    expect(w.find("header.app-bar").text()).toContain("Search");
-    expect(w.find("header.app-bar").text()).toContain("Reports");
-    expect(w.find("header.app-bar").text()).toContain("Notes");
-    expect(w.find("header.app-bar").text()).toContain("Tasks");
-    expect(w.find("header.app-bar").text()).toContain("Contacts");
+    expect(w.find("aside.app-sidebar").text()).toContain("Users");
+    expect(w.find("aside.app-sidebar").text()).toContain("Data");
+    expect(w.find("aside.app-sidebar").text()).toContain("Search");
+    expect(w.find("aside.app-sidebar").text()).toContain("Reports");
+    expect(w.find("aside.app-sidebar").text()).toContain("Notes");
+    expect(w.find("aside.app-sidebar").text()).toContain("Tasks");
+    expect(w.find("aside.app-sidebar").text()).toContain("Contacts");
   });
 
   it("hides the users link from non-admins", async () => {
     vi.mocked(auth.fetchCurrentUser).mockResolvedValue({ id: 2, email: "bob@example.com", is_admin: false, deleted: false });
     startSession("tok");
     const { w } = await mounted();
-    expect(w.find("header.app-bar").text()).not.toContain("Users");
+    expect(w.find("aside.app-sidebar").text()).not.toContain("Users");
+    expect(w.find("aside.app-sidebar").text()).not.toContain("Data");
   });
 
   it("sign out goes to login", async () => {
     startSession("tok");
     const { w, router } = await mounted();
-    await w.find("header button").trigger("click");
+    await w.find("aside button").trigger("click");
     await flushPromises();
     expect(router.currentRoute.value.name).toBe("login");
-    expect(w.find("header.app-bar").exists()).toBe(false);
+    expect(w.find("aside.app-sidebar").exists()).toBe(false);
   });
 });

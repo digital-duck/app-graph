@@ -1,0 +1,83 @@
+# ── Frontend / export and import page ────────────────────────────────────────
+domain: software/frontend/vue
+comment: |
+  Admin page to export all data to a file and import it back.
+tech_profile: vue_typescript
+
+blueprint:
+  id: todo_sql_frontend_data
+  schema_version: "2.2"
+  graph_schema_version: "2.1"
+  domain_type: software
+  provenance: authored
+  parent_blueprint: null
+  lineage: []
+
+parts:
+  - ./app.graph.yaml
+
+form:
+  nodes:
+    admin_api:
+      kind: module
+      file: src/adminApi.ts
+      defines: "TypeScript wrappers for the backend's export and import endpoints"
+      composed_of: [typescript, http_client]
+      tier: 3
+      ports:
+        export_data:
+          signature: "GET /admin/export (admin bearer) -> ExportFile"
+          kind: call
+          direction: out
+        import_data:
+          signature: "POST /admin/import (admin bearer; ExportFile) -> ImportResult"
+          kind: call
+          direction: out
+      spec:
+        interface: |
+          import { request } from './http'
+          export interface ExportFile { format: string; version: number; schema_version: number; exported_at: string;
+            tables: Record<string, Record<string, unknown>[]> }
+          export interface ImportResult { schema_version: number; rows: Record<string, number> }
+          export function exportData(): Promise<ExportFile>
+          export function importData(data: ExportFile): Promise<ImportResult>
+        contract: |
+          - exportData is exactly request('/admin/export'): one argument, no init object
+          - importData POSTs '/admin/import' with the file as JSON (JSON.stringify(data)), unchanged
+
+    data_view:
+      kind: component
+      file: src/views/DataView.vue
+      defines: "Admin page: export all data to a JSON file, import a file back (replacing everything)"
+      composed_of: [vuejs, typescript, admin_api, http_client, session]
+      depends_on: [projects_css]
+      tier: 4
+      spec:
+        interface: |
+          - no props; imports { exportData, importData } and types ExportFile, ImportResult from '../adminApi', { ApiError }
+            from '../http', { endSession } from '../session'
+        contract: |
+          - NO <style> block; <main class="page"> with header.page-header h1 "Data"; p.page-error role="alert" for the error
+          - Export panel (h2 "Export"): button.button-primary.data-export "Export all data", disabled while busy. It calls
+            exportData(), builds a Blob of JSON.stringify(data, null, 2) (type application/json) and downloads it through a
+            temporary <a download="todo-sql-YYYY-MM-DD.json"> (the date is the first 10 characters of exported_at) using
+            URL.createObjectURL and then URL.revokeObjectURL; a failure sets "Could not export. Are you an admin, and is the
+            backend running?"
+          - Import panel (h2 "Import"): input[type=file][name=file] accept "application/json,.json". On choosing a file it is read
+            as text and parsed; when it is not JSON, its format is not 'todo-sql-export' or it has no tables object the error is
+            "That is not a todo-sql export file." and nothing is kept; otherwise p.data-summary shows "NAME: N tablename, ..."
+            (only tables with rows, comma separated, "no rows" when none)
+          - button.button-primary.data-import "Import", disabled without a valid file or while busy. The first click changes its
+            text to "Replace everything now" and shows button.button-secondary.data-keep "Cancel"; the second calls
+            importData(file). Success: div.data-done role="status" with "Imported N rows." (N = the sum of result.rows) and
+            button.button-primary.data-signin "Sign in again" which calls endSession (the imported accounts replace the old ones).
+            A 422 sets "The file was refused, and nothing was changed: it is not valid for this version of the app."; any other
+            failure "Could not import. Nothing was changed."
+
+verification:
+  - node: admin_api
+    backend: vitest
+    tests: tests/adminApi.spec.ts
+  - node: data_view
+    backend: vitest
+    tests: tests/DataView.spec.ts

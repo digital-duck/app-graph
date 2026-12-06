@@ -31,18 +31,28 @@ watch(sessionToken, (token) => {
 </script>
 
 <template>
-  <header v-if="sessionToken" class="app-bar">
-    <nav class="app-nav" aria-label="Main">
-      <RouterLink to="/projects">Projects</RouterLink>
-      <RouterLink to="/tasks">Tasks</RouterLink>
-      <RouterLink to="/search">Search</RouterLink>
-      <RouterLink to="/notes">Notes</RouterLink>
-      <RouterLink to="/contacts">Contacts</RouterLink>
-      <RouterLink to="/reports">Reports</RouterLink>
-      <RouterLink v-if="user?.is_admin" to="/users">Users</RouterLink>
-    </nav>
-    <span class="app-user">{{ user?.email }}</span>
-    <button type="button" class="app-signout" @click="endSession">Sign out</button>
-  </header>
-  <RouterView />
+  <div :class="{ 'app-shell': sessionToken }">
+    <aside v-if="sessionToken" class="app-sidebar">
+      <nav class="app-nav" aria-label="Main">
+        <RouterLink to="/projects">Projects</RouterLink>
+        <RouterLink to="/tasks">Tasks</RouterLink>
+        <RouterLink to="/search">Search</RouterLink>
+        <RouterLink to="/notes">Notes</RouterLink>
+        <RouterLink to="/contacts">Contacts</RouterLink>
+        <RouterLink to="/reports">Reports</RouterLink>
+        <template v-if="user?.is_admin">
+          <span class="app-nav-heading">Admin</span>
+          <RouterLink to="/users">Users</RouterLink>
+          <RouterLink to="/data">Data</RouterLink>
+        </template>
+      </nav>
+      <div class="app-account">
+        <span class="app-user">{{ user?.email }}</span>
+        <button type="button" class="app-signout" @click="endSession">Sign out</button>
+      </div>
+    </aside>
+    <div class="app-content">
+      <RouterView />
+    </div>
+  </div>
 </template>

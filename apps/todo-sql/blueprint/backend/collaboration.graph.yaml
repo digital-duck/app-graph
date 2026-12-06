@@ -75,7 +75,9 @@ form:
           - project_members insert: 'member','added': added EMAIL as ROLE
           - project_members update WHEN role differs: 'member','changed': changed EMAIL from OLD_ROLE to NEW_ROLE
           - project_members delete WHEN EXISTS the project: 'member','removed': removed EMAIL
-          - tasks insert: 'task','added': added the task "TITLE"
+          - tasks insert WHEN NEW.project_id IS NOT NULL (a personal task has no project, so no history): 'task','added': added the task "TITLE"
+          - tasks update OF project_id WHEN OLD.project_id IS NULL AND NEW.project_id IS NOT NULL (a personal task moved into a
+            project): 'task','added': added the task "TITLE", in the new project
           - tasks update, only WHEN EXISTS the project (NEW.project_id) AND one of title, description, status, priority, assignee_id, due_date, milestone_id
             differs: 'task','changed': changed the task "NEW_TITLE": followed by the changed parts joined by ", " in
             this order: renamed from "OLD_TITLE" | description | status OLD → NEW | priority OLD → NEW |

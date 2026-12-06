@@ -20,6 +20,7 @@ from .report_routes import router as report_router
 from .search_routes import router as search_router
 from .task_routes import overview as task_overview_router
 from .task_routes import router as task_router
+from .transfer_routes import router as transfer_router
 
 
 @asynccontextmanager
@@ -51,3 +52,4 @@ app.include_router(comment_router)
 app.include_router(activity_router)
 app.include_router(contact_router)
 app.include_router(link_router)
+app.include_router(transfer_router)

@@ -19,6 +19,7 @@ blueprint/
   backend/notes.graph.yaml    notes, their tags and search
   backend/collaboration.graph.yaml   comments and the history of changes
   backend/contacts.graph.yaml        contacts, their details and links
+  backend/transfer.graph.yaml        export and import of all data (admin)
   backend/server.graph.yaml   FastAPI app, requirements
   frontend/app.graph.yaml     component entry (parts:, backend contracts)
   frontend/styles.graph.yaml  tokens.css, base.css
@@ -32,6 +33,7 @@ blueprint/
   frontend/notes.graph.yaml   notes API, form, card, page
   frontend/collaboration.graph.yaml  comment threads, history panel
   frontend/contacts.graph.yaml       contacts page, form, card, links
+  frontend/data.graph.yaml           export and import page (admin)
 ```
 
 ## Architecture
@@ -68,7 +70,8 @@ Eight nodes declare `uses:`, so the build looks up facts before asking the model
 - **report_on_progress**: counts, overdue, blocked, workload, milestones, burndown; members only
 - **keep_notes**: notes of every kind, tags, search, private or shared with a project
 - **manage_accounts**: an admin edits an account, deletes it without losing what it owns, restores it
-- **quick_tasks**: a task note needs no project; one list of your tasks from every project
+- **move_data**: an admin exports everything to a JSON file and imports it into a fresh database
+- **personal_tasks**: a task may belong to no project; edit it, tick it off, move it into a project; one list with the project tasks
 - **collaborate**: comments follow roles; the history names who made each change
 - **keep_contacts**: many details per contact, private or shared, linked to tasks and notes, in the history
 - **manage_projects**: the whole workflow

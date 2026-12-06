@@ -14,7 +14,6 @@ const props = defineProps<{
 const emit = defineEmits<{
   edit: [note: Note]
   remove: [note: Note]
-  toggle: [note: Note]
 }>()
 
 // only web addresses become links, whatever the server holds
@@ -34,17 +33,8 @@ const host = computed(() => {
   <li class="row note-item" :data-kind="note.kind">
     <div class="row-main">
       <span class="badge note-kind">{{ KIND_NAMES[note.kind] }}</span>
-      <input
-        v-if="note.kind === 'task'"
-        type="checkbox"
-        class="note-done"
-        :checked="note.done"
-        :disabled="!note.can_edit"
-        :aria-label="`Done: ${note.title}`"
-        @change="emit('toggle', note)"
-      />
       <a v-if="link" class="note-title note-link" :href="link" target="_blank" rel="noopener noreferrer">{{ note.title }}</a>
-      <span v-else class="note-title" :class="{ 'task-done': note.kind === 'task' && note.done }">{{ note.title }}</span>
+      <span v-else class="note-title">{{ note.title }}</span>
       <span v-if="host" class="muted note-host">{{ host }}</span>
       <p class="muted note-meta">
         <span v-if="note.author" class="note-author">{{ note.author }} · </span>

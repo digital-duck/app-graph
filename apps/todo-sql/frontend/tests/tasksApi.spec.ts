@@ -72,6 +72,27 @@ describe("task_api", () => {
     expect(lastCall()).toMatchObject({ url: `${BASE}/projects/7/tasks/3`, method: "DELETE" });
   });
 
+  it("lists the tasks of every project and the personal ones, setting only the filters that are set", async () => {
+    fetchMock.mockResolvedValue(reply(200, []));
+    await api.listMyTasks();
+    expect(lastCall()).toMatchObject({ url: `${BASE}/tasks`, method: "GET" });
+    await api.listMyTasks({ assignedToMe: false, status: "done", projectId: 7 });
+    expect(lastCall().url).toBe(`${BASE}/tasks?assigned_to_me=false&status=done&project_id=7`);
+    await api.listMyTasks({ personal: true, projectId: 7 });
+    expect(lastCall().url).toBe(`${BASE}/tasks?personal=true`);
+  });
+
+  it("creates, changes and deletes a personal task at /tasks", async () => {
+    fetchMock.mockResolvedValue(reply(201, { id: 5 }));
+    await api.createPersonalTask({ title: "call" });
+    expect(lastCall()).toMatchObject({ url: `${BASE}/tasks`, method: "POST", body: { title: "call" } });
+    await api.updatePersonalTask(5, { status: "in_progress", project_id: 7 });
+    expect(lastCall()).toMatchObject({ url: `${BASE}/tasks/5`, method: "PATCH", body: { status: "in_progress", project_id: 7 } });
+    fetchMock.mockResolvedValue(reply(204));
+    await expect(api.deletePersonalTask(5)).resolves.toBeUndefined();
+    expect(lastCall()).toMatchObject({ url: `${BASE}/tasks/5`, method: "DELETE" });
+  });
+
   it.each([
     ["getTasks", () => api.getTasks(7)],
     ["createTask", () => api.createTask(7, { title: "x" })],

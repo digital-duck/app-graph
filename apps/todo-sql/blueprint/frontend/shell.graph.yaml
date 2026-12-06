@@ -38,32 +38,38 @@ form:
     shell_css:
       kind: module
       file: src/styles/shell.css
-      defines: "The app bar: navigation, signed-in user, sign out"
+      defines: "The left sidebar: navigation, signed-in user, sign out; the page beside it"
       composed_of: [css, tokens_css]
       tier: 2
       spec:
         interface: |
           Output: plain CSS only, all values from tokens.css variables.
-          Classes: .app-bar, .app-nav, .app-user, .app-signout
+          Classes: .app-shell, .app-content, .app-sidebar, .app-nav, .app-nav-heading, .app-account, .app-user, .app-signout
         contract: |
-          - max-width 44rem, centred; wraps on narrow screens; the active link uses the accent
-          - .app-nav is a flex row that takes the free space (flex: 1) and WRAPS its links (flex-wrap: wrap) with a small
-            row gap and the usual column gap, so a long list of links never makes the page scroll sideways
+          - .app-shell is a two-column grid: a sidebar of about 12rem and the page (minmax(0, 1fr), so the page uses all the
+            remaining width and never overflows), aligned to the start, with the usual large gap
+          - .app-sidebar is a sticky (top: the normal gap) column in a card like a panel (border, large radius, surface, card
+            shadow, padding); .app-nav is a column of links, each padded, bold, muted, without underline, with a rounded
+            hover background; the active link (a.router-link-active) uses the accent colour on the hover background
+          - .app-nav-heading is a small uppercase muted label with a top margin (it heads the admin links)
+          - .app-account is a column with a top border and padding holding .app-user (wraps anywhere, small, muted) and
+            .app-signout (bordered, surface background, small)
+          - below 48rem the grid is one column, the sidebar is not sticky, .app-nav is a wrapping row and .app-nav-heading is hidden
 
     app_router:
       kind: module
       file: src/router.ts
       defines: "vue-router routes and the guard that keeps signed-out visitors on the login page"
-      composed_of: [vue_router, typescript, session, login_view, projects_view, project_view, users_view, search_view, reports_view, notes_view, contacts_view, tasks_view]
+      composed_of: [vue_router, typescript, session, login_view, projects_view, project_view, users_view, search_view, reports_view, notes_view, contacts_view, tasks_view, data_view]
       tier: 7
       spec:
         interface: |
           export function createAppRouter(history: RouterHistory = createWebHistory()): Router
           imports: './views/LoginView.vue', './views/ProjectsView.vue', './views/ProjectView.vue',
-          './views/UsersView.vue', './views/TasksView.vue', './views/SearchView.vue', './views/NotesView.vue', './views/ContactsView.vue', './views/ReportsView.vue', './session'
+          './views/UsersView.vue', './views/DataView.vue', './views/TasksView.vue', './views/SearchView.vue', './views/NotesView.vue', './views/ContactsView.vue', './views/ReportsView.vue', './session'
           routes: /login (name 'login', LoginView, meta.public), /projects (name 'projects', ProjectsView),
           /projects/:id(\d+) (name 'project', ProjectView, props: projectId = Number(id)),
-          /tasks (name 'tasks', TasksView), /search (name 'search', SearchView), /notes (name 'notes', NotesView), /contacts (name 'contacts', ContactsView), /reports (name 'reports', ReportsView), /users (name 'users', UsersView), anything else redirects to /projects
+          /tasks (name 'tasks', TasksView), /search (name 'search', SearchView), /notes (name 'notes', NotesView), /contacts (name 'contacts', ContactsView), /reports (name 'reports', ReportsView), /users (name 'users', UsersView), /data (name 'data', DataView), anything else redirects to /projects
         contract: |
           - beforeEach: a non-public route without a session goes to {name: 'login', query: {redirect: to.fullPath}};
             login with a session goes to projects
@@ -71,7 +77,7 @@ form:
     App_vue:
       kind: component
       file: src/App.vue
-      defines: "Root component: app bar when signed in, and the routed page"
+      defines: "Root component: sidebar when signed in, and the routed page"
       composed_of: [vuejs, vue_router, typescript, session, auth_api]
       depends_on: [shell_css, app_router]
       tier: 8
@@ -81,9 +87,13 @@ form:
             { endSession, sessionToken } from './session'
         contract: |
           - NO <style> block
-          - when sessionToken is set: <header class="app-bar"> with in nav.app-nav a RouterLink to
-            /projects ("Projects"), one to /tasks ("Tasks"), one to /search ("Search"), one to /notes ("Notes"), one to /contacts ("Contacts"), one to /reports ("Reports") and, for an admin, one to /users labelled "Users", the user's email in .app-user, and a type="button" .app-signout "Sign out"
-            that calls endSession
+          - the root is <div :class="{ 'app-shell': sessionToken }"> holding, only when sessionToken is set,
+            <aside class="app-sidebar"> and then <div class="app-content"> with <RouterView /> (so a signed-out page, such
+            as the login, has no sidebar)
+          - the aside has nav.app-nav (aria-label "Main") with RouterLinks to /projects ("Projects"), /tasks ("Tasks"),
+            /search ("Search"), /notes ("Notes"), /contacts ("Contacts") and /reports ("Reports") and, only for an admin, a
+            span.app-nav-heading "Admin" followed by links to /users ("Users") and /data ("Data"); then div.app-account with
+            the user's email in span.app-user and a type="button" .app-signout "Sign out" that calls endSession
           - loads the user whenever the token changes (and on mount); errors are ignored
           - when the token goes away on a non-public route, push {name: 'login', query: {redirect}}
 

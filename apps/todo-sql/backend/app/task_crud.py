@@ -4,7 +4,7 @@ import sqlite3
 
 from fastapi import HTTPException
 
-from .task_schemas import MyTask, Task, TaskCreate, TaskUpdate
+from .task_schemas import MyTask, PersonalTaskCreate, PersonalTaskUpdate, Task, TaskCreate, TaskUpdate
 
 COLUMNS = """
 t.id, t.project_id, t.title, t.description, t.status, t.priority, t.assignee_id, u.email AS assignee_email,
@@ -156,19 +156,23 @@ def remove_dependency(db: sqlite3.Connection, project_id: int, id: int, depends_
 
 
 def my_tasks(db: sqlite3.Connection, user_id: int, *, assigned_to_me: bool = True, status: str | None = None,
-             project_id: int | None = None) -> list[MyTask]:
-    """Tasks of every project the user belongs to; unfinished first, then by due date (those without one last)."""
-    where, params = ["1"], {"me": user_id}
+             project_id: int | None = None, personal: bool = False) -> list[MyTask]:
+    """The user's personal tasks and the tasks of every project they belong to; unfinished first, then by due date
+    (those without one last). assigned_to_me keeps the personal tasks and the project tasks assigned to them."""
+    where, params = ["(t.project_id IS NULL AND t.creator_id = :me OR m.user_id IS NOT NULL)"], {"me": user_id}
+    if personal:
+        where.append("t.project_id IS NULL")
+    elif project_id is not None:
+        where.append("t.project_id = :project")
+        params["project"] = project_id
     if assigned_to_me:
-        where.append("t.assignee_id = :me")
+        where.append("(t.assignee_id = :me OR t.project_id IS NULL)")
     if status:
         where.append("t.status = :status")
         params["status"] = status
-    if project_id is not None:
-        where.append("t.project_id = :project")
-        params["project"] = project_id
-    sql = (f"SELECT {COLUMNS}, p.name AS project_name, m.role AS role {FROM} "
-           "JOIN projects p ON p.id = t.project_id JOIN project_members m ON m.project_id = t.project_id AND m.user_id = :me "
+    sql = (f"SELECT {COLUMNS}, p.name AS project_name, coalesce(m.role, 'owner') AS role {FROM} "
+           "LEFT JOIN projects p ON p.id = t.project_id "
+           "LEFT JOIN project_members m ON m.project_id = t.project_id AND m.user_id = :me "
            f"WHERE {' AND '.join(where)} "
            "ORDER BY t.status = 'done', t.due_date IS NULL, t.due_date, t.priority, t.id")
     out = []
@@ -176,3 +180,51 @@ def my_tasks(db: sqlite3.Connection, user_id: int, *, assigned_to_me: bool = Tru
         extra = {"project_name": row["project_name"], "role": row["role"]}
         out.append(MyTask.model_validate({**task_from_row(row).model_dump(), **extra}))
     return out
+
+
+# personal tasks: project_id IS NULL, and the creator is the only one who sees or changes them
+def get_personal_task(db: sqlite3.Connection, user_id: int, id: int) -> Task:
+    row = db.execute(f"{_SELECT} WHERE t.id = ? AND t.project_id IS NULL AND t.creator_id = ?", (id, user_id)).fetchone()
+    if row is None:
+        raise _not_found()
+    return task_from_row(row)
+
+
+def create_personal_task(db: sqlite3.Connection, user_id: int, item: PersonalTaskCreate) -> Task:
+    due = item.due_date.isoformat() if item.due_date else None
+    with db:
+        cursor = db.execute(
+            "INSERT INTO tasks (project_id, title, description, status, priority, creator_id, due_date, completed_at) "
+            "VALUES (NULL, ?, ?, ?, ?, ?, ?, CASE WHEN ? = 'done' THEN datetime('now') END)",
+            (item.title, item.description, item.status, item.priority, user_id, due, item.status))
+    assert cursor.lastrowid is not None  # always set after a successful INSERT
+    return get_personal_task(db, user_id, cursor.lastrowid)
+
+
+def update_personal_task(db: sqlite3.Connection, user_id: int, id: int, change: PersonalTaskUpdate) -> Task:
+    get_personal_task(db, user_id, id)  # 404 unless it is a personal task of this user
+    fields = change.model_dump(exclude_unset=True, mode="json")
+    target = fields.get("project_id")
+    if target is not None:  # moving it into a project needs a role that may add tasks there
+        role = db.execute("SELECT role FROM project_members WHERE project_id = ? AND user_id = ?", (target, user_id)).fetchone()
+        if role is None:
+            raise HTTPException(status_code=404, detail="Project not found")
+        if role[0] == "viewer":
+            raise HTTPException(status_code=403, detail="Your role (viewer) does not allow this")
+    if fields:
+        sets = [f"{name} = ?" for name in fields]  # the keys are PersonalTaskUpdate's own field names
+        params: list[object] = list(fields.values())
+        if "status" in fields:
+            sets.append("completed_at = CASE WHEN ? = 'done' THEN COALESCE(completed_at, datetime('now')) END")
+            params.append(fields["status"])
+        with db:
+            db.execute(f"UPDATE tasks SET {', '.join(sets)} WHERE id = ? AND project_id IS NULL AND creator_id = ?",
+                       [*params, id, user_id])
+    return get_task(db, target, id) if target is not None else get_personal_task(db, user_id, id)
+
+
+def delete_personal_task(db: sqlite3.Connection, user_id: int, id: int) -> None:
+    with db:
+        cursor = db.execute("DELETE FROM tasks WHERE id = ? AND project_id IS NULL AND creator_id = ?", (id, user_id))
+    if cursor.rowcount == 0:
+        raise _not_found()

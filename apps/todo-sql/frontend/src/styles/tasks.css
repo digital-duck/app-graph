@@ -279,6 +279,10 @@
   align-items: end;
 }
 
+.search-mine {
+  align-self: end;
+}
+
 .search-mine span {
   display: flex;
   align-items: center;
@@ -589,7 +593,7 @@
   text-decoration: line-through;
   color: var(--color-muted, #6b7280);
 }
-.note-done {
+.task-check {
   margin: 0 0.5rem;
 }
 .quick-add {
@@ -604,4 +608,11 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem;
+}
+.task-details {
+  flex-basis: 100%;
+  white-space: pre-wrap;
+}
+.task-edit {
+  flex: 1;
 }

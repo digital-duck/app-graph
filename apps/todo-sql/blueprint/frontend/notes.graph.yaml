@@ -26,7 +26,7 @@ form:
       tier: 3
       ports:
         list_notes:
-          signature: "GET /notes (q, kind, tag, project_id, personal, done, limit, offset) -> NotePage"
+          signature: "GET /notes (q, kind, tag, project_id, personal, limit, offset) -> NotePage"
           kind: call
           direction: out
         list_note_tags:
@@ -48,34 +48,31 @@ form:
       spec:
         interface: |
           import { request } from './http'
-          export type NoteKind = 'note' | 'article' | 'video' | 'book' | 'link' | 'task'
-          export const KINDS: NoteKind[] = ['note', 'article', 'video', 'book', 'link', 'task']
+          export type NoteKind = 'note' | 'article' | 'video' | 'book' | 'link'
+          export const KINDS: NoteKind[] = ['note', 'article', 'video', 'book', 'link']
           export const KIND_NAMES: Record<NoteKind, string> = { note: 'Note', article: 'Article', video: 'Video', book: 'Book', link: 'Link', task: 'Task' }
           export interface NoteInput { title: string; kind: NoteKind; body: string; url: string | null; author: string;
-            tags: string[]; projectId: number | null;
-            done?: boolean }       // for a task; left out, it is not changed
+            tags: string[]; projectId: number | null }
           export interface Note { id: number; owner_id: number; owner_email: string; project_id: number | null;
-            project_name: string | null; kind: NoteKind; done: boolean; title: string; body: string; url: string | null; author: string;
+            project_name: string | null; kind: NoteKind; title: string; body: string; url: string | null; author: string;
             tags: string[]; created_at: string; updated_at: string; can_edit: boolean }
           export interface NotePage { total: number; items: Note[] }
           export interface NoteParams { q?: string; kind?: NoteKind | ''; tag?: string; projectId?: number | null;
-            personal?: boolean; done?: boolean; limit?: number; offset?: number }
+            personal?: boolean; limit?: number; offset?: number }
           export function listNotes(params: NoteParams = {}): Promise<NotePage>
           export function listNoteTags(): Promise<string[]>
           export function createNote(input: NoteInput): Promise<Note>
           export function updateNote(id: number, input: NoteInput): Promise<Note>
           export function deleteNote(id: number): Promise<void>
-          export function setNoteDone(id: number, done: boolean): Promise<Note>      // tick a task off, or put it back
         contract: |
           - listNotes builds the query with URLSearchParams in this order, setting only what is set: q (trimmed, only
             if not blank), kind, tag, then `personal=true` when personal is true OR ELSE project_id when projectId is not
-            null/undefined (personal wins), then done (when not undefined, as "true" or "false"), then limit (when not undefined), offset (only when non-zero). The URL is
+            null/undefined (personal wins), then limit (when not undefined), offset (only when non-zero). The URL is
             exactly `/notes` with no parameters and `/notes?` plus the text otherwise
           - listNoteTags GETs /notes/tags
           - createNote POSTs /notes with the input's fields as JSON, projectId renamed project_id (null for a personal note)
           - updateNote PATCHes /notes/{id} with the input's fields as JSON and WITHOUT the project (a note never changes
             project); deleteNote DELETEs /notes/{id}
-          - setNoteDone PATCHes /notes/{id} with exactly {"done": done}
 
     note_form:
       kind: component
@@ -117,17 +114,15 @@ form:
           - props: { note: Note }; import { KIND_NAMES } and type Note from '../notesApi', { noteComments } from
             '../commentsApi', CommentThread from './CommentThread.vue', { noteContacts } from '../linksApi', ContactLinks from
             './ContactLinks.vue'
-          - emits: edit(note: Note), remove(note: Note), toggle(note: Note)
+          - emits: edit(note: Note), remove(note: Note)
         contract: |
           - NO <style> block; root <li class="row note-item" :data-kind="note.kind"> holding div.row-main and, only
             when note.can_edit, div.actions
           - link: the url counts only when it matches /^https?:\/\//i (anything else, such as javascript:, is not a
             link); host = new URL(link).hostname, '' if it cannot be parsed
-          - div.row-main in order: span.badge.note-kind (KIND_NAMES of the kind); then, only for kind 'task',
-            input[type=checkbox].note-done (checked = note.done, disabled unless can_edit, aria-label `Done: ${title}`, its
-            change emits toggle(note)); then <a class="note-title note-link"
+          - div.row-main in order: span.badge.note-kind (KIND_NAMES of the kind); then <a class="note-title note-link"
             :href target="_blank" rel="noopener noreferrer"> with the title when there is a link, else
-            span.note-title (which also has class task-done for a task that is done); span.muted.note-host with the host (only when there is one); p.muted.note-meta containing
+            span.note-title; span.muted.note-host with the host (only when there is one); p.muted.note-meta containing
             span.note-author "AUTHOR · " (only when there is an author), span.note-scope (the project name or "Personal")
             and, only for a project note, a plain span " · OWNER_EMAIL"; p.note-body with the body (only when not
             empty); one span.badge.tag per tag with the tag as its text
@@ -150,7 +145,7 @@ form:
       spec:
         interface: |
           - no props; this file is in src/views/: imports { KINDS, KIND_NAMES, createNote, deleteNote, listNoteTags,
-            listNotes, setNoteDone, updateNote } and types Note, NoteInput from '../notesApi', { listProjects } and type Project
+            listNotes, updateNote } and types Note, NoteInput from '../notesApi', { listProjects } and type Project
             from '../projectsApi', NoteForm from '../components/NoteForm.vue', NoteItem from '../components/NoteItem.vue'
         contract: |
           - NO <style> block; <main class="page"> with header.page-header: h1 "Notes" and, while neither adding nor
@@ -176,7 +171,7 @@ form:
             offset + items shown), p.empty "No notes yet. Add a thought, an article, a video or a book." when there are none,
             else ul.rows of <NoteItem :note> (edit: close the add form and start editing; remove: deleteNote(id), a failure
             sets "Could not delete the note.", success reloads, stepping back a page when the last note of a later page was
-            deleted); toggle (a task's checkbox): setNoteDone(id, !done), a failure sets "Could not update the task.", success reloads; when total > 20 div.actions with button.button-secondary.note-prev "Previous" (disabled at offset 0) and
+            deleted); when total > 20 div.actions with button.button-secondary.note-prev "Previous" (disabled at offset 0) and
             button.button-secondary.note-next "Next" (disabled on the last page), each moving offset by 20 and reloading
 
 verification:

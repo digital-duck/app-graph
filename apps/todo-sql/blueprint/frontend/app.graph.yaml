@@ -11,6 +11,7 @@
 #   notes.graph.yaml  notes API, form, card, page
 #   collaboration.graph.yaml  comments and history
 #   contacts.graph.yaml  contacts, links to tasks and notes
+#   data.graph.yaml  export and import page (admin)
 # Build this file to build the whole frontend into apps/todo-sql/frontend/.
 domain: software/frontend/vue
 target_languages: [typescript, css]
@@ -46,6 +47,7 @@ parts:
   - ./notes.graph.yaml
   - ./collaboration.graph.yaml
   - ./contacts.graph.yaml
+  - ./data.graph.yaml
 
 form:
   primitives:
@@ -129,8 +131,38 @@ function:
       from: task_api.list_my_tasks
       to: backend.list_my_tasks
       contract:
-        consumer_requires: "GET /tasks (assigned_to_me, status, project_id) -> MyTask[]"
-        provider_guarantees: "GET /tasks (assigned_to_me, status, project_id) -> MyTask[]"
+        consumer_requires: "GET /tasks (assigned_to_me, status, project_id, personal) -> MyTask[]"
+        provider_guarantees: "GET /tasks (assigned_to_me, status, project_id, personal) -> MyTask[]"
+    - id: admin_api_calls_backend_export_data
+      from: admin_api.export_data
+      to: backend.export_data
+      contract:
+        consumer_requires: "GET /admin/export (admin bearer) -> ExportFile"
+        provider_guarantees: "GET /admin/export (admin bearer) -> ExportFile"
+    - id: admin_api_calls_backend_import_data
+      from: admin_api.import_data
+      to: backend.import_data
+      contract:
+        consumer_requires: "POST /admin/import (admin bearer; ExportFile) -> ImportResult"
+        provider_guarantees: "POST /admin/import (admin bearer; ExportFile) -> ImportResult"
+    - id: task_api_calls_backend_create_personal_task
+      from: task_api.create_personal_task
+      to: backend.create_personal_task
+      contract:
+        consumer_requires: "POST /tasks (title; optional description, status, priority, due_date) -> Task"
+        provider_guarantees: "POST /tasks (title; optional description, status, priority, due_date) -> Task"
+    - id: task_api_calls_backend_update_personal_task
+      from: task_api.update_personal_task
+      to: backend.update_personal_task
+      contract:
+        consumer_requires: "PATCH /tasks/{id} (any of title, description, status, priority, due_date, project_id) -> Task"
+        provider_guarantees: "PATCH /tasks/{id} (any of title, description, status, priority, due_date, project_id) -> Task"
+    - id: task_api_calls_backend_delete_personal_task
+      from: task_api.delete_personal_task
+      to: backend.delete_personal_task
+      contract:
+        consumer_requires: "DELETE /tasks/{id} -> void"
+        provider_guarantees: "DELETE /tasks/{id} -> void"
     - id: project_api_calls_backend_list_projects
       from: project_api.list_projects
       to: backend.list_projects
@@ -273,8 +305,8 @@ function:
       from: note_api.list_notes
       to: backend.list_notes
       contract:
-        consumer_requires: "GET /notes (q, kind, tag, project_id, personal, done, limit, offset) -> NotePage"
-        provider_guarantees: "GET /notes (q, kind, tag, project_id, personal, done, limit, offset) -> NotePage"
+        consumer_requires: "GET /notes (q, kind, tag, project_id, personal, limit, offset) -> NotePage"
+        provider_guarantees: "GET /notes (q, kind, tag, project_id, personal, limit, offset) -> NotePage"
     - id: note_api_calls_backend_list_note_tags
       from: note_api.list_note_tags
       to: backend.list_note_tags

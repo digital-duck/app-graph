@@ -10,6 +10,7 @@
 #   notes.graph.yaml  notes, their tags and search
 #   collaboration.graph.yaml  comments and the activity history
 #   contacts.graph.yaml  contacts, their details and links
+#   transfer.graph.yaml  export of all data to JSON and import back (admin)
 #   server.graph.yaml  the FastAPI app that mounts the features, requirements, README
 # Build this file to build the whole backend into apps/todo-sql/backend/.
 domain: software/backend/fastapi
@@ -41,6 +42,7 @@ parts:
   - ./notes.graph.yaml
   - ./collaboration.graph.yaml
   - ./contacts.graph.yaml
+  - ./transfer.graph.yaml
   - ./server.graph.yaml
 
 form:
@@ -109,6 +111,14 @@ function:
       kind: port
       from: auth_routes.restore_user
       signature: "POST /auth/users/{id}/restore (admin bearer) -> User"
+    - name: export_data
+      kind: port
+      from: transfer_routes.export_data
+      signature: "GET /admin/export (admin bearer) -> ExportFile"
+    - name: import_data
+      kind: port
+      from: transfer_routes.import_data
+      signature: "POST /admin/import (admin bearer; ExportFile) -> ImportResult"
     - name: list_projects
       kind: port
       from: project_routes.list_projects
@@ -164,7 +174,19 @@ function:
     - name: list_my_tasks
       kind: port
       from: task_routes.list_my_tasks
-      signature: "GET /tasks (assigned_to_me, status, project_id) -> MyTask[]"
+      signature: "GET /tasks (assigned_to_me, status, project_id, personal) -> MyTask[]"
+    - name: create_personal_task
+      kind: port
+      from: task_routes.create_personal_task
+      signature: "POST /tasks (title; optional description, status, priority, due_date) -> Task"
+    - name: update_personal_task
+      kind: port
+      from: task_routes.update_personal_task
+      signature: "PATCH /tasks/{id} (any of title, description, status, priority, due_date, project_id) -> Task"
+    - name: delete_personal_task
+      kind: port
+      from: task_routes.delete_personal_task
+      signature: "DELETE /tasks/{id} -> void"
     - name: add_dependency
       kind: port
       from: task_routes.add_dependency
@@ -208,7 +230,7 @@ function:
     - name: list_notes
       kind: port
       from: note_routes.list_notes
-      signature: "GET /notes (q, kind, tag, project_id, personal, done, limit, offset) -> NotePage"
+      signature: "GET /notes (q, kind, tag, project_id, personal, limit, offset) -> NotePage"
     - name: list_note_tags
       kind: port
       from: note_routes.list_note_tags

@@ -46,6 +46,43 @@ class TaskCreate(BaseModel):
     _tidy = field_validator("tags")(_tags)
 
 
+class PersonalTaskCreate(BaseModel):
+    """An ad-hoc task that belongs to no project: no assignee, milestone or tags (those are a project's)."""
+    model_config = ConfigDict(extra="forbid")
+
+    title: str = Field(max_length=200)
+    description: str = Field(default="", max_length=5000)
+    status: TaskStatus = "backlog"
+    priority: int = Field(default=NORMAL, ge=HIGH, le=LOW)
+    due_date: date | None = None
+
+    _strip = field_validator("title")(_title)
+
+
+class PersonalTaskUpdate(BaseModel):
+    """A partial change of a personal task. Sending project_id moves the task into that project."""
+    model_config = ConfigDict(extra="forbid")
+
+    title: str | None = Field(default=None, max_length=200)
+    description: str | None = Field(default=None, max_length=5000)
+    status: TaskStatus | None = None
+    priority: int | None = Field(default=None, ge=HIGH, le=LOW)
+    due_date: date | None = None
+    project_id: int | None = None
+
+    @field_validator("title", "description", "status", "priority", "project_id", mode="before")
+    @classmethod
+    def not_null(cls, v: object) -> object:
+        if v is None:
+            raise ValueError("may not be null")
+        return v
+
+    @field_validator("title")
+    @classmethod
+    def strip_title(cls, v: str) -> str:
+        return _title(v)
+
+
 class TaskUpdate(BaseModel):
     """A partial change: only the fields that are sent. assignee_id and due_date may be sent as null to clear them."""
 
@@ -80,7 +117,7 @@ class TaskUpdate(BaseModel):
 
 class Task(BaseModel):
     id: int
-    project_id: int
+    project_id: int | None  # None: a personal task, seen only by its creator
     title: str
     description: str
     status: TaskStatus
@@ -99,8 +136,8 @@ class Task(BaseModel):
 
 class MyTask(Task):
     """A task seen across projects, with the project it belongs to and what the viewer may do with it."""
-    project_name: str
-    role: str  # the viewer's role in that project
+    project_name: str | None  # None: a personal task
+    role: str  # the viewer's role in its project ('owner' for a personal task)
 
 
 class DependencyAdd(BaseModel):

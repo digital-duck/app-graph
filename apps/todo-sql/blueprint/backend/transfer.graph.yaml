@@ -1,0 +1,112 @@
+# ── Backend / export and import ──────────────────────────────────────────────
+domain: software/backend/fastapi
+comment: |
+  Admin-only export of all data to one JSON document and import of it back (replacing everything), so data survives
+  a fresh database.
+tech_profile: python_fastapi
+
+blueprint:
+  id: todo_sql_backend_transfer
+  schema_version: "2.2"
+  graph_schema_version: "2.1"
+  domain_type: software
+  provenance: authored
+  parent_blueprint: null
+  lineage: []
+
+parts:
+  - ./app.graph.yaml
+
+form:
+  nodes:
+    transfer_schemas:
+      kind: concept
+      file: app/transfer_schemas.py
+      defines: "Pydantic models of an export file: ExportFile, ImportResult"
+      composed_of: [pydantic, python]
+      tier: 1
+      spec:
+        interface: |
+          Imports: from typing import Any; from pydantic import BaseModel
+          FORMAT = "todo-sql-export"
+          ExportFile(format: str = FORMAT, version: int = 1, schema_version: int, exported_at: str = "",
+            tables: dict[str, list[dict[str, Any]]])
+          ImportResult(schema_version: int, rows: dict[str, int])
+        contract: |
+          - ExportFile: every row of every table keyed by table name; schema_version is the last migration the data was exported from
+
+    transfer_crud:
+      kind: module
+      file: app/transfer_crud.py
+      defines: "export_data and import_data over every table, ids kept, all or nothing"
+      composed_of: [db_connection, transfer_schemas, migration_012]
+      tier: 13
+      spec:
+        interface: |
+          Imports: sqlite3; datetime, timezone; from fastapi import HTTPException; from .transfer_schemas import FORMAT, ExportFile, ImportResult
+          TABLES: tuple[str, ...] = ("users", "projects", "project_members", "milestones", "tasks", "task_dependencies", "tags",
+            "task_tags", "notes", "note_tags", "comments", "activity", "contacts", "contact_details", "contact_tags",
+            "contact_tasks", "contact_notes")      # parents before the tables that refer to them; the search indexes are not exported
+          export_data(db: sqlite3.Connection) -> ExportFile
+          import_data(db: sqlite3.Connection, data: ExportFile) -> ImportResult
+        contract: |
+          - export_data: for each table in TABLES, `SELECT * ... ORDER BY rowid` as dicts keyed by column name (columns from
+            PRAGMA table_info; the table name is from TABLES, never from a file); schema_version = PRAGMA user_version;
+            exported_at = UTC "YYYY-MM-DD HH:MM:SS"
+          - import_data first validates, each failure HTTP 422: format not FORMAT or version not 1 ("Not a todo-sql-export file of
+            version 1"); schema_version greater than the database's user_version; a table not in TABLES; a row with a column the table
+            does not have. Columns missing from a row take their defaults, tables missing from the file are emptied
+          - it then drops every TEMP trigger of the connection (the history triggers that watch() installed, so the import is not
+            recorded as history), commits, sets PRAGMA foreign_keys = OFF (it cannot change inside a transaction) and, in ONE
+            `with db:` transaction: DELETEs every table in reverse TABLES order, INSERTs every row in TABLES order with explicit
+            columns and `?` parameters (ids kept), runs INSERT INTO note_search (note_search) VALUES ('rebuild') and the same for
+            task_search, and raises 422 if PRAGMA foreign_key_check returns anything; any sqlite3.DatabaseError becomes
+            HTTP 422 "The data is not valid: ..."; foreign_keys is switched back ON in a finally. A refused file changes nothing
+          - before validating, an export from before schema 14 (schema_version < 14) is upgraded the way migration 14 does it: each
+            note of kind 'task' becomes a row of tasks (new ids after the largest task id, status done or backlog by its done flag,
+            creator_id = owner_id, description = body, project_id as it was); for one with a project its note_tags become tags and
+            task_tags (reusing a tag of the project with that name, ignoring case) and its comments become task comments; a personal
+            one loses its tags, comments and contact_notes; the task notes leave notes, and the done key is dropped from the other
+            notes; schema_version becomes 14. Malformed data raises HTTP 422
+          - users are inserted before projects, because a trigger of migration 4 gives projects without members to a newly
+            inserted admin and there must be none yet
+          - returns ImportResult(schema_version, rows = rows imported by table)
+
+    transfer_routes:
+      kind: module
+      file: app/transfer_routes.py
+      defines: "APIRouter /admin: export and import"
+      composed_of: [fastapi, transfer_crud, transfer_schemas, db_connection, auth_deps, user_schemas]
+      tier: 14
+      ports:
+        export_data:
+          signature: "GET /admin/export (admin bearer) -> ExportFile"
+          kind: call
+          direction: out
+        import_data:
+          signature: "POST /admin/import (admin bearer; ExportFile) -> ImportResult"
+          kind: call
+          direction: out
+      spec:
+        interface: |
+          Imports: sqlite3; from fastapi import APIRouter, Depends; from . import transfer_crud; from .auth_deps import require_admin;
+          from .database import get_db; from .transfer_schemas import ExportFile, ImportResult; from .user_schemas import User
+          router = APIRouter(prefix="/admin", tags=["admin"])
+          GET "/export" -> ExportFile; POST "/import" (ExportFile) -> ImportResult
+        contract: |
+          - both routes depend on require_admin (401 without a token, 403 for a non-admin) and on get_db
+          - the routes only call transfer_crud.export_data / import_data
+
+verification:
+  - node: transfer_schemas
+    backend: pytest
+    tests: tests/test_transfer.py
+    needs: [transfer_crud, transfer_routes, api_routes]
+  - node: transfer_crud
+    backend: pytest
+    tests: tests/test_transfer.py
+    needs: [db_connection, api_routes, auth_routes, project_routes, task_routes, note_routes, comment_routes, contact_routes, link_routes, milestone_routes, search_routes]
+  - node: transfer_routes
+    backend: pytest
+    tests: tests/test_transfer.py
+    needs: [api_routes]

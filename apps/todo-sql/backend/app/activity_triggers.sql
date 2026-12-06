@@ -41,7 +41,7 @@ BEGIN
             'removed ' || (SELECT email FROM users WHERE id = OLD.user_id));
 END;
 
-CREATE TEMP TRIGGER IF NOT EXISTS watch_task_added AFTER INSERT ON main.tasks BEGIN
+CREATE TEMP TRIGGER IF NOT EXISTS watch_task_added AFTER INSERT ON main.tasks WHEN NEW.project_id IS NOT NULL BEGIN
     INSERT INTO activity (project_id, actor_id, subject, action, summary)
     VALUES (NEW.project_id, (SELECT id FROM actor), 'task', 'added', 'added the task "' || NEW.title || '"');
 END;
@@ -64,6 +64,14 @@ BEGIN
         CASE WHEN OLD.due_date IS NOT NEW.due_date THEN 'due ' || coalesce(NEW.due_date, 'cleared') || ', ' ELSE '' END ||
         CASE WHEN OLD.milestone_id IS NOT NEW.milestone_id THEN
             'milestone ' || coalesce((SELECT name FROM milestones WHERE id = NEW.milestone_id), 'cleared') || ', ' ELSE '' END, ', '));
+END;
+
+-- a personal task moved into a project is that project's new task
+CREATE TEMP TRIGGER IF NOT EXISTS watch_task_moved AFTER UPDATE OF project_id ON main.tasks
+WHEN OLD.project_id IS NULL AND NEW.project_id IS NOT NULL
+BEGIN
+    INSERT INTO activity (project_id, actor_id, subject, action, summary)
+    VALUES (NEW.project_id, (SELECT id FROM actor), 'task', 'added', 'added the task "' || NEW.title || '"');
 END;
 
 CREATE TEMP TRIGGER IF NOT EXISTS watch_task_removed AFTER DELETE ON main.tasks

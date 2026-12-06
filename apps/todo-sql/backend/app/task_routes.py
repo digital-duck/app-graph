@@ -8,7 +8,8 @@ from . import task_crud
 from .auth_deps import get_current_user
 from .database import get_db
 from .project_deps import WRITERS, Access, get_access, require_role
-from .task_schemas import DependencyAdd, MyTask, Task, TaskCreate, TaskStatus, TaskUpdate
+from .task_schemas import (DependencyAdd, MyTask, PersonalTaskCreate, PersonalTaskUpdate, Task, TaskCreate, TaskStatus,
+                           TaskUpdate)
 from .user_schemas import User
 
 router = APIRouter(prefix="/projects/{project_id}/tasks", tags=["tasks"])
@@ -20,11 +21,31 @@ def list_my_tasks(
     assigned_to_me: bool = True,
     status: TaskStatus | None = None,
     project_id: int | None = Query(None),
+    personal: bool = False,
     user: User = Depends(get_current_user),
     db: sqlite3.Connection = Depends(get_db),
 ) -> list[MyTask]:
-    """Tasks across every project the caller belongs to, by default only those assigned to them."""
-    return task_crud.my_tasks(db, user.id, assigned_to_me=assigned_to_me, status=status, project_id=project_id)
+    """The caller's personal tasks and the tasks of every project they belong to (by default those assigned to them)."""
+    return task_crud.my_tasks(db, user.id, assigned_to_me=assigned_to_me, status=status, project_id=project_id,
+                              personal=personal)
+
+
+@overview.post("/tasks", response_model=Task, status_code=status.HTTP_201_CREATED)
+def create_personal_task(item: PersonalTaskCreate, user: User = Depends(get_current_user), db: sqlite3.Connection = Depends(get_db)) -> Task:
+    """A task that belongs to no project: only its creator sees it, and it can be moved into a project later."""
+    return task_crud.create_personal_task(db, user.id, item)
+
+
+@overview.patch("/tasks/{id}", response_model=Task)
+def update_personal_task(id: int, change: PersonalTaskUpdate, user: User = Depends(get_current_user),
+                         db: sqlite3.Connection = Depends(get_db)) -> Task:
+    return task_crud.update_personal_task(db, user.id, id, change)
+
+
+@overview.delete("/tasks/{id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_personal_task(id: int, user: User = Depends(get_current_user), db: sqlite3.Connection = Depends(get_db)) -> Response:
+    task_crud.delete_personal_task(db, user.id, id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get("", response_model=list[Task])

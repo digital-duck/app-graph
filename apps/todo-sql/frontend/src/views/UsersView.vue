@@ -107,7 +107,7 @@ async function onAdd() {
               New password (leave blank to keep)
               <input v-model="draft.password" name="password" type="password" autocomplete="new-password" minlength="8" />
             </label>
-            <label class="field">
+            <label class="field search-mine">
               <span><input v-model="draft.is_admin" name="is_admin" type="checkbox" /> Admin</span>
             </label>
             <div class="actions field-wide">

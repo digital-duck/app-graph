@@ -6,8 +6,8 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from .task_schemas import _tags
 
-NoteKind = Literal["note", "article", "video", "book", "link", "task"]
-KINDS: tuple[NoteKind, ...] = ("note", "article", "video", "book", "link", "task")
+NoteKind = Literal["note", "article", "video", "book", "link"]
+KINDS: tuple[NoteKind, ...] = ("note", "article", "video", "book", "link")
 
 
 def _title(v: str) -> str:
@@ -35,7 +35,6 @@ class NoteCreate(BaseModel):
     author: str = Field("", max_length=200)
     tags: list[str] = []
     project_id: int | None = None  # None: a personal note
-    done: bool = False  # for a task
 
     _title = field_validator("title")(_title)
     _url = field_validator("url")(_url)
@@ -51,9 +50,8 @@ class NoteUpdate(BaseModel):
     url: str | None = None
     author: str | None = Field(None, max_length=200)
     tags: list[str] | None = None
-    done: bool | None = None
 
-    @field_validator("title", "kind", "body", "author", "tags", "done", mode="before")
+    @field_validator("title", "kind", "body", "author", "tags", mode="before")
     @classmethod
     def not_null(cls, v: object) -> object:
         if v is None:
@@ -80,7 +78,6 @@ class Note(BaseModel):
     project_id: int | None
     project_name: str | None
     kind: NoteKind
-    done: bool
     title: str
     body: str
     url: str | None

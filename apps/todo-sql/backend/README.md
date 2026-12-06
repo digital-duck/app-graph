@@ -11,7 +11,11 @@ The backend of a project management app, built with FastAPI, Pydantic v2 and SQL
 
 Numbered migrations in [`app/migrations/`](app/migrations/) are applied at server start to `todos.db` in the working directory; `PRAGMA user_version` records the last one applied. Never edit a released migration: add a new file. Back the database up before upgrading.
 
-Upgrading from before accounts could be deleted adds a `deleted_at` column to users; before task notes rebuilds `notes` (rows, tags, comments and the search index are kept). Upgrading from before search adds tags and indexes your existing tasks. Upgrading from before planning adds two empty tables and a column. Upgrading from before task fields turns completed tasks into `done` and the rest into `backlog`. Upgrading from before projects moves every existing task into a project called **Inbox**, owned by the first admin (or by the first account registered, if there is none yet).
+Upgrading from before accounts could be deleted adds a `deleted_at` column to users; before personal tasks rebuilds `tasks` so that a task may have no project, and turns notes of kind `task` into tasks (the tags and comments of a task note in a project follow it; a personal one has none). Upgrading from before search adds tags and indexes your existing tasks. Upgrading from before planning adds two empty tables and a column. Upgrading from before task fields turns completed tasks into `done` and the rest into `backlog`. Upgrading from before projects moves every existing task into a project called **Inbox**, owned by the first admin (or by the first account registered, if there is none yet).
+
+### Keeping your data across a fresh database
+
+An admin exports from the **Data** page (or `GET /admin/export`) and, after starting on an empty database and creating its first account, imports the file on the same page. Import replaces everything, accounts included, so you sign in again with an imported account. A file from an older version imports (missing columns take their defaults); one from a newer version is refused.
 
 ## Running the server
 
@@ -96,7 +100,11 @@ pytest tests/
 | GET, PUT, DELETE | `/projects/{project_id}` | Read, update, delete. |
 | GET, POST | `/projects/{project_id}/members` | List; add by email (201). |
 | PUT, DELETE | `/projects/{project_id}/members/{user_id}` | Change role; remove. |
-| GET | `/tasks` | Tasks of every project you belong to: `assigned_to_me` (default true), `status`, `project_id`. |
+| GET | `/admin/export` | All data as one JSON document: every table, ids kept (admin). It holds password hashes: keep it private. |
+| POST | `/admin/import` | Replace ALL data with an export file, all or nothing (admin); 422 and no change for a file that is not valid. |
+| GET | `/tasks` | Your personal tasks and those of every project you belong to: `assigned_to_me` (default true; personal tasks always show), `status`, `project_id`, `personal`. |
+| POST | `/tasks` | A personal task: `title`, optional `description`, `status`, `priority`, `due_date`; it belongs to no project and only you see it (201). |
+| PATCH, DELETE | `/tasks/{id}` | Change or delete a personal task; `project_id` moves it into a project. |
 | GET, POST | `/projects/{project_id}/tasks` | List; create (201). |
 | PATCH, DELETE | `/projects/{project_id}/tasks/{id}` | Change the fields sent; delete (204). |
 | POST | `/projects/{project_id}/tasks/{id}/dependencies` | The task waits for `depends_on_id` (201); 409 if that makes a cycle. |
@@ -104,7 +112,7 @@ pytest tests/
 | GET | `/search` | Tasks of your projects: `q`, `project_id`, `tag`, `status`, `assignee_id`, `limit` (1-100), `offset`. |
 | GET | `/projects/{project_id}/tags` | Tags in use in the project. |
 | GET | `/projects/{project_id}/report` | Progress, status counts, blocked, overdue, workload, milestones and a 60-day burndown. `today` (date) sets what counts as overdue. |
-| GET | `/notes` | Notes you may see: `q`, `kind`, `tag`, `project_id`, `personal`, `done`, `limit` (1-100), `offset`. A note of kind `task` has a `done` flag and needs no project. |
+| GET | `/notes` | Notes you may see: `q`, `kind`, `tag`, `project_id`, `personal`, `limit` (1-100), `offset`. |
 | GET | `/notes/tags` | Tags on the notes you may see. |
 | POST | `/notes` | Add a note; with `project_id` it is a project note (writer role), without it a personal note. |
 | GET, PATCH, DELETE | `/notes/{id}` | One note. 404 if you may not see it, 403 if you may see but not change it. |

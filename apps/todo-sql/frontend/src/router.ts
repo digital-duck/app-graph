@@ -1,6 +1,7 @@
 import { createRouter, createWebHistory } from 'vue-router';
 import type { Router, RouterHistory } from 'vue-router';
 import { sessionToken } from './session';
+import DataView from './views/DataView.vue';
 import ContactsView from './views/ContactsView.vue';
 import LoginView from './views/LoginView.vue';
 import ProjectsView from './views/ProjectsView.vue';
@@ -30,6 +31,7 @@ export function createAppRouter(history: RouterHistory = createWebHistory()): Ro
       { path: '/search', name: 'search', component: SearchView },
       // the backend refuses these requests from anyone but an admin
       { path: '/users', name: 'users', component: UsersView },
+      { path: '/data', name: 'data', component: DataView },
       { path: '/:unknown(.*)*', redirect: '/projects' },
     ],
   });

@@ -94,8 +94,9 @@ form:
           .rows, .row, .row-main, .project-link, .badge, .badge-active, .field-form, .field, .field-wide,
           .inline-form, .user-deleted
         contract: |
+          - .field input[type='checkbox'] has width auto (the .field rule makes other inputs full width, which would stretch a checkbox across its cell)
           - .user-deleted .row-main (an account an admin has deleted) is struck through and dimmed (opacity about 0.6)
-          - pages are centred, max width about 44rem, usable at 320px; long names and emails wrap, and a row's controls move below a name that would
+          - pages use the full width of the area beside the sidebar (width 100%, max width about 90rem), usable at 320px; long names and emails wrap, and a row's controls move below a name that would
             otherwise get less than about 12rem
 
     project_form:
@@ -209,7 +210,7 @@ form:
             for a deleted account only button.button-secondary.user-restore "Restore" (aria-label `Restore ${email}`)
           - Edit turns that row into <form class="field-form user-edit"> with input[name=email] type=email required,
             input[name=password] type=password minlength 8 labelled "New password (leave blank to keep)",
-            input[name=is_admin] type=checkbox "Admin", and button[type=submit].button-primary.user-save "Save" and
+            input[name=is_admin] type=checkbox "Admin" (in a label.field.search-mine), and button[type=submit].button-primary.user-save "Save" and
             button.button-secondary.user-cancel "Cancel"; only one row is edited at a time. Save sends only what changed
             (email when it differs from the stored one after trim and lower-casing, password when not blank, is_admin when
             it differs) through updateUser; nothing changed just closes the form; the returned user replaces the row

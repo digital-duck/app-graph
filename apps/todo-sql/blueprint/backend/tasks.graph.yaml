@@ -101,10 +101,60 @@ form:
           - old tasks upgrade with ids, titles and done-ness intact
           - priority 4, a blank title, and an assignee who is not a member raise sqlite3.IntegrityError
 
+    migration_014:
+      kind: module
+      file: app/migrations/014_personal_tasks.sql
+      defines: "Migration 14: one schema for tasks, a task may belong to no project; task notes become tasks"
+      composed_of: [sql_ddl, migration_005, migration_006, migration_007, migration_010, migration_011, migration_013]
+      tier: 13
+      uses:
+        - {server: appgraph, tool: sql_schema, args: {directory: app/migrations, before: "014"}, as: "schema before this migration"}
+      spec:
+        interface: |
+          Output: plain SQL (SQLite dialect), NOT Python. Runs after migration 13 (the runner has foreign keys OFF while it runs).
+          tasks must be rebuilt (project_id becomes nullable, which SQLite cannot do in place). SQLite refuses to rename while a
+          trigger names a table that is dropped, so, in this order:
+          1. DROP TRIGGER for every trigger that names tasks (see the schema given): task_milestone_in_project_insert,
+             task_milestone_in_project_update, dependency_in_one_project, tag_in_task_project, tasks_search_insert,
+             tasks_search_delete, tasks_search_update, unassign_removed_member, unassign_new_viewer, contact_task_in_one_project;
+             then DROP TABLE task_search
+          2. CREATE TABLE tasks_new with the columns of tasks in this order and with the same types, checks and defaults as
+             now (id, project_id, title, description, status, priority, assignee_id, creator_id, due_date, created_at,
+             completed_at, milestone_id), except project_id INTEGER REFERENCES projects(id) ON DELETE CASCADE WITHOUT NOT NULL
+             (NULL: a personal task of its creator), keeping FOREIGN KEY (project_id, assignee_id) REFERENCES
+             project_members(project_id, user_id), and adding CHECK (project_id IS NOT NULL OR (assignee_id IS NULL AND milestone_id IS NULL))
+          3. INSERT INTO tasks_new every column of every row of tasks, ORDER BY id
+          4. Notes of kind 'task' become tasks (their status column, from migration 13, is the task's status).
+              CREATE TEMP TABLE task_note_ids AS SELECT n.id AS note_id, (SELECT
+             coalesce(max(id), 0) FROM tasks_new) + row_number() OVER (ORDER BY n.id) AS task_id FROM notes n WHERE kind = 'task'.
+             INSERT INTO tasks_new (id, project_id, title, description, status, creator_id, created_at, completed_at) from those
+             notes: the note's project_id, title, body, note.status, owner_id, created_at, and
+             updated_at as completed_at only when the status is done. For notes with a project: INSERT OR IGNORE their tag names into tags
+             (project_id, name) and INSERT INTO task_tags for the new task; UPDATE their comments to task_id = the new task and
+             note_id = NULL. Then DELETE comments, contact_notes and note_tags rows of every task note (those of personal ones are
+             lost: a personal task has no tags, comments or contact links), DELETE FROM notes WHERE kind = 'task', DROP TABLE
+             task_note_ids and ALTER TABLE notes DROP COLUMN status (needs SQLite 3.35)
+          5. DROP TABLE tasks; ALTER TABLE tasks_new RENAME TO tasks; recreate INDEX tasks_by_project (project_id),
+             tasks_by_assignee (assignee_id), tasks_by_milestone (milestone_id) and INDEX tasks_by_creator ON tasks (creator_id)
+             WHERE project_id IS NULL
+          6. recreate task_search exactly as migration 7 does (CREATE VIRTUAL TABLE ... content = 'tasks', then INSERT INTO
+             task_search (task_search) VALUES ('rebuild')) and every trigger dropped in step 1 exactly as migrations 5, 6, 7 and
+             10 define them, except dependency_in_one_project, which also aborts when the task's project is NULL (a personal
+             task has no dependencies)
+        contract: |
+          - starts with the SQL comment lines "-- One schema for tasks: a task may belong to no project (an ad-hoc task of its creator, who alone sees it). Runs after 013_note_status."
+          - no BEGIN/COMMIT/PRAGMA: the runner owns the transaction
+      verification:
+        node: |
+          - a database at version 13 keeps every task (same ids and columns) and its search index; its task notes become tasks of the same
+            project (or none) with status done or backlog, the tags and comments of a project's task note follow it, and no note of kind task is left
+          - after it a task with no project and no assignee can be inserted; one with no project and an assignee or a milestone raises
+            sqlite3.IntegrityError; a task cannot depend on a personal task, nor carry a tag
+
     task_schemas:
       kind: concept
       file: app/task_schemas.py
-      defines: "Pydantic models: TaskCreate and TaskUpdate (input), Task (output)"
+      defines: "Pydantic models: TaskCreate and TaskUpdate (input), PersonalTaskCreate and PersonalTaskUpdate (a task of no project), Task (output)"
       composed_of: [pydantic, python]
       tier: 1
       spec:
@@ -117,18 +167,28 @@ form:
             tags: list[str] = [])
           TaskUpdate(title, description, status, priority, assignee_id, due_date, milestone_id, tags — every one `X | None = None`,
             with the same limits); model_config = ConfigDict(extra="forbid")
-          Task(id: int, project_id: int, title: str, description: str, status: TaskStatus, priority: int,
+          Task(id: int, project_id: int | None, title: str, description: str, status: TaskStatus, priority: int,
             assignee_id: int | None, assignee_email: str | None, creator_id: int | None, due_date: date | None,
             created_at: str, completed_at: str | None, milestone_id: int | None, depends_on: list[int],
             blocked: bool, tags: list[str])      # no defaults
           DependencyAdd(depends_on_id: int)
-          MyTask(Task): project_name: str, role: str      # a task seen across projects, with the viewer's role in its project
+          MyTask(Task): project_name: str | None, role: str      # a task seen across projects, with the viewer's role in its project
+          PersonalTaskCreate(title: str (max 200), description: str = "" (max 5000), status: TaskStatus = "backlog",
+            priority: int = 2 (1..3), due_date: date | None = None); extra fields refused
+          PersonalTaskUpdate(title, description, status, priority, due_date, project_id: int | None; every one optional,
+            null refused for all but due_date); extra fields refused
         contract: |
           - tags (create and update): each name is stripped, blanks and names containing chr(31) are dropped, names
             that differ only in case are one (the first spelling stays); more than 10 tags or a name over 30
             characters raises ValueError (constants MAX_TAGS = 10, MAX_TAG_LENGTH = 30); on TaskUpdate null tags is
             a validation error like null title, and [] clears them
           - titles (create and update) are stripped; empty after stripping raises ValueError
+          - Task.project_id is None for a personal task (one that belongs to no project, and is seen only by its creator); MyTask
+            has project_name None and role "owner" then
+          - PersonalTaskCreate refuses (extra="forbid") assignee_id, milestone_id and tags: those belong to a project. Titles are
+            stripped and refused when empty. PersonalTaskUpdate is a partial change (model_dump(exclude_unset=True)); sending project_id
+            moves the task into that project; a null title, description, status, priority or project_id is a validation error
+            (a mode="before" validator), due_date null clears the date
           - TaskUpdate is a partial change, read with model_dump(exclude_unset=True): an explicit null is accepted
             only for assignee_id, due_date and milestone_id (it clears them); null title, description, status or priority is
             a validation error (a mode="before" validator, which pydantic runs only for fields that were sent)
@@ -137,11 +197,11 @@ form:
       kind: module
       file: app/task_crud.py
       defines: "Parameterised SQL on the tasks table, always within one project"
-      composed_of: [migration_005, migration_006, migration_007, task_schemas]
+      composed_of: [migration_005, migration_006, migration_007, migration_014, task_schemas]
       tier: 8
       spec:
         interface: |
-          Imports: sqlite3; from fastapi import HTTPException; from .task_schemas import MyTask, Task, TaskCreate, TaskUpdate
+          Imports: sqlite3; from fastapi import HTTPException; from .task_schemas import MyTask, PersonalTaskCreate, PersonalTaskUpdate, Task, TaskCreate, TaskUpdate
           COLUMNS: str    # the select list of a task read, for other modules that read tasks (see below)
           FROM: str       # "FROM tasks t LEFT JOIN users u ON u.id = t.assignee_id"
           task_from_row(row: sqlite3.Row) -> Task
@@ -150,7 +210,11 @@ form:
           create_task(db, project_id: int, item: TaskCreate, creator_id: int) -> Task
           update_task(db, project_id: int, id: int, change: TaskUpdate) -> Task
           delete_task(db, project_id: int, id: int) -> None
-          my_tasks(db, user_id: int, *, assigned_to_me: bool = True, status: str | None = None, project_id: int | None = None) -> list[MyTask]
+          my_tasks(db, user_id: int, *, assigned_to_me: bool = True, status: str | None = None, project_id: int | None = None, personal: bool = False) -> list[MyTask]
+          get_personal_task(db, user_id: int, id: int) -> Task
+          create_personal_task(db, user_id: int, item: PersonalTaskCreate) -> Task
+          update_personal_task(db, user_id: int, id: int, change: PersonalTaskUpdate) -> Task
+          delete_personal_task(db, user_id: int, id: int) -> None
           add_dependency(db, project_id: int, id: int, depends_on_id: int) -> Task      # id waits for depends_on_id
           remove_dependency(db, project_id: int, id: int, depends_on_id: int) -> Task
         contract: |
@@ -190,12 +254,23 @@ form:
             a `with db:` after the UPDATE succeeded; tags are taken out of the model_dump before the column list is
             built, and a change with only tags still 404s for an unknown task
           - remove_dependency: 404 "Dependency not found" when no row was deleted; returns the task
-          - my_tasks reads the tasks of EVERY project the user is a member of (f"SELECT {COLUMNS}, p.name AS project_name,
-            m.role AS role {FROM} JOIN projects p ... JOIN project_members m ON m.project_id = t.project_id AND m.user_id
-            = :me", named parameters), never a project the user does not belong to; assigned_to_me (default True) keeps
-            t.assignee_id = :me; status and project_id filter when given; ordered by unfinished first
+          - my_tasks reads the user's PERSONAL tasks (project_id IS NULL AND creator_id = :me) and the tasks of EVERY project the
+            user is a member of (f"SELECT {COLUMNS}, p.name AS project_name, coalesce(m.role, 'owner') AS role {FROM} LEFT JOIN
+            projects p ... LEFT JOIN project_members m ON m.project_id = t.project_id AND m.user_id = :me", named parameters),
+            never a project the user does not belong to nor another user's personal task; personal=True keeps only the
+            personal ones, else project_id keeps that project's; assigned_to_me (default True) keeps (t.assignee_id = :me OR
+            t.project_id IS NULL), so personal tasks always show; status filters when given; ordered by unfinished first
             (t.status = 'done'), then tasks with a due date before those without (t.due_date IS NULL), then t.due_date,
             t.priority, t.id; each row becomes a MyTask (the Task fields plus project_name and role)
+          - personal tasks (project_id IS NULL): get_personal_task is HTTP 404 "Task not found" unless the row is a personal task
+            whose creator_id is the user (so a project task, or somebody else's, is 404). create_personal_task inserts with
+            project_id NULL and creator_id = user_id, completed_at = datetime('now') when the status is done, and returns it.
+            update_personal_task checks get_personal_task first; project_id in the change names the project to move it to:
+            the user must be a member (else 404 "Project not found") who is not a viewer (else 403 "Your role (viewer) does not
+            allow this"); it changes only the fields set (names from PersonalTaskUpdate), keeps completed_at as update_task does
+            when the status is sent, updates only WHERE the row is still a personal task of the user, and returns the task
+            (through get_task of the new project when it moved; the assignee stays NULL). delete_personal_task deletes only such
+            a row, else 404
       verification:
         edge:
           - removing a member or making them a viewer unassigns their tasks (the migration's triggers)
@@ -208,7 +283,19 @@ form:
       tier: 9
       ports:
         list_my_tasks:
-          signature: "GET /tasks (assigned_to_me, status, project_id) -> MyTask[]"
+          signature: "GET /tasks (assigned_to_me, status, project_id, personal) -> MyTask[]"
+          kind: call
+          direction: out
+        create_personal_task:
+          signature: "POST /tasks (title; optional description, status, priority, due_date) -> Task"
+          kind: call
+          direction: out
+        update_personal_task:
+          signature: "PATCH /tasks/{id} (any of title, description, status, priority, due_date, project_id) -> Task"
+          kind: call
+          direction: out
+        delete_personal_task:
+          signature: "DELETE /tasks/{id} -> void"
           kind: call
           direction: out
         list_tasks:
@@ -240,11 +327,14 @@ form:
           Imports: sqlite3; from fastapi import APIRouter, Depends, Query, Response, status;
           from . import task_crud; from .auth_deps import get_current_user; from .database import get_db;
           from .project_deps import WRITERS, Access, get_access, require_role;
-          from .task_schemas import DependencyAdd, MyTask, Task, TaskCreate, TaskStatus, TaskUpdate; from .user_schemas import User
+          from .task_schemas import DependencyAdd, MyTask, PersonalTaskCreate, PersonalTaskUpdate, Task, TaskCreate, TaskStatus, TaskUpdate;
+          from .user_schemas import User
           router = APIRouter(prefix="/projects/{project_id}/tasks", tags=["tasks"])
           overview = APIRouter(tags=["tasks"])      # a second router, mounted by main.py next to router
           GET    "/tasks" on overview (assigned_to_me: bool = True, status: TaskStatus | None = None,
-                 project_id: int | None = Query(None); user = Depends(get_current_user)) -> list[MyTask]
+                 project_id: int | None = Query(None), personal: bool = False; user = Depends(get_current_user)) -> list[MyTask]
+          POST   "/tasks" on overview (PersonalTaskCreate) -> Task (201); PATCH "/tasks/{id}" (PersonalTaskUpdate) -> Task;
+                 DELETE "/tasks/{id}" -> None (204); each with user = Depends(get_current_user) and db = Depends(get_db)
           GET    ""       -> list[Task]       (get_access: any member)
           POST   ""       -> Task  (201)      (require_role(WRITERS))
           PATCH  "/{id}"  -> Task             (require_role(WRITERS)), body TaskUpdate
@@ -256,8 +346,10 @@ form:
           - route paths are "" (not "/"), so no redirect
           - the project id passed to task_crud is access.project.id; create_task also gets access.user.id
           - 401 without a token, 404 for non-members, 403 for viewers who write
-          - GET /tasks answers task_crud.my_tasks(db, user.id, ...) for the signed-in user: the tasks of the projects they
-            belong to (assigned to them unless assigned_to_me=false); 401 without a token
+          - GET /tasks answers task_crud.my_tasks(db, user.id, ...) for the signed-in user: their personal tasks and the tasks of
+            the projects they belong to (those assigned to them unless assigned_to_me=false); 401 without a token
+          - POST /tasks, PATCH /tasks/{id} and DELETE /tasks/{id} call the personal-task functions of task_crud with user.id: a
+            personal task is the creator's alone (404 for anybody else, and for a project task)
 
 verification:
   - node: migration_005
@@ -275,15 +367,19 @@ verification:
     backend: pytest
     tests: tests/test_task_routes.py
     needs: [api_routes]
+  - node: migration_014
+    backend: pytest
+    tests: tests/test_personal_tasks.py
+    needs: [db_connection]
   - node: task_schemas
     backend: pytest
-    tests: tests/test_note_tasks.py
+    tests: tests/test_personal_tasks.py
     needs: [task_crud, task_routes, api_routes]
   - node: task_crud
     backend: pytest
-    tests: tests/test_note_tasks.py
-    needs: [db_connection, api_routes, project_crud, user_crud]
+    tests: tests/test_personal_tasks.py
+    needs: [db_connection, api_routes, project_crud, user_crud, activity_triggers]
   - node: task_routes
     backend: pytest
-    tests: tests/test_note_tasks.py
+    tests: tests/test_personal_tasks.py
     needs: [api_routes]
