@@ -288,7 +288,7 @@ Each phase ends with a working app and passing tests.
 | 7. Notes (done) | Notes of any kind (text, blog or web link, video, book reference), tags, search, per project or standalone | A note of each kind can be added, found by words or tag, and kept private or shared with its project |
 | 8. Collaboration (done) | Comments, activity history | History shows who changed what |
 | 9. Contacts (done) | People and organisations outside the app's users: name, organisation, role, notes, tags, and any number of emails, phones, postal addresses and web addresses (URLs); linked to projects, tasks and notes; searchable; personal or shared with a project | A contact can be added, found by name, email, organisation or tag, linked to a project and a note, and kept private or shared with its project |
-| 10. Mobile (next, not started) | An Android app (Expo, React Native) on todo-sql's API: sign in, then tasks first; see 2.8 | A user can sign in on a phone and see, add, finish and delete their own tasks, with the same permission rules as the web app |
+| 10. Mobile (slice 1 built, phone check pending) | An Android app (Expo, React Native) on todo-sql's API: sign in, then personal tasks; see 2.8 | A user can sign in on a phone and see, add, finish and delete their own tasks, with the same permission rules as the web app |
 
 Migrations come first because every later phase changes a database that already holds data. Auth
 precedes projects because membership needs users.
@@ -458,8 +458,29 @@ The design as agreed before the phase; it was built as written:
 
 ### 2.8 Next step
 
-**Phase 10: a mobile app on top of todo-sql.** Planned, not started; to be run as OpenSpec changes (`openspec/`),
-beginning with an `openspec explore`. The starting point is `apps/todo-mobile/`, a hand-written one-screen Expo app
+**Phase 10: a mobile app on top of todo-sql.** Run as OpenSpec changes (`openspec/`). Slice 1,
+`openspec/changes/add-todo-sql-mobile/`, is built in `apps/todo-sql/mobile/`: sign-in (token in `expo-secure-store`) and
+the signed-in user's personal tasks, with Expo Router and a `mobile` component in the blueprint. Its 35 Jest tests and
+the type check pass, and the app's API calls were replayed against the real backend; running it on a phone is still to
+do. Projects, project tasks, notes and contacts are later changes. Decided in slice 1: the token lives in secure
+storage; plain HTTP in development, and a release build refuses it; a 401 on a signed-in call ends the session (the
+token lasts 24 hours, there is no refresh); the list changes only after the server accepts a change.
+
+**TODO (pick up from here):**
+
+- [ ] Test slice 1 on the Samsung phone (task 5.2 of `openspec/changes/add-todo-sql-mobile/tasks.md`).
+  Backend from `apps/todo-sql/backend`: `APP_SECRET_KEY=<32+ characters> uvicorn app.main:app --host 0.0.0.0 --port 8000`.
+  App from `apps/todo-sql/mobile`: `npm install && npx expo start`, scan the QR code in Expo Go (SDK 58).
+  Check, in order: wrong password shows "Wrong email or password"; sign in lands on "My tasks"; add, tick, untick and
+  delete a task (delete asks first); pull to refresh; sign out, close and reopen lands on sign-in; sign in, restart the
+  backend without `APP_SECRET_KEY`, tap a task: "Your session ended" and back to sign-in.
+- [ ] Fix whatever the phone run shows, then tick 5.2 and archive the change (`/openspec-archive-change`).
+- [ ] Next change: the Projects tab (project list, then project tasks with roles and 403 handling), then notes and contacts.
+- [ ] Later: the `react_native_expo` tech profile (`src/appgraph/build/tech_profiles.py`) still says "one screen, no router";
+  update it before building the `mobile` component with `appgraph build`.
+- [ ] Later: release builds need an `https://` backend (deployment is still open, see the other candidates below).
+
+The starting point was `apps/todo-mobile/`, a hand-written one-screen Expo app
 (SDK 58) on the older `apps/todo` backend, with no login and no blueprint; its review is summarised here:
 
 - It needs a rewrite of the API client and screen, not a port: todo-sql needs sign-in (`/auth/login`, a bearer token on

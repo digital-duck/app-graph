@@ -38,6 +38,11 @@ imports:
       Vue.js SPA served by Vite at :5173. Already imports backend.graph.yaml
       itself to verify task_api's call contracts; this top-level graph only
       needs both components present to assemble the system-level applications.
+  - id: mobile
+    graph: ./mobile/app.graph.yaml
+    comment: |
+      Android app (Expo, React Native): sign-in and the user's personal tasks, calling the same backend over REST.
+      First slice only; see openspec/changes/add-todo-sql-mobile.
 
 # ── Port configuration (system-level, orchestration metadata) ────────────────
 # Declared once here as the system's single source of truth; each component's

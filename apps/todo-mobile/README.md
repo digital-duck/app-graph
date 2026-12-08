@@ -33,6 +33,16 @@ stop it when you're done.
 Start the backend as above (`--host 127.0.0.1` is enough), then `cd mobile && npx expo start --web` and open
 <http://localhost:8081>.
 
+## Pointing the app at another backend
+
+- **App side:** `EXPO_PUBLIC_API_URL` sets the backend URL (default `http://<dev computer>:8000`). Either prefix the command
+  or copy `mobile/.env.example` to `mobile/.env`, then restart Expo. For a cloud deployment use its `https://` URL.
+- **`serve.py` side (local only):** `TODO_BACKEND_DIR=todo-sql/backend uvicorn serve:app ...` serves another app's backend;
+  `CORS_ORIGINS=http://localhost:8081,https://...` sets the allowed browser origins. A deployed backend needs no `serve.py`,
+  just its own CORS settings if you use the browser preview.
+- The app calls `GET/POST /todos` and `PUT/DELETE /todos/{id}` with no login. A backend with a different API
+  (`todo-sql` has projects, tasks and tokens) needs `mobile/src/api.ts` and the screen changed first.
+
 ## Tests
 
 ```bash
