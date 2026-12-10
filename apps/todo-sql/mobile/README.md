@@ -2,7 +2,7 @@
 
 An Android app (Expo SDK 58, React Native, TypeScript) on the [`todo-sql`](../README.md) backend. This first slice
 signs in and manages the signed-in user's personal tasks. Projects, notes and contacts come in later changes
-(see `openspec/changes/add-todo-sql-mobile/`).
+(see the `app-graph__add-todo-sql-mobile` change in graph-store).
 
 ## Run it
 

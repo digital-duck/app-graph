@@ -42,7 +42,7 @@ imports:
     graph: ./mobile/app.graph.yaml
     comment: |
       Android app (Expo, React Native): sign-in and the user's personal tasks, calling the same backend over REST.
-      First slice only; see openspec/changes/add-todo-sql-mobile.
+      First slice only; see the graph-store change app-graph__add-todo-sql-mobile.
 
 # ── Port configuration (system-level, orchestration metadata) ────────────────
 # Declared once here as the system's single source of truth; each component's

@@ -458,8 +458,8 @@ The design as agreed before the phase; it was built as written:
 
 ### 2.8 Next step
 
-**Phase 10: a mobile app on top of todo-sql.** Run as OpenSpec changes (`openspec/`). Slice 1,
-`openspec/changes/add-todo-sql-mobile/`, is built in `apps/todo-sql/mobile/`: sign-in (token in `expo-secure-store`) and
+**Phase 10: a mobile app on top of todo-sql.** Run as OpenSpec changes (kept in the graph-store store; see `openspec/config.yaml`). Slice 1,
+the `app-graph__add-todo-sql-mobile` change in graph-store, is built in `apps/todo-sql/mobile/`: sign-in (token in `expo-secure-store`) and
 the signed-in user's personal tasks, with Expo Router and a `mobile` component in the blueprint. Its 35 Jest tests and
 the type check pass, and the app's API calls were replayed against the real backend; running it on a phone is still to
 do. Projects, project tasks, notes and contacts are later changes. Decided in slice 1: the token lives in secure
@@ -468,7 +468,7 @@ token lasts 24 hours, there is no refresh); the list changes only after the serv
 
 **TODO (pick up from here):**
 
-- [ ] Test slice 1 on the Samsung phone (task 5.2 of `openspec/changes/add-todo-sql-mobile/tasks.md`).
+- [ ] Test slice 1 on the Samsung phone (task 5.2 of `app-graph__add-todo-sql-mobile` in graph-store).
   Backend from `apps/todo-sql/backend`: `APP_SECRET_KEY=<32+ characters> uvicorn app.main:app --host 0.0.0.0 --port 8000`.
   App from `apps/todo-sql/mobile`: `npm install && npx expo start`, scan the QR code in Expo Go (SDK 58).
   Check, in order: wrong password shows "Wrong email or password"; sign in lands on "My tasks"; add, tick, untick and

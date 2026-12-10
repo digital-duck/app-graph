@@ -1,3 +1,5 @@
+store: graph-store
+
 schema: spec-driven
 
 # Project context (optional)

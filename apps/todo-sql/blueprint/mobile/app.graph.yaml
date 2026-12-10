@@ -1,5 +1,5 @@
 # ── Mobile component: Android app (Expo, React Native) ───────────────────────
-# First slice (openspec change add-todo-sql-mobile): sign in, then the signed-in user's personal tasks.
+# First slice (graph-store change app-graph__add-todo-sql-mobile): sign in, then the signed-in user's personal tasks.
 # Hand-written so far; the nodes name the files in apps/todo-sql/mobile/ and the routes they call, so
 # `appgraph validate` checks them against the backend's contracts. Projects, notes and contacts are later changes.
 domain: software/mobile/expo
