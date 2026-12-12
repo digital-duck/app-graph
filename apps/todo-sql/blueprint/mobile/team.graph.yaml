@@ -1,0 +1,150 @@
+# ── Mobile / team: members and milestones of a project ───────────────────────
+# Shown on the project screen: who is on the project (add by email, change role, remove) and its milestones.
+domain: software/mobile/expo
+tech_profile: react_native_expo
+
+blueprint:
+  id: todo_sql_mobile_team
+  schema_version: "2.2"
+  graph_schema_version: "2.1"
+  domain_type: software
+  provenance: authored
+  parent_blueprint: null
+  lineage: []
+
+parts:
+  - ./app.graph.yaml
+
+form:
+  nodes:
+    team_api:
+      kind: module
+      file: src/teamApi.ts
+      defines: "The backend's member and milestone calls of one project"
+      composed_of: [typescript, http_client, projects_api]
+      tier: 4
+      ports:
+        list_members:
+          signature: "GET /projects/{project_id}/members -> Member[]"
+          kind: call
+          direction: out
+        add_member:
+          signature: "POST /projects/{project_id}/members (email: string, role: Role) -> Member"
+          kind: call
+          direction: out
+        set_member_role:
+          signature: "PUT /projects/{project_id}/members/{user_id} (role: Role) -> Member"
+          kind: call
+          direction: out
+        remove_member:
+          signature: "DELETE /projects/{project_id}/members/{user_id} -> void"
+          kind: call
+          direction: out
+        list_milestones:
+          signature: "GET /projects/{project_id}/milestones -> Milestone[]"
+          kind: call
+          direction: out
+        create_milestone:
+          signature: "POST /projects/{project_id}/milestones (name: string, due_date: string|null) -> Milestone"
+          kind: call
+          direction: out
+        update_milestone:
+          signature: "PUT /projects/{project_id}/milestones/{id} (name: string, due_date: string|null) -> Milestone"
+          kind: call
+          direction: out
+        delete_milestone:
+          signature: "DELETE /projects/{project_id}/milestones/{id} -> void"
+          kind: call
+          direction: out
+      spec:
+        interface: |
+          export type Member = { user_id: number; email: string; role: Role }
+          export type MilestoneInput = { name: string; due_date: string | null }
+          export type Milestone = MilestoneInput & { id: number; project_id: number; task_count: number; done_count: number }
+          export function listMembers(projectId: number): Promise<Member[]>
+          export function addMember(projectId: number, email: string, role: Role): Promise<Member>
+          export function setMemberRole(projectId: number, userId: number, role: Role): Promise<Member>
+          export function removeMember(projectId: number, userId: number): Promise<void>
+          export function listMilestones(projectId: number): Promise<Milestone[]>
+          export function createMilestone(projectId: number, input: MilestoneInput): Promise<Milestone>
+          export function updateMilestone(projectId: number, id: number, input: MilestoneInput): Promise<Milestone>
+          export function deleteMilestone(projectId: number, id: number): Promise<void>
+        contract: |
+          - Role comes from projects_api
+          - listMembers GETs /projects/<projectId>/members; addMember POSTs {email, role} as JSON to it; setMemberRole
+            PUTs {role} as JSON to /projects/<projectId>/members/<userId>; removeMember DELETEs that path
+          - listMilestones GETs /projects/<projectId>/milestones; createMilestone POSTs the input as JSON to it;
+            updateMilestone PUTs the whole input as JSON to /projects/<projectId>/milestones/<id>; deleteMilestone DELETEs
+            that path
+          - every call goes through http_client's request, so errors (ApiError with status and detail) are its
+
+    member_list:
+      kind: component
+      file: src/components/MemberList.tsx
+      defines: "A project's members, with add, role change and remove for owner and manager"
+      composed_of: [react_native, team_api, projects_api, http_client]
+      tier: 5
+      spec:
+        interface: |
+          export function MemberList(props: { projectId: number; role: Role }): JSX.Element
+        contract: |
+          - the file is src/components/MemberList.tsx, so its imports reach src/ with '../' (for example '../teamApi')
+          - on mount it calls listMembers(projectId); a failure shows the error's full message as text
+          - a Text with accessibilityRole 'header' and the exact text 'Team'
+          - one row per member showing the email and the ROLE_NAMES name as text
+          - when role is owner or manager, each row also has: one Pressable per ROLES entry with accessibilityRole 'radio',
+            accessibilityLabel '<ROLE_NAMES name> <email>' and accessibilityState {selected: it is the member's role}
+            that calls setMemberRole and updates the row; the Owner choice is rendered only when role is owner; and a
+            Pressable with accessibilityRole 'button', accessibilityLabel 'Remove <email>' and the text 'Remove' that calls
+            removeMember and removes the row
+          - when role is owner or manager, below the rows: a TextInput with placeholder 'Member email' and
+            accessibilityLabel 'Member email'; role radios (accessibilityRole 'radio', accessibilityLabel the ROLE_NAMES
+            name, accessibilityState {selected}), Member selected at first and Owner only when role is owner; and a
+            Pressable with accessibilityRole 'button', accessibilityLabel and text 'Add member' that calls addMember with
+            the trimmed email and the chosen role, appends the new member and clears the email; a blank email calls
+            nothing and shows 'An email is needed.'
+          - a failed add, role change or remove shows the ApiError's detail when it has a status, else its full message,
+            as text, and keeps what the user typed
+          - for member and viewer no radio, Remove or add control is rendered, only the rows
+
+    milestone_list:
+      kind: component
+      file: src/components/MilestoneList.tsx
+      defines: "A project's milestones, with add, edit and delete for owner and manager"
+      composed_of: [react_native, team_api, projects_api, due_date_field, http_client]
+      tier: 5
+      spec:
+        interface: |
+          export function MilestoneList(props: { projectId: number; role: Role }): JSX.Element
+        contract: |
+          - the file is src/components/MilestoneList.tsx, so its imports reach src/ with '../' (for example '../teamApi')
+          - on mount it calls listMilestones(projectId); a failure shows the error's full message as text
+          - a Text with accessibilityRole 'header' and the exact text 'Milestones'; when there are none, the text
+            'No milestones yet.'
+          - one row per milestone showing the name, 'Due <date>' when it has a due date, and '<done_count> of <task_count>
+            tasks'
+          - when role is owner or manager, each row also has a Pressable with accessibilityRole 'button',
+            accessibilityLabel 'Edit <name>' and the text 'Edit' that turns the row into a form (a TextInput with
+            accessibilityLabel 'Milestone name' holding the name, a DueDateField with label 'milestone due date', and
+            buttons 'Save milestone' and 'Cancel milestone edit'); Save calls updateMilestone with the whole input and
+            updates the row; and a Pressable with accessibilityRole 'button', accessibilityLabel 'Delete <name>' and the
+            text 'Delete' that calls Alert.alert('Delete milestone', 'Delete "<name>"?', [Cancel (style 'cancel'), Delete
+            (style 'destructive')]); only Delete calls deleteMilestone and removes the row
+          - when role is owner or manager, below the rows: a TextInput with placeholder 'New milestone' and
+            accessibilityLabel 'New milestone', a DueDateField with label 'milestone due date' (a separate one from
+            the row's edit form), and a Pressable with accessibilityRole 'button', accessibilityLabel and text 'Add milestone'
+            that calls createMilestone with the trimmed name and the picked date, appends the milestone and clears both; a
+            blank name calls nothing and shows 'A milestone name is needed.'
+          - a failed save, add or delete shows the ApiError's detail when it has a status, else its full message, as text
+          - for member and viewer only the rows are rendered
+
+verification:
+  - node: team_api
+    backend: jest
+    tests: tests/teamApi.test.ts
+  - node: member_list
+    backend: jest
+    tests: tests/memberList.test.tsx
+  - node: milestone_list
+    backend: jest
+    tests: tests/milestoneList.test.tsx

@@ -4,6 +4,7 @@
 #   auth.graph.yaml   auth API, sign-in screen
 #   tasks.graph.yaml  tasks API, personal task screens
 #   projects.graph.yaml  projects API, project list, detail and create screens
+#   team.graph.yaml  members and milestones of a project
 # Later slices add projects, notes and contacts parts without touching these.
 # Build this file to build the whole app into apps/todo-sql/mobile/. Graph-store change history:
 # app-graph__add-todo-sql-mobile (sign-in, personal tasks), app-graph__add-todo-sql-mobile-task-edit.
@@ -33,6 +34,7 @@ parts:
   - ./auth.graph.yaml
   - ./tasks.graph.yaml
   - ./projects.graph.yaml
+  - ./team.graph.yaml
 
 form:
   primitives:
@@ -126,3 +128,51 @@ function:
       contract:
         consumer_requires: "GET /reports/projects (today: date) -> ProjectProgress[]"
         provider_guarantees: "GET /reports/projects (today: date) -> ProjectProgress[]"
+    - id: team_api_calls_backend_list_members
+      from: team_api.list_members
+      to: backend.list_members
+      contract:
+        consumer_requires: "GET /projects/{project_id}/members -> Member[]"
+        provider_guarantees: "GET /projects/{project_id}/members -> Member[]"
+    - id: team_api_calls_backend_add_member
+      from: team_api.add_member
+      to: backend.add_member
+      contract:
+        consumer_requires: "POST /projects/{project_id}/members (email: string, role: Role) -> Member"
+        provider_guarantees: "POST /projects/{project_id}/members (email: string, role: Role) -> Member"
+    - id: team_api_calls_backend_set_member_role
+      from: team_api.set_member_role
+      to: backend.set_member_role
+      contract:
+        consumer_requires: "PUT /projects/{project_id}/members/{user_id} (role: Role) -> Member"
+        provider_guarantees: "PUT /projects/{project_id}/members/{user_id} (role: Role) -> Member"
+    - id: team_api_calls_backend_remove_member
+      from: team_api.remove_member
+      to: backend.remove_member
+      contract:
+        consumer_requires: "DELETE /projects/{project_id}/members/{user_id} -> void"
+        provider_guarantees: "DELETE /projects/{project_id}/members/{user_id} -> void"
+    - id: team_api_calls_backend_list_milestones
+      from: team_api.list_milestones
+      to: backend.list_milestones
+      contract:
+        consumer_requires: "GET /projects/{project_id}/milestones -> Milestone[]"
+        provider_guarantees: "GET /projects/{project_id}/milestones -> Milestone[]"
+    - id: team_api_calls_backend_create_milestone
+      from: team_api.create_milestone
+      to: backend.create_milestone
+      contract:
+        consumer_requires: "POST /projects/{project_id}/milestones (name: string, due_date: string|null) -> Milestone"
+        provider_guarantees: "POST /projects/{project_id}/milestones (name: string, due_date: string|null) -> Milestone"
+    - id: team_api_calls_backend_update_milestone
+      from: team_api.update_milestone
+      to: backend.update_milestone
+      contract:
+        consumer_requires: "PUT /projects/{project_id}/milestones/{id} (name: string, due_date: string|null) -> Milestone"
+        provider_guarantees: "PUT /projects/{project_id}/milestones/{id} (name: string, due_date: string|null) -> Milestone"
+    - id: team_api_calls_backend_delete_milestone
+      from: team_api.delete_milestone
+      to: backend.delete_milestone
+      contract:
+        consumer_requires: "DELETE /projects/{project_id}/milestones/{id} -> void"
+        provider_guarantees: "DELETE /projects/{project_id}/milestones/{id} -> void"

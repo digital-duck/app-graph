@@ -97,6 +97,12 @@ bundle downloads. Keep both terminals running while you test (terminal 2 is need
 | 23 | Open a project where you are a **member or viewer** (add yourself that role in the web app) | No Edit project and no Delete project buttons; as a **manager**: Edit but no Delete |
 | 24 | On a project you own, tap Delete project | It asks, naming the tasks that go with it; Cancel changes nothing; Delete returns to the Projects tab without it |
 | 25 | Tap Back from a project; tap Sign out on the Projects tab | Back returns to the Projects tab; Sign out shows the sign-in screen |
+| 26 | Open a project you own; scroll below its fields | **Team** (each member's email and role) and **Milestones** (name, due date, "<done> of <total> tasks") |
+| 27 | Under Team, type an email of another account, pick a role, tap Add member | The member appears; an unknown email shows the server's message and keeps what you typed |
+| 28 | Tap another role on a member row; tap Remove on a member | The row shows the new role; the removed member disappears (the web app agrees) |
+| 29 | Under Milestones, type a name, tap Add milestone; then Edit it (rename, change date) and Save | The milestone appears, then shows the new name and date |
+| 30 | Tap Delete on a milestone | It asks first; Cancel keeps it, Delete removes it |
+| 31 | Open a project where you are a **member or viewer** | Team and Milestones are listed, with no add, role, remove, edit or delete controls; as a **manager**, controls show but the Owner role is not offered |
 
 Tasks you add or change should also appear in the web app under the same account.
 
@@ -130,7 +136,7 @@ then restart Expo. A **release build refuses `http://`**; use an `https://` addr
 
 The blueprint is split like the web frontend's: `app.graph.yaml` (entry) with the parts `shell.graph.yaml` (HTTP client,
 token storage, auth state, root layout, tab bar, screen header), `auth.graph.yaml`, `tasks.graph.yaml` and
-`projects.graph.yaml`. Each node names its file, its
+`projects.graph.yaml` and `team.graph.yaml`. Each node names its file, its
 interface and a contract; a contract must state every visible text, role, label and route the tests check.
 
 ```bash
@@ -164,7 +170,8 @@ npm run build   # type check
 |---|---|
 | `src/app/` | Expo Router routes: `sign-in.tsx`, `_layout.tsx` (auth guard), `(tabs)/` (`_layout.tsx` tab bar, `index.tsx` personal tasks, `projects.tsx` projects), `task/[id].tsx` (edit a task), `project/[id].tsx` (a project), `project/new.tsx` (create) |
 | `src/projectsApi.ts` | The project and progress calls, and the names of statuses and roles |
-| `src/components/` | `DueDateField`, `ProgressBar`, `ProjectForm`, `ScreenHeader` |
+| `src/teamApi.ts` | The member and milestone calls of a project |
+| `src/components/` | `DueDateField`, `MemberList`, `MilestoneList`, `ProgressBar`, `ProjectForm`, `ScreenHeader` |
 | `src/http.ts` | The HTTP client: bearer token, errors, 401 hook, the https rule |
 | `src/authApi.ts`, `src/tasksApi.ts` | The auth and task calls to the backend |
 | `src/labels.ts` | Status and priority names, the overdue rule |

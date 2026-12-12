@@ -159,7 +159,7 @@ form:
       kind: component
       file: src/app/project/[id].tsx
       defines: "One project: its fields, progress, edit for owner and manager, delete for owner"
-      composed_of: [react_native, expo_router, projects_api, progress_bar, project_form, http_client]
+      composed_of: [react_native, expo_router, projects_api, progress_bar, project_form, member_list, milestone_list, http_client]
       tier: 6
       spec:
         interface: |
@@ -187,6 +187,9 @@ form:
             'cancel'), Delete (style 'destructive')]); only Delete calls deleteProject(id), then router.replace('/projects');
             a 404 from the delete also does router.replace('/projects'); another failure shows the error's full message
           - for member and viewer no Edit project and no Delete project control is rendered
+          - below the fields (and not while the edit form is shown) it renders MemberList and MilestoneList, each with
+            projectId the project's id and role the project's role; they load and fail on their own, so a failure in one
+            does not hide the fields
 
     project_new_screen:
       kind: component

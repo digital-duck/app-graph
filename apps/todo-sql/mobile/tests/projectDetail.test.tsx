@@ -6,8 +6,10 @@ import { ApiError } from '../src/http';
 import * as projectsApi from '../src/projectsApi';
 import * as storage from '../src/storage';
 import * as tasksApi from '../src/tasksApi';
+import * as teamApi from '../src/teamApi';
 
 jest.mock('../src/storage');
+jest.mock('../src/teamApi');
 jest.mock('@react-native-community/datetimepicker', () => ({ DateTimePickerAndroid: { open: jest.fn() } }));
 jest.mock('../src/tasksApi', () => ({ ...jest.requireActual('../src/tasksApi'), listPersonalTasks: jest.fn() }));
 jest.mock('../src/projectsApi', () => ({
@@ -36,6 +38,8 @@ beforeEach(() => {
   api.listProjects.mockResolvedValue([project()]);
   api.listProjectProgress.mockResolvedValue([progress()]);
   api.getProject.mockResolvedValue(project());
+  jest.mocked(teamApi.listMembers).mockResolvedValue([]);
+  jest.mocked(teamApi.listMilestones).mockResolvedValue([]);
 });
 
 const confirm = (label: string) =>
@@ -158,4 +162,38 @@ test('a project already gone when deleting (404) also returns to the Projects ta
   await openDetail();
   await fireEvent.press(screen.getByRole('button', { name: 'Delete project' }));
   await heading('Projects');
+});
+
+test('shows the team and the milestones of the project below its fields', async () => {
+  jest.mocked(teamApi.listMembers).mockResolvedValue([{ user_id: 1, email: 'owner@example.com', role: 'owner' }]);
+  jest.mocked(teamApi.listMilestones).mockResolvedValue([
+    { id: 1, project_id: 1, name: 'Beta release', due_date: null, task_count: 2, done_count: 1 }]);
+  await openDetail();
+  expect(await screen.findByText('owner@example.com')).toBeTruthy();
+  expect(screen.getByRole('header', { name: 'Team' })).toBeTruthy();
+  expect(await screen.findByText('Beta release')).toBeTruthy();
+  expect(teamApi.listMembers).toHaveBeenCalledWith(1);
+  expect(teamApi.listMilestones).toHaveBeenCalledWith(1);
+});
+
+test('the team controls follow the project role', async () => {
+  await openDetail({ role: 'viewer' });
+  await screen.findByRole('header', { name: 'Team' });
+  expect(screen.queryByRole('button', { name: 'Add member' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Add milestone' })).toBeNull();
+});
+
+test('a failing team request does not hide the project', async () => {
+  jest.mocked(teamApi.listMembers).mockRejectedValue(new Error('members boom'));
+  await openDetail();
+  expect(await screen.findByText(/members boom/)).toBeTruthy();
+  expect(screen.getByRole('header', { name: 'Alpha' })).toBeTruthy();
+});
+
+test('the edit form replaces the fields and the team sections while it is shown', async () => {
+  await openDetail();
+  await fireEvent.press(screen.getByRole('button', { name: 'Edit project' }));
+  expect(screen.queryByRole('header', { name: 'Team' })).toBeNull();
+  await fireEvent.press(screen.getByRole('button', { name: 'Cancel' }));
+  expect(await screen.findByRole('header', { name: 'Team' })).toBeTruthy();
 });

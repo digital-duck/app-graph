@@ -6,8 +6,10 @@ import { ApiError } from '../src/http';
 import * as projectsApi from '../src/projectsApi';
 import * as storage from '../src/storage';
 import * as tasksApi from '../src/tasksApi';
+import * as teamApi from '../src/teamApi';
 
 jest.mock('../src/storage');
+jest.mock('../src/teamApi');
 jest.mock('@react-native-community/datetimepicker', () => ({ DateTimePickerAndroid: { open: jest.fn() } }));
 jest.mock('../src/tasksApi', () => ({ ...jest.requireActual('../src/tasksApi'), listPersonalTasks: jest.fn() }));
 jest.mock('../src/projectsApi', () => ({
@@ -36,6 +38,8 @@ beforeEach(() => {
   api.listProjects.mockResolvedValue([project()]);
   api.listProjectProgress.mockResolvedValue([progress()]);
   api.getProject.mockResolvedValue(project());
+  jest.mocked(teamApi.listMembers).mockResolvedValue([]);
+  jest.mocked(teamApi.listMilestones).mockResolvedValue([]);
 });
 
 const confirm = (label: string) =>
