@@ -109,6 +109,13 @@ Tasks you add or change should also appear in the web app under the same account
   `ss -ltn | grep 8000` should show `0.0.0.0:8000`, not `127.0.0.1:8000`.
 - **Wrong address (the computer has several network interfaces):**
   `EXPO_PUBLIC_API_URL=http://<computer ip>:8000 npx expo start`.
+- **Expo Go says "Failed to download remote update", or the QR code shows an address the computer no longer has**
+  (the computer has wired and Wi-Fi at once, and the Wi-Fi address changes): `ip -br -4 addr` lists the addresses;
+  pick the wired one (`enp0s31f6`) and pin it: `REACT_NATIVE_PACKAGER_HOSTNAME=<wired ip> npx expo start`. The app
+  takes the backend's address from Metro's, so this fixes both. To read the wired address for you:
+  `REACT_NATIVE_PACKAGER_HOSTNAME=$(ip -4 -o addr show enp0s31f6 | awk '{print $4}' | cut -d/ -f1) npx expo start`
+  (`enp0s31f6` is this computer's wired interface; use the name `ip -br -4 addr` shows for yours).
+  Either way, **Enter URL manually** in Expo Go with `exp://<wired ip>:8081` always works while Metro is running.
 - **"Could not connect to development server" when reopening:** terminal 2 isn't running.
 - **Signed out unexpectedly:** the backend restarted with a different `APP_SECRET_KEY`, or the 24-hour token expired.
 - Send me the step number, what you saw, and the last lines of terminal 1.
