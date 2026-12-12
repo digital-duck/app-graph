@@ -1,8 +1,13 @@
 # Project Manager (mobile)
 
 An Android app (Expo SDK 58, React Native, TypeScript) on the [`todo-sql`](../README.md) backend. This first slice
-signs in and manages the signed-in user's personal tasks. Projects, notes and contacts come in later changes
-(see the `app-graph__add-todo-sql-mobile` change in graph-store).
+signs in and manages the signed-in user's personal tasks: list, add, edit (title, description, status, priority, due
+date), tick, delete, search and filter. Projects, notes and contacts come in later changes (graph-store changes
+`app-graph__add-todo-sql-mobile` and `app-graph__add-todo-sql-mobile-task-edit`).
+
+**The code is generated.** Everything in `src/` is written by `appgraph build` from the blueprint in
+[`../blueprint/mobile/`](../blueprint/mobile/); the tests in `tests/` are the hand-written acceptance suite. To change
+the app, change the blueprint (and the tests), then rebuild: see "Changing the app" below.
 
 ## Run it on a Samsung phone
 
@@ -67,13 +72,22 @@ bundle downloads. Keep both terminals running while you test (terminal 2 is need
 | 1 | Sign in with a wrong password | "Wrong email or password" |
 | 2 | Sign in with the right one | The "My tasks" screen |
 | 3 | Add a task | It appears in the list |
-| 4 | Tick it, then untick it | It is marked done, then open again |
+| 4 | Tick it | It leaves the list (done tasks are hidden). Turn on **Show done**: it is there, ticked. Untick it: it is open again |
 | 5 | Delete it | It asks first; after you confirm, it goes |
 | 6 | Pull down on the list | It refreshes |
 | 7 | Sign out, force-close Expo Go, reopen the project | The sign-in screen |
 | 8 | Sign in again, stop the backend and restart it with a *different* `APP_SECRET_KEY`, tap a task | "Your session ended" and back to sign-in |
 
-Tasks you add should also appear in the web app under the same account.
+| 9 | Tap a task's title | The "Edit task" screen with its title, description, status, priority and due date |
+| 10 | Change the title, the status and the priority, tap Save | Back on the list with the change; the web app shows it too |
+| 11 | Edit again, tap Pick date, choose a day, Save; then edit, tap Clear, Save | The date appears as "Due ..." in the list; then it is gone |
+| 12 | Edit, empty the title, tap Save | "A title is needed." and nothing is sent |
+| 13 | Set a due date in the past on an open task | A red "Overdue" appears; a done task with a past date has none |
+| 14 | Type in "Search tasks" and wait a moment; pick a status | The list narrows; with no match it says "Nothing matches." and **Clear filters** resets it |
+| 15 | Delete a task in the web app, then Save an edit of it on the phone | The screen closes and the task is gone, with no error |
+| 16 | Edit a task, change a field, tap Cancel | Back on the list, nothing changed |
+
+Tasks you add or change should also appear in the web app under the same account.
 
 ### If something goes wrong
 
@@ -94,10 +108,34 @@ Tasks you add should also appear in the web app under the same account.
 Copy `.env.example` to `.env`, or prefix the command (`EXPO_PUBLIC_API_URL=http://192.168.1.20:8000 npx expo start`),
 then restart Expo. A **release build refuses `http://`**; use an `https://` address.
 
+## Changing the app
+
+The blueprint is split like the web frontend's: `app.graph.yaml` (entry) with the parts `shell.graph.yaml` (HTTP client,
+token storage, auth state, root layout), `auth.graph.yaml` and `tasks.graph.yaml`. Each node names its file, its
+interface and a contract; a contract must state every visible text, role, label and route the tests check.
+
+```bash
+# from the repo root, with appgraph from the graf environment
+appgraph validate apps/todo-sql/blueprint/main.graph.yaml      # blueprint and call contracts against the backend
+appgraph order apps/todo-sql/blueprint/mobile/app.graph.yaml   # build order of the nodes
+```
+
+To build into a scratch folder (nothing in `apps/todo-sql/mobile/` changes until you copy the result):
+
+```bash
+OUT=/tmp/mobile-out; mkdir -p $OUT
+cp -r apps/todo-sql/mobile/{tests,package.json,package-lock.json,app.json,tsconfig.json,assets} $OUT/   # a redirected build does not seed these
+appgraph build apps/todo-sql/blueprint/mobile/app.graph.yaml --output-dir $OUT
+rsync -a --delete $OUT/src/ apps/todo-sql/mobile/src/
+```
+
+The build generates the nodes whose contract changed (the rest come from its cache), runs the tests in a container
+without network, and repairs failures a few times. Then check in place with `npm test` and `npm run build`.
+
 ## Tests
 
 ```bash
-npm test        # Jest, network and secure storage mocked
+npm test        # Jest, network and secure storage mocked: 72 tests
 npm run build   # type check
 ```
 
@@ -105,9 +143,12 @@ npm run build   # type check
 
 | Path | What it is |
 |---|---|
-| `src/app/` | Expo Router routes: `sign-in.tsx`, `index.tsx` (personal tasks), `_layout.tsx` (auth guard) |
-| `src/api.ts` | Calls to the backend: bearer token, errors, 401 hook |
+| `src/app/` | Expo Router routes: `sign-in.tsx`, `index.tsx` (personal tasks), `task/[id].tsx` (edit a task), `_layout.tsx` (auth guard) |
+| `src/http.ts` | The HTTP client: bearer token, errors, 401 hook, the https rule |
+| `src/authApi.ts`, `src/tasksApi.ts` | The auth and task calls to the backend |
+| `src/labels.ts` | Status and priority names, the overdue rule |
+| `src/components/DueDateField.tsx` | The due date control (Android date dialog) |
 | `src/auth.tsx` | Signed-in state: restore, sign in, sign out |
 | `src/storage.ts` | The token in secure storage |
 | `tests/` | Jest tests, network and secure storage mocked |
-| `../blueprint/mobile/app.graph.yaml` | The component's blueprint, checked against the backend's contracts |
+| `../blueprint/mobile/` | The blueprint (entry and parts), checked against the backend's contracts; `src/` is generated from it |
