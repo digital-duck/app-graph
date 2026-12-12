@@ -386,15 +386,26 @@ Framework conventions:
 - UI is built from `react-native` components (`View`, `Text`, `TextInput`, `Pressable`, `FlatList`) and
   `StyleSheet.create`; never HTML elements, CSS files or web-only APIs (`window`, `document`, `localStorage`)
 - All text is inside `<Text>`; long lists use `FlatList`, with `refreshing`/`onRefresh` for pull to refresh
-- Safe areas: `SafeAreaProvider` and `SafeAreaView` from `react-native-safe-area-context`, not `react-native`
+- Safe areas: `SafeAreaView` from `react-native-safe-area-context`, not `react-native` (with Expo Router the
+  provider is already in place; add a `SafeAreaProvider` only in an app that does not use it)
 - Touchables are `Pressable` with `accessibilityRole`; an icon-only one also has `accessibilityLabel`
 - Only packages already in package.json: Expo Go cannot load other native modules
-- One screen unless the spec asks for more; do not add a router or navigation library on your own
+- Screens and navigation: if the spec's nodes live under `src/app/`, the app uses Expo Router (file-based routes);
+  a node's `file:` is its route (`src/app/_layout.tsx` the root layout, `src/app/index.tsx` the home route,
+  `src/app/task/[id].tsx` a nested dynamic route read with `useLocalSearchParams`). Every route file default-exports
+  one component. Navigate with `useRouter`/`router.push`/`router.back` or `<Link>`; protect routes with
+  `<Stack.Protected guard={...}>` in a layout. Otherwise (no `src/app/`), build one screen and add no router
+- A route file holds only that screen and its styles; shared state, API calls and helpers are modules under `src/`
+  that the spec names, imported with relative paths; never put a non-route module in `src/app/`
+- Reload a list when its screen regains focus with `useFocusEffect` from `expo-router` (wrapped in `useCallback`),
+  so a screen that edits an item shows the change on return
 - The backend's address comes from `process.env.EXPO_PUBLIC_API_URL`, else the host Expo loaded the app from
   (`Constants.expoConfig?.hostUri` from `expo-constants`), else `localhost`: on a phone, `localhost` is the phone
 
 Tests (Jest with the jest-expo preset and @testing-library/react-native 14):
 - `render` and `fireEvent` are async and must be awaited
+- Route tests use `renderRouter('./src/app')` from `expo-router/testing-library`; the suite given with the blueprint
+  is the acceptance test, so match the exports, text, accessibility roles and labels its nodes' contracts name
 
 Code style:
 - No comments explaining WHAT the code does
@@ -403,10 +414,11 @@ Code style:
 - NEVER use a dependency graph/blueprint node id as a variable name or comment
 
 File structure (one node per file, at the path the node's `file:` gives):
-- src/api.ts           → fetch wrappers only; exports TypeScript types
-- src/components/*.tsx → presentational; props in, callbacks out; no fetch calls
-- src/screens/*.tsx    → stateful; call the api and coordinate components
-- App.tsx              → the default export: providers and the root screen
+- src/*Api.ts, src/http.ts → fetch wrappers only (one module per feature); export TypeScript types
+- src/*.ts, src/*.tsx      → modules the spec names: storage, state providers (context + hook), label helpers
+- src/components/*.tsx     → presentational; props in, callbacks out; no fetch calls
+- src/app/**/*.tsx         → Expo Router routes (stateful screens and layouts), when the spec uses `src/app/`
+- src/screens/*.tsx, App.tsx → only in an app with no router: stateful screens, and the root component
 """,
 
 "python_library": """\
