@@ -483,7 +483,7 @@ token lasts 24 hours, there is no refresh); the list changes only after the serv
      `apps/todo-sql/mobile/README.md`): tab bar (Tasks, Projects) and Projects: list with progress
      bars, find, detail, create, edit (owner or manager), delete (owner).
   2b. `app-graph__add-todo-sql-mobile-project-team` (DONE, phone-checked; steps 26-31 in `apps/todo-sql/mobile/README.md`): members and roles, milestones. The progress bar already shipped with step 2.
-  3. `app-graph__add-todo-sql-mobile-project-tasks` (built, 218 tests; phone check pending, steps 32-43 in
+  3. `app-graph__add-todo-sql-mobile-project-tasks` (DONE, 218 tests, phone-checked; steps 32-43 in
      `apps/todo-sql/mobile/README.md`): shared task blocks, move a personal task into a project, a project's tasks (assignee,
      milestone, tags, roles, 403 handling). Left for 3b: dependencies as a picker, moving several tasks at once.
   4. Notes (five kinds, tags, personal or project). 5. Contacts (person or organisation, detail rows, tags).
