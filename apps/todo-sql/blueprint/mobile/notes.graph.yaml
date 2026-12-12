@@ -1,0 +1,241 @@
+# ── Mobile / notes: note, article, video, book, link ─────────────────────────
+# The Notes tab: list with search and filters, read a note, add, edit, delete. One set of screens serves personal and
+# project notes: the server decides who may change a note (can_edit).
+domain: software/mobile/expo
+tech_profile: react_native_expo
+
+blueprint:
+  id: todo_sql_mobile_notes
+  schema_version: "2.2"
+  graph_schema_version: "2.1"
+  domain_type: software
+  provenance: authored
+  parent_blueprint: null
+  lineage: []
+
+parts:
+  - ./app.graph.yaml
+
+form:
+  nodes:
+    notes_api:
+      kind: module
+      file: src/notesApi.ts
+      defines: "The backend's note calls"
+      composed_of: [typescript, http_client]
+      tier: 3
+      ports:
+        list_notes:
+          signature: "GET /notes (q, kind, tag, project_id, personal, limit, offset) -> NotePage"
+          kind: call
+          direction: out
+        list_note_tags:
+          signature: "GET /notes/tags -> string[]"
+          kind: call
+          direction: out
+        create_note:
+          signature: "POST /notes (NoteCreate) -> Note"
+          kind: call
+          direction: out
+        update_note:
+          signature: "PATCH /notes/{id} (NoteUpdate) -> Note"
+          kind: call
+          direction: out
+        delete_note:
+          signature: "DELETE /notes/{id} -> 204"
+          kind: call
+          direction: out
+      spec:
+        interface: |
+          export type NoteKind = 'note' | 'article' | 'video' | 'book' | 'link'
+          export const NOTE_KINDS: NoteKind[]
+          export type NoteInput = { title: string; kind: NoteKind; body: string; url: string | null; author: string;
+            tags: string[]; project_id: number | null }
+          export type NoteChanges = Partial<Omit<NoteInput, 'project_id'>>
+          export type Note = Omit<NoteInput, 'project_id'> & { id: number; owner_id: number; owner_email: string;
+            project_id: number | null; project_name: string | null; created_at: string; updated_at: string; can_edit: boolean }
+          export type NotePage = { total: number; items: Note[] }
+          export type NoteQuery = { q?: string; kind?: NoteKind; tag?: string; project_id?: number; personal?: boolean;
+            limit?: number; offset?: number }
+          export function listNotes(query?: NoteQuery): Promise<NotePage>
+          export function listNoteTags(): Promise<string[]>
+          export function getNote(id: number): Promise<Note>
+          export function createNote(input: NoteInput): Promise<Note>
+          export function updateNote(id: number, changes: NoteChanges): Promise<Note>
+          export function deleteNote(id: number): Promise<void>
+        contract: |
+          - NOTE_KINDS is exactly ['note', 'article', 'video', 'book', 'link'], in that order
+          - listNotes GETs /notes with only the query fields that are set as the query string: q only when non-blank
+            (trimmed), kind, tag, project_id, personal only when true (sent as personal=true), limit and offset; it
+            returns the parsed NotePage
+          - listNoteTags GETs /notes/tags
+          - getNote GETs /notes/<id>
+          - createNote POSTs the input as JSON to /notes
+          - updateNote PATCHes /notes/<id> with exactly the given changes as JSON (a url of null is sent as null, which
+            clears it) and returns the saved note
+          - deleteNote DELETEs /notes/<id>
+          - every call goes through http_client's request, so errors (ApiError with status and detail) and the 401 hook
+            are its
+
+    note_row:
+      kind: component
+      file: src/components/NoteRow.tsx
+      defines: "One note's line in a list"
+      composed_of: [react_native]
+      tier: 4
+      spec:
+        interface: |
+          import type { Note } from '../notesApi'
+          export function NoteRow(props: { note: Note; onOpen: () => void }): JSX.Element
+        contract: |
+          - the file is src/components/NoteRow.tsx, so it imports from '../notesApi' (type only)
+          - one Pressable with accessibilityRole 'button' and accessibilityLabel 'Open <title>' that calls onOpen
+          - inside: the title as text; the kind as text 'Kind: <kind>'; the scope as text, the project_name or 'Personal'
+            when project_name is null; when tags is not empty the text 'Tags: <tags joined by ", ">'; when body is not
+            blank the first 120 characters of the body (trimmed, with '...' added only when it was cut) as text
+          - presentational: no state, no fetch calls, no router
+
+    note_fields:
+      kind: component
+      file: src/components/NoteFields.tsx
+      defines: "The fields of a note: kind, title, body, url, author, tags"
+      composed_of: [react_native, notes_api]
+      tier: 4
+      spec:
+        interface: |
+          import type { NoteKind } from '../notesApi'
+          export type NoteValue = { kind: NoteKind; title: string; body: string; url: string; author: string; tags: string }
+          export function NoteFields(props: { value: NoteValue; onChange: (next: NoteValue) => void }): JSX.Element
+        contract: |
+          - the file is src/components/NoteFields.tsx, so it imports from '../notesApi'
+          - kind: five Pressables in the order of NOTE_KINDS, each accessibilityRole 'radio', accessibilityLabel
+            'Kind <kind>' and the kind as text, accessibilityState {selected: it is value.kind}; pressing one calls
+            onChange with kind replaced
+          - TextInputs, each controlled by value and calling onChange with only its field replaced: title (placeholder
+            'Title', accessibilityLabel 'Title'), body (placeholder 'Body', accessibilityLabel 'Body', multiline), url
+            (placeholder 'https://', accessibilityLabel 'Url', autoCapitalize 'none'), author (placeholder 'Author',
+            accessibilityLabel 'Author'), tags (placeholder 'Tags, separated by commas', accessibilityLabel 'Tags')
+          - controlled and presentational: no state of its own, no fetch calls, no router
+
+    notes_screen:
+      kind: component
+      file: src/app/(tabs)/notes.tsx
+      defines: "The Notes tab: list, search, filter by kind, tag and scope, load more"
+      composed_of: [react_native, expo_router, http_client, projects_api, notes_api, note_row, screen_header, labels]
+      tier: 7
+      spec:
+        interface: |
+          export default function Notes(): JSX.Element
+        contract: |
+          - the file is src/app/(tabs)/notes.tsx, so its imports reach src/ with '../../' (for example '../../notesApi',
+            '../../components/NoteRow', '../../components/ScreenHeader')
+          - a ScreenHeader with title 'Notes'
+          - loading: on first show and whenever the screen regains focus (useFocusEffect) call listNotes with the current
+            search, kind, tag and scope, limit 20 and offset 0, and listProjects (for the scope choices) and listNoteTags
+            (for the tag choices); a failure of listProjects or listNoteTags is ignored; a failure of listNotes shows
+            the error's full message as text; pulling the list down reloads
+          - search: a TextInput with placeholder 'Search notes' and accessibilityLabel 'Search notes'; typing requests the
+            first page again with q set
+          - kind filter: a Pressable with accessibilityRole 'radio', accessibilityLabel 'Kind: all' and the text 'All
+            kinds' (selected at first), then one per NOTE_KINDS with accessibilityRole 'radio', accessibilityLabel
+            'Kind: <kind>' and the kind as text; accessibilityState {selected}; pressing one requests the first page again
+          - tag filter: when the tag list is not empty, a Pressable with accessibilityRole 'radio', accessibilityLabel
+            'Tag: all' and the text 'All tags' (selected at first), then one per tag with accessibilityLabel 'Tag: <tag>'
+            and the tag as text; pressing one requests the first page again
+          - scope filter: accessibilityRole 'radio' Pressables 'Scope: All' (text 'All', selected at first), 'Scope:
+            Personal' (text 'Personal', sends personal true) and one per project with accessibilityLabel 'Scope: <name>'
+            and the name as text (sends project_id); pressing one requests the first page again
+          - a Pressable with accessibilityRole 'button', accessibilityLabel and text 'Add note' that navigates to the route
+            'note/new'
+          - the total as text 'Notes: <total>'; a FlatList with testID 'note-list' of the notes keyed by id, each a NoteRow
+            whose onOpen navigates to the route 'note/<id>'
+          - while fewer notes are shown than the total, a Pressable with accessibilityRole 'button', accessibilityLabel
+            and text 'Load more' that requests the next page (offset = notes shown) and appends it; when it fails the
+            error's full message is shown as text and the list stays
+          - when no note is shown and nothing failed: if a search, kind, tag or scope is applied the text 'Nothing
+            matches.'; else the text 'No notes yet.'
+
+    note_screen:
+      kind: component
+      file: src/app/note/[id].tsx
+      defines: "Read one note, open its url, edit or delete it when the server allows"
+      composed_of: [react_native, expo_router, http_client, notes_api, note_fields, labels]
+      tier: 7
+      spec:
+        interface: |
+          export default function NoteDetail(): JSX.Element
+        contract: |
+          - the file is src/app/note/[id].tsx, so its imports reach src/ with '../../' (for example '../../notesApi',
+            '../../components/NoteFields')
+          - the id comes from useLocalSearchParams; when the screen opens it calls getNote; a 404 shows the text 'Note not
+            found.'; any other failure shows the error's full message as text; while loading only the Back button shows
+          - a Pressable with accessibilityRole 'button', accessibilityLabel 'Back' and the text 'Back' that calls
+            router.back()
+          - reading: a Text with accessibilityRole 'header' and the note's title; the texts 'Kind: <kind>', the project_name
+            or 'Personal', 'By <author>' when author is not blank, 'Tags: <tags joined by ", ">' when it has tags, and the
+            body as text; the whole content is in a ScrollView
+          - the url, when set, is a Pressable with accessibilityRole 'link', accessibilityLabel 'Open link' and the url as
+            text; pressing it calls Linking.openURL(url) from react-native (a rejection is ignored)
+          - when can_edit is true and the screen is not editing: a Pressable with accessibilityRole 'button',
+            accessibilityLabel and text 'Edit', and one with accessibilityLabel and text 'Delete note'; when can_edit is
+            false neither is rendered
+          - 'Edit' switches to editing: a NoteFields holding the whole value in the screen's state (tags as text, the
+            note's tags joined by ', ', url '' when null), a heading with the exact text 'Edit note', a Pressable
+            'Save' and one 'Cancel' (accessibilityRole 'button', accessibilityLabel and text as named); Cancel returns to
+            reading with the loaded note and sends nothing
+          - Save with a blank title (trimmed) sends nothing and shows 'A title is needed.'; otherwise it calls
+            updateNote(id, changes) with only the fields that differ from the loaded note (title, body, author trimmed
+            as typed fields; a blank url as null; tags split on commas, trimmed, blanks dropped, compared as lists); when
+            nothing differs it sends nothing and returns to reading; after the server accepts, the screen shows the
+            saved note in reading mode
+          - 'Delete note' calls Alert.alert('Delete note', 'Delete "<title>"?', [Cancel (style 'cancel'), Delete (style
+            'destructive')]); only Delete calls deleteNote(id), then router.back(); a 404 from the delete also calls
+            router.back()
+          - a 403 or 404 from Save shows its detail as text and reloads the note (a 404 on reload shows 'Note not found.');
+            any other failure shows the ApiError's detail when it has a status, else its full message, as text and keeps
+            what the user typed
+
+    note_new_screen:
+      kind: component
+      file: src/app/note/new.tsx
+      defines: "Add a note, personal or into a project"
+      composed_of: [react_native, expo_router, http_client, projects_api, notes_api, note_fields]
+      tier: 7
+      spec:
+        interface: |
+          export default function NewNote(): JSX.Element
+        contract: |
+          - the file is src/app/note/new.tsx, so its imports reach src/ with '../../'
+          - when the screen opens it calls listProjects (a failure is ignored) and offers only the projects whose role is
+            owner, manager or member
+          - a heading with the exact text 'New note' and a NoteFields starting from kind 'note' and empty fields
+          - where the note goes: accessibilityRole 'radio' Pressables 'Where: Personal' (text 'Personal', selected at
+            first) and one per offered project with accessibilityLabel 'Where: <name>' and the name as text
+          - a Pressable with accessibilityRole 'button', accessibilityLabel 'Create note' and the text 'Create note', and
+            one with accessibilityLabel 'Cancel' and the text 'Cancel' that calls router.back() and sends nothing
+          - Create with a blank title (trimmed) sends nothing and shows 'A title is needed.'; otherwise it calls
+            createNote(input) with the title, body and author trimmed, a blank url as null, the tags split on commas,
+            trimmed, blanks dropped, and project_id the chosen project's id or null for Personal; after the server
+            accepts, router.back()
+          - a failure shows the ApiError's detail when it has a status, else its full message, as text and keeps what the
+            user typed
+
+verification:
+  - node: notes_api
+    backend: jest
+    tests: tests/notesApi.test.ts
+  - node: note_row
+    backend: jest
+    tests: tests/noteBlocks.test.tsx
+  - node: note_fields
+    backend: jest
+    tests: tests/noteBlocks.test.tsx
+  - node: notes_screen
+    backend: jest
+    tests: tests/notes.test.tsx
+  - node: note_screen
+    backend: jest
+    tests: tests/noteDetail.test.tsx
+  - node: note_new_screen
+    backend: jest
+    tests: tests/noteNew.test.tsx

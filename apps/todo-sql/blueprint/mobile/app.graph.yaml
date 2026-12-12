@@ -7,6 +7,7 @@
 #   project_tasks.graph.yaml  a project's tasks (formal, team): list, add, edit, delete
 #   projects.graph.yaml  projects API, project list, detail and create screens
 #   team.graph.yaml  members and milestones of a project
+#   notes.graph.yaml  the Notes tab: list, read, add, edit, delete
 # Later slices add projects, notes and contacts parts without touching these.
 # Build this file to build the whole app into apps/todo-sql/mobile/. Graph-store change history:
 # app-graph__add-todo-sql-mobile (sign-in, personal tasks), app-graph__add-todo-sql-mobile-task-edit.
@@ -39,6 +40,7 @@ parts:
   - ./project_tasks.graph.yaml
   - ./projects.graph.yaml
   - ./team.graph.yaml
+  - ./notes.graph.yaml
 
 form:
   primitives:
@@ -210,3 +212,33 @@ function:
       contract:
         consumer_requires: "GET /tasks (assigned_to_me, status, project_id, personal, q, tag) -> MyTask[]"
         provider_guarantees: "GET /tasks (assigned_to_me, status, project_id, personal, q, tag) -> MyTask[]"
+    - id: notes_api_calls_backend_list_notes
+      from: notes_api.list_notes
+      to: backend.list_notes
+      contract:
+        consumer_requires: "GET /notes (q, kind, tag, project_id, personal, limit, offset) -> NotePage"
+        provider_guarantees: "GET /notes (q, kind, tag, project_id, personal, limit, offset) -> NotePage"
+    - id: notes_api_calls_backend_list_note_tags
+      from: notes_api.list_note_tags
+      to: backend.list_note_tags
+      contract:
+        consumer_requires: "GET /notes/tags -> string[]"
+        provider_guarantees: "GET /notes/tags -> string[]"
+    - id: notes_api_calls_backend_create_note
+      from: notes_api.create_note
+      to: backend.create_note
+      contract:
+        consumer_requires: "POST /notes (NoteCreate) -> Note"
+        provider_guarantees: "POST /notes (NoteCreate) -> Note"
+    - id: notes_api_calls_backend_update_note
+      from: notes_api.update_note
+      to: backend.update_note
+      contract:
+        consumer_requires: "PATCH /notes/{id} (NoteUpdate) -> Note"
+        provider_guarantees: "PATCH /notes/{id} (NoteUpdate) -> Note"
+    - id: notes_api_calls_backend_delete_note
+      from: notes_api.delete_note
+      to: backend.delete_note
+      contract:
+        consumer_requires: "DELETE /notes/{id} -> 204"
+        provider_guarantees: "DELETE /notes/{id} -> 204"

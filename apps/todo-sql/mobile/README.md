@@ -2,9 +2,9 @@
 
 An Android app (Expo SDK 58, React Native, TypeScript) on the [`todo-sql`](../README.md) backend. A bottom tab bar has
 **Tasks** (the signed-in user's personal tasks: list, add, edit, tick, delete, search, filter) and **Projects** (the
-user's projects with progress: find, view, create, edit, delete, by role). Project tasks, members, milestones, notes
-and contacts come in later changes (graph-store changes `app-graph__add-todo-sql-mobile`,
-`app-graph__add-todo-sql-mobile-task-edit`, `app-graph__add-todo-sql-mobile-projects`).
+user's projects with progress, members, milestones and their tasks, by role) and **Notes** (note, article, video, book,
+link: search, filter, read, add, edit, delete). Contacts come in a later change (graph-store changes `app-graph__add-todo-sql-mobile`,
+`app-graph__add-todo-sql-mobile-task-edit`, `-projects`, `-project-team`, `-project-tasks`, `-notes`).
 
 **The code is generated.** Everything in `src/` is written by `appgraph build` from the blueprint in
 [`../blueprint/mobile/`](../blueprint/mobile/); the tests in `tests/` are the hand-written acceptance suite. To change
@@ -113,6 +113,15 @@ bundle downloads. Keep both terminals running while you test (terminal 2 is need
 | 41 | Turn on **Assigned to me**; pick Done under the status choice; **Show done** | Only your tasks; only done ones; with no match "Nothing matches." and **Clear filters** resets |
 | 42 | As a **viewer** of a project (add yourself as viewer in the web app) open its Tasks | The list and a task's fields are readable; no Add task, no delete, no Save |
 | 43 | As a member whose role was changed to viewer in the web app, tick a task before reloading | The server's message is shown and the list reloads with read-only rows |
+| 44 | Open the **Notes** tab | "Notes: N", a search box, filters for kind, tag and scope, and the notes (kind, project or "Personal", tags, a short excerpt) |
+| 45 | Tap **Add note**, give a title, pick kind **link**, add a url and tags, **Create note** | Back on the list, the note shows as Personal |
+| 46 | Add a note with the project chosen under "Where" (only projects where you may write are offered) | It shows with the project's name; a blank title shows "A title is needed." |
+| 47 | Type in the search box; pick a kind, a tag, **Personal**, then a project | The list narrows each time; with no match "Nothing matches." |
+| 48 | With more than 20 notes (or add a few) tap **Load more** | The next notes are appended; the button goes away at the end |
+| 49 | Open a note with a url and tap **Open link** | The address opens in the phone's browser |
+| 50 | **Edit**, change the title and tags, **Save**; then **Edit** and **Cancel** | The saved note is shown; Cancel changes nothing |
+| 51 | **Delete note**, **Cancel**, then again and **Delete** | Nothing happens on Cancel; the note is gone and you are back on the list |
+| 52 | Open a project note written by someone else, as a member (not manager) | You can read it but there is no Edit or Delete note |
 
 Tasks you add or change should also appear in the web app under the same account.
 
@@ -146,7 +155,7 @@ then restart Expo. A **release build refuses `http://`**; use an `https://` addr
 
 The blueprint is split like the web frontend's: `app.graph.yaml` (entry) with the parts `shell.graph.yaml` (HTTP client,
 token storage, auth state, root layout, tab bar, screen header), `auth.graph.yaml`, `tasks.graph.yaml` and
-`projects.graph.yaml`, `team.graph.yaml`, `task_blocks.graph.yaml` (the pieces personal and project tasks share) and `project_tasks.graph.yaml` (a project's tasks: the formal, team side; personal tasks are the informal quick list). Each node names its file, its
+`projects.graph.yaml`, `team.graph.yaml`, `task_blocks.graph.yaml` (the pieces personal and project tasks share) and `project_tasks.graph.yaml` (a project's tasks: the formal, team side; personal tasks are the informal quick list) and `notes.graph.yaml` (the Notes tab). Each node names its file, its
 interface and a contract; a contract must state every visible text, role, label and route the tests check.
 
 ```bash
@@ -178,11 +187,12 @@ npm run build   # type check
 
 | Path | What it is |
 |---|---|
-| `src/app/` | Expo Router routes: `sign-in.tsx`, `_layout.tsx` (auth guard), `(tabs)/` (`_layout.tsx` tab bar, `index.tsx` personal tasks, `projects.tsx` projects), `task/[id].tsx` (edit a task), `project/[id].tsx` (a project), `project/new.tsx` (create), `project/[id]/tasks.tsx` (its tasks), `project/[id]/task/[taskId].tsx` and `new.tsx` (edit, add a project task) |
+| `src/app/` | Expo Router routes: `sign-in.tsx`, `_layout.tsx` (auth guard), `(tabs)/` (`_layout.tsx` tab bar, `index.tsx` personal tasks, `projects.tsx` projects, `notes.tsx` notes), `note/[id].tsx` (read, edit a note), `note/new.tsx` (add), `task/[id].tsx` (edit a task), `project/[id].tsx` (a project), `project/new.tsx` (create), `project/[id]/tasks.tsx` (its tasks), `project/[id]/task/[taskId].tsx` and `new.tsx` (edit, add a project task) |
 | `src/projectsApi.ts` | The project and progress calls, and the names of statuses and roles |
+| `src/notesApi.ts` | The note calls |
 | `src/teamApi.ts` | The member and milestone calls of a project |
 | `src/projectTasksApi.ts` | The task calls of one project |
-| `src/components/` | `TaskRow`, `TaskCoreFields`, `TaskFilters` (shared by personal and project tasks), `DueDateField`, `MemberList`, `MilestoneList`, `ProgressBar`, `ProjectForm`, `ProjectTaskFields`, `ScreenHeader` |
+| `src/components/` | `TaskRow`, `TaskCoreFields`, `TaskFilters` (shared by personal and project tasks), `DueDateField`, `MemberList`, `MilestoneList`, `ProgressBar`, `ProjectForm`, `ProjectTaskFields`, `ScreenHeader`, `NoteRow`, `NoteFields` |
 | `src/http.ts` | The HTTP client: bearer token, errors, 401 hook, the https rule |
 | `src/authApi.ts`, `src/tasksApi.ts` | The auth and task calls to the backend |
 | `src/labels.ts` | Status and priority names, the overdue rule |

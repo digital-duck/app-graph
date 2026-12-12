@@ -91,8 +91,8 @@ form:
         contract: |
           - renders nothing while status is 'loading'
           - a Stack with headerShown false, and exactly these routes: '(tabs)', 'task/[id]', 'project/[id]',
-            'project/new', 'project/[id]/tasks', 'project/[id]/task/[taskId]' and 'project/[id]/task/new' (all seven
-            inside one Stack.Protected with guard status === 'signedIn') and 'sign-in'
+            'project/new', 'project/[id]/tasks', 'project/[id]/task/[taskId]', 'project/[id]/task/new', 'note/[id]'
+            and 'note/new' (all nine inside one Stack.Protected with guard status === 'signedIn') and 'sign-in'
             (inside Stack.Protected with guard status !== 'signedIn'); declare no other route, so a signed-out user
             can never reach a signed-in screen
 
@@ -121,9 +121,10 @@ form:
         interface: |
           export default function TabsLayout(): JSX.Element
         contract: |
-          - a Tabs navigator from expo-router with screenOptions headerShown false and exactly two screens:
+          - a Tabs navigator from expo-router with screenOptions headerShown false and exactly three screens:
             'index' with title 'Tasks' and tabBarAccessibilityLabel 'Tasks tab', then 'projects' with title 'Projects'
-            and tabBarAccessibilityLabel 'Projects tab'; the first tab is 'index'
+            and tabBarAccessibilityLabel 'Projects tab', then 'notes' with title 'Notes' and tabBarAccessibilityLabel
+            'Notes tab'; the first tab is 'index'
           - no other screen is declared; later tabs are added by adding a route file and an entry here
 
 verification:
