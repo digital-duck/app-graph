@@ -395,6 +395,9 @@ Framework conventions:
   `src/app/task/[id].tsx` a nested dynamic route read with `useLocalSearchParams`). Every route file default-exports
   one component. Navigate with `useRouter`/`router.push`/`router.back` or `<Link>`; protect routes with
   `<Stack.Protected guard={...}>` in a layout. Otherwise (no `src/app/`), build one screen and add no router
+- Relative imports are computed from the node's own `file:` folder, counting every folder: a route group such as
+  `(tabs)` is a folder, so `src/app/(tabs)/x.tsx` reaches `src/projectsApi.ts` as `'../../projectsApi'` and
+  `src/app/x.tsx` reaches it as `'../projectsApi'`
 - A route file holds only that screen and its styles; shared state, API calls and helpers are modules under `src/`
   that the spec names, imported with relative paths; never put a non-route module in `src/app/`
 - Reload a list when its screen regains focus with `useFocusEffect` from `expo-router` (wrapped in `useCallback`),
