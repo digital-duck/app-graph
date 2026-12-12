@@ -11,6 +11,11 @@ jest.mock('@react-native-community/datetimepicker', () => ({ DateTimePickerAndro
 const row = (over = {}) => ({ id: 1, title: 'Buy milk', status: 'backlog' as const, priority: 2, due_date: null as string | null, ...over });
 const handlers = () => ({ onToggle: jest.fn(), onOpen: jest.fn(), onDelete: jest.fn() });
 
+const pick = async (dropdown: string, option: string) => {
+  await fireEvent.press(screen.getByRole('button', { name: dropdown }));
+  await fireEvent.press(screen.getByRole('radio', { name: option }));
+};
+
 describe('TaskRow', () => {
   test('shows title, priority and, when set, the due date', async () => {
     await render(<TaskRow task={row({ priority: 1, due_date: '2999-12-31' })} {...handlers()} />);
@@ -108,8 +113,10 @@ describe('TaskCoreFields', () => {
 describe('TaskFilters', () => {
   test('shows the status choice and the switch', async () => {
     await render(<TaskFilters status={undefined} onStatusChange={jest.fn()} showDone={false} onShowDoneChange={jest.fn()} />);
-    expect(screen.getByRole('radio', { name: 'All', selected: true })).toBeTruthy();
-    for (const name of ['Backlog', 'In progress', 'Done']) expect(screen.getByRole('radio', { name })).toBeTruthy();
+    expect(screen.getByText('Status: All ▾')).toBeTruthy();
+    expect(screen.queryByRole('radio', { name: 'Backlog' })).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: 'Status' }));
+    for (const name of ['All', 'Backlog', 'In progress', 'Done']) expect(screen.getByRole('radio', { name })).toBeTruthy();
     expect(screen.getByRole('checkbox', { name: 'Show done tasks', checked: false })).toBeTruthy();
   });
 
@@ -117,10 +124,10 @@ describe('TaskFilters', () => {
     const onStatusChange = jest.fn();
     const onShowDoneChange = jest.fn();
     await render(<TaskFilters status="done" onStatusChange={onStatusChange} showDone onShowDoneChange={onShowDoneChange} />);
-    expect(screen.getByRole('radio', { name: 'Done', selected: true })).toBeTruthy();
-    await fireEvent.press(screen.getByRole('radio', { name: 'In progress' }));
+    expect(screen.getByText('Status: Done ▾')).toBeTruthy();
+    await pick('Status', 'In progress');
     expect(onStatusChange).toHaveBeenLastCalledWith('in_progress');
-    await fireEvent.press(screen.getByRole('radio', { name: 'All' }));
+    await pick('Status', 'All');
     expect(onStatusChange).toHaveBeenLastCalledWith(undefined);
     await fireEvent.press(screen.getByRole('checkbox', { name: 'Show done tasks' }));
     expect(onShowDoneChange).toHaveBeenCalledWith(false);

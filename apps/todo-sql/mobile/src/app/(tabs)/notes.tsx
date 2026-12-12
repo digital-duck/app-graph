@@ -2,63 +2,75 @@ import { useCallback, useRef, useState } from 'react';
 import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { listNotes, listNoteTags, NOTE_KINDS } from '../../notesApi';
-import type { Note, NoteKind, NoteQuery } from '../../notesApi';
+import {
+  NOTE_KINDS,
+  listNoteTags,
+  listNotes,
+  type Note,
+  type NoteKind,
+  type NoteQuery,
+} from '../../notesApi';
+import { ApiError } from '../../http';
 import { NoteRow } from '../../components/NoteRow';
 import { ScreenHeader } from '../../components/ScreenHeader';
 import { SearchBox } from '../../components/SearchBox';
+import { Dropdown, type DropdownOption } from '../../components/Dropdown';
 import { TagFilter } from '../../components/ListFilters';
 
 const PAGE_SIZE = 20;
 
-function errorMessage(error: unknown): string {
+const KIND_OPTIONS: DropdownOption[] = [
+  { value: '', label: 'All' },
+  ...NOTE_KINDS.map((kind) => ({ value: kind, label: kind })),
+];
+
+function messageOf(error: unknown): string {
+  if (error instanceof ApiError) return error.message;
   return error instanceof Error ? error.message : String(error);
 }
 
-export default function Notes() {
+export default function Notes(): React.JSX.Element {
   const router = useRouter();
   const [search, setSearch] = useState('');
-  const [kind, setKind] = useState<NoteKind | null>(null);
+  const [kind, setKind] = useState('');
   const [tag, setTag] = useState<string | null>(null);
   const [tags, setTags] = useState<string[]>([]);
   const [notes, setNotes] = useState<Note[]>([]);
   const [total, setTotal] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const latestRequest = useRef(0);
+  const generation = useRef(0);
 
   const buildQuery = useCallback(
     (offset: number): NoteQuery => {
       const query: NoteQuery = { limit: PAGE_SIZE, offset };
-      if (search.length > 0) query.q = search;
-      if (kind !== null) query.kind = kind;
+      if (search !== '') query.q = search;
+      if (kind !== '') query.kind = kind as NoteKind;
       if (tag !== null) query.tag = tag;
       return query;
     },
     [search, kind, tag],
   );
 
-  const loadFirstPage = useCallback(() => {
-    const requestId = ++latestRequest.current;
+  const loadFirstPage = useCallback(async () => {
+    generation.current += 1;
+    const current = generation.current;
     listNoteTags().then(
-      (next) => {
-        if (requestId === latestRequest.current) setTags(next);
+      (result) => {
+        if (current === generation.current) setTags(result);
       },
-      () => undefined,
+      () => {},
     );
-    return listNotes(buildQuery(0)).then(
-      (page) => {
-        if (requestId !== latestRequest.current) return;
-        setNotes(page.items);
-        setTotal(page.total);
-        setError(null);
-      },
-      (failure: unknown) => {
-        if (requestId !== latestRequest.current) return;
-        setError(errorMessage(failure));
-      },
-    );
+    try {
+      const page = await listNotes(buildQuery(0));
+      if (current !== generation.current) return;
+      setNotes(page.items);
+      setTotal(page.total);
+      setError(null);
+    } catch (e) {
+      if (current !== generation.current) return;
+      setError(messageOf(e));
+    }
   }, [buildQuery]);
 
   useFocusEffect(
@@ -74,22 +86,20 @@ export default function Notes() {
   }, [loadFirstPage]);
 
   const loadMore = useCallback(async () => {
-    const requestId = latestRequest.current;
-    setLoadingMore(true);
+    const current = generation.current;
     try {
       const page = await listNotes(buildQuery(notes.length));
-      if (requestId !== latestRequest.current) return;
-      setNotes((current) => [...current, ...page.items]);
+      if (current !== generation.current) return;
+      setNotes((existing) => [...existing, ...page.items]);
       setTotal(page.total);
       setError(null);
-    } catch (failure) {
-      if (requestId === latestRequest.current) setError(errorMessage(failure));
-    } finally {
-      setLoadingMore(false);
+    } catch (e) {
+      if (current !== generation.current) return;
+      setError(messageOf(e));
     }
   }, [buildQuery, notes.length]);
 
-  const filtered = search.trim().length > 0 || kind !== null || tag !== null;
+  const filtered = search.trim() !== '' || kind !== '' || tag !== null;
 
   return (
     <SafeAreaView style={styles.screen}>
@@ -98,39 +108,18 @@ export default function Notes() {
         addLabel="Add note"
         onAdd={() => router.push('/note/new')}
       />
-      <View style={styles.controls}>
+      <View style={styles.filters}>
         <SearchBox value={search} onChangeText={setSearch} placeholder="Search notes" />
-        <View style={styles.kinds} accessibilityRole="radiogroup">
-          <Pressable
-            accessibilityRole="radio"
-            accessibilityLabel="Kind: all"
-            accessibilityState={{ selected: kind === null }}
-            onPress={() => setKind(null)}
-            style={[styles.chip, kind === null && styles.chipSelected]}
-          >
-            <Text style={[styles.chipText, kind === null && styles.chipTextSelected]}>
-              All kinds
-            </Text>
-          </Pressable>
-          {NOTE_KINDS.map((option) => (
-            <Pressable
-              key={option}
-              accessibilityRole="radio"
-              accessibilityLabel={`Kind: ${option}`}
-              accessibilityState={{ selected: kind === option }}
-              onPress={() => setKind(option)}
-              style={[styles.chip, kind === option && styles.chipSelected]}
-            >
-              <Text style={[styles.chipText, kind === option && styles.chipTextSelected]}>
-                {option}
-              </Text>
-            </Pressable>
-          ))}
+        <View style={styles.dropdownRow}>
+          <Dropdown label="Type" options={KIND_OPTIONS} value={kind} onChange={setKind} />
+          <TagFilter tags={tags} value={tag} onChange={setTag} />
         </View>
-        <TagFilter tags={tags} value={tag} onChange={setTag} />
-        <Text style={styles.count}>{`Notes: ${total}`}</Text>
-        {error !== null ? <Text style={styles.error}>{error}</Text> : null}
       </View>
+      <Text style={styles.total}>{`Notes: ${total}`}</Text>
+      {error !== null ? <Text style={styles.error}>{error}</Text> : null}
+      {notes.length === 0 && error === null ? (
+        <Text style={styles.empty}>{filtered ? 'Nothing matches.' : 'No notes yet.'}</Text>
+      ) : null}
       <FlatList
         testID="note-list"
         data={notes}
@@ -140,17 +129,11 @@ export default function Notes() {
         )}
         refreshing={refreshing}
         onRefresh={onRefresh}
-        ListEmptyComponent={
-          error === null ? (
-            <Text style={styles.empty}>{filtered ? 'Nothing matches.' : 'No notes yet.'}</Text>
-          ) : undefined
-        }
         ListFooterComponent={
           notes.length < total ? (
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Load more"
-              disabled={loadingMore}
               onPress={() => {
                 void loadMore();
               }}
@@ -170,57 +153,41 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: '#ffffff',
   },
-  controls: {
-    paddingHorizontal: 12,
-    gap: 6,
+  filters: {
+    paddingHorizontal: 16,
+    gap: 8,
   },
-  kinds: {
+  dropdownRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 6,
+    gap: 8,
   },
-  chip: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 12,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: '#9ca3af',
-    backgroundColor: '#ffffff',
-  },
-  chipSelected: {
-    backgroundColor: '#2563eb',
-    borderColor: '#2563eb',
-  },
-  chipText: {
+  total: {
+    paddingHorizontal: 16,
+    paddingVertical: 8,
     fontSize: 13,
-    color: '#374151',
-  },
-  chipTextSelected: {
-    color: '#ffffff',
-  },
-  count: {
-    fontSize: 13,
-    color: '#6b7280',
+    color: '#555555',
   },
   error: {
-    color: '#b91c1c',
-    fontSize: 14,
+    paddingHorizontal: 16,
+    paddingBottom: 8,
+    color: '#b00020',
   },
   empty: {
-    padding: 16,
-    textAlign: 'center',
-    color: '#6b7280',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    color: '#555555',
   },
   loadMore: {
-    margin: 12,
-    paddingVertical: 10,
-    alignItems: 'center',
+    alignSelf: 'center',
+    marginVertical: 12,
+    paddingVertical: 8,
+    paddingHorizontal: 16,
     borderRadius: 8,
-    borderWidth: 1,
-    borderColor: '#2563eb',
+    backgroundColor: '#2563eb',
   },
   loadMoreText: {
-    color: '#2563eb',
+    color: '#ffffff',
     fontWeight: '600',
   },
 });

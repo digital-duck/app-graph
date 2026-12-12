@@ -35,6 +35,11 @@ const open = async () => {
 };
 const lastQuery = () => api.listNotes.mock.calls.at(-1)?.[0];
 
+const pick = async (dropdown: string, option: string) => {
+  await fireEvent.press(screen.getByRole('button', { name: dropdown }));
+  await fireEvent.press(screen.getByRole('radio', { name: option }));
+};
+
 test('lists the notes with the total, kind and scope', async () => {
   await open();
   expect(await screen.findByText('Note 1')).toBeTruthy();
@@ -59,10 +64,11 @@ test('search asks again from the first page with q', async () => {
 
 test('kind filter and tag filter send their query', async () => {
   await open();
-  expect(screen.getByRole('radio', { name: 'Kind: all', selected: true })).toBeTruthy();
-  await fireEvent.press(screen.getByRole('radio', { name: 'Kind: book' }));
+  expect(screen.getByText('Type: All ▾')).toBeTruthy();
+  expect(screen.getByText('Tag: All tags ▾')).toBeTruthy();
+  await pick('Type', 'book');
   await waitFor(() => expect(lastQuery()).toMatchObject({ kind: 'book' }));
-  await fireEvent.press(screen.getByRole('radio', { name: 'Tag: rust' }));
+  await pick('Tag', 'rust');
   await waitFor(() => expect(lastQuery()).toMatchObject({ tag: 'rust' }));
   expect(screen.queryByRole('radio', { name: /^Scope:/ })).toBeNull();
 });
@@ -70,7 +76,7 @@ test('kind filter and tag filter send their query', async () => {
 test('a filter with no result says Nothing matches.', async () => {
   await open();
   api.listNotes.mockResolvedValue({ total: 0, items: [] });
-  await fireEvent.press(screen.getByRole('radio', { name: 'Kind: video' }));
+  await pick('Type', 'video');
   expect(await screen.findByText('Nothing matches.')).toBeTruthy();
 });
 
@@ -101,7 +107,7 @@ test('a failed tag list is ignored', async () => {
   api.listNoteTags.mockRejectedValue(new ApiError('x', 'x', 500));
   await open();
   expect(await screen.findByText('Note 1')).toBeTruthy();
-  expect(screen.queryByRole('radio', { name: 'Tag: rust' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Tag' })).toBeNull();
 });
 
 test('the list does not ask for projects (no scope choice)', async () => {

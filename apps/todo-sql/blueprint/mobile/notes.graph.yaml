@@ -121,7 +121,7 @@ form:
       kind: component
       file: src/app/(tabs)/notes.tsx
       defines: "The Notes tab: list, search, filter by kind and tag, load more"
-      composed_of: [react_native, expo_router, http_client, notes_api, note_row, list_filters, search_box, screen_header]
+      composed_of: [react_native, expo_router, http_client, notes_api, note_row, list_filters, search_box, dropdown, screen_header]
       tier: 7
       spec:
         interface: |
@@ -138,11 +138,11 @@ form:
             this screen never calls listProjects
           - search: a SearchBox (imported from '../../components/SearchBox') with placeholder 'Search notes'; typing
             requests the first page again with q set
-          - kind filter: a Pressable with accessibilityRole 'radio', accessibilityLabel 'Kind: all' and the text 'All
-            kinds' (selected at first), then one per NOTE_KINDS with accessibilityRole 'radio', accessibilityLabel
-            'Kind: <kind>' and the kind as text; accessibilityState {selected}; pressing one requests the first page again
-          - a TagFilter (from list_filters, imported from '../../components/ListFilters'; All tags selected at first); a
-            change requests the first page again; there is no scope choice
+          - type filter: one Dropdown (imported from '../../components/Dropdown') with label 'Type' and the options 'All'
+            (value ''), then one per NOTE_KINDS (value and label the kind); 'All' at first; choosing one requests the
+            first page again
+          - a TagFilter (from list_filters, imported from '../../components/ListFilters'; 'All tags' at first); a change
+            requests the first page again; there is no scope choice; the two Dropdowns share one wrapping row
           - a Text whose whole content is exactly 'Notes: <total>' (nothing added to it, and no accessibilityLabel or accessibilityHint); a FlatList with testID 'note-list' of the notes keyed by id, each a NoteRow
             whose onOpen navigates to the route 'note/<id>'
           - while fewer notes are shown than the total, a Pressable with accessibilityRole 'button', accessibilityLabel
@@ -155,7 +155,7 @@ form:
       kind: component
       file: src/app/note/[id].tsx
       defines: "Read one note, open its url, edit or delete it when the server allows"
-      composed_of: [react_native, expo_router, http_client, notes_api, note_fields]
+      composed_of: [react_native, expo_router, http_client, notes_api, note_fields, action_button]
       tier: 7
       spec:
         interface: |
@@ -165,8 +165,7 @@ form:
             '../../components/NoteFields')
           - the id comes from useLocalSearchParams; when the screen opens it calls getNote; a 404 shows the text 'Note not
             found.'; any other failure shows the error's full message as text; while loading only the Back button shows
-          - a Pressable with accessibilityRole 'button', accessibilityLabel 'Back' and the text 'Back' that calls
-            router.back()
+          - an ActionButton (imported from the components folder) with label 'Back' whose onPress calls router.back()
           - reading: a Text with accessibilityRole 'header' and the note's title; the texts 'Kind: <kind>', the project_name
             or 'Personal', 'By <author>' when author is not blank, 'Tags: <tags joined by ", ">' when it has tags, and the
             body as text; the whole content is in a ScrollView

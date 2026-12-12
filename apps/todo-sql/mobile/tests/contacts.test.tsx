@@ -35,6 +35,11 @@ const open = async () => {
 };
 const lastQuery = () => api.listContacts.mock.calls.at(-1)?.[0];
 
+const pick = async (dropdown: string, option: string) => {
+  await fireEvent.press(screen.getByRole('button', { name: dropdown }));
+  await fireEvent.press(screen.getByRole('radio', { name: option }));
+};
+
 test('lists the contacts with the total, kind and scope', async () => {
   await open();
   expect(await screen.findByText('Contact 1')).toBeTruthy();
@@ -59,10 +64,11 @@ test('search asks again from the first page with q', async () => {
 
 test('kind filter and tag filter send their query', async () => {
   await open();
-  expect(screen.getByRole('radio', { name: 'Kind: all', selected: true })).toBeTruthy();
-  await fireEvent.press(screen.getByRole('radio', { name: 'Kind: organisation' }));
+  expect(screen.getByText('Type: All ▾')).toBeTruthy();
+  expect(screen.getByText('Tag: All tags ▾')).toBeTruthy();
+  await pick('Type', 'organisation');
   await waitFor(() => expect(lastQuery()).toMatchObject({ kind: 'organisation' }));
-  await fireEvent.press(screen.getByRole('radio', { name: 'Tag: vip' }));
+  await pick('Tag', 'vip');
   await waitFor(() => expect(lastQuery()).toMatchObject({ tag: 'vip' }));
   expect(screen.queryByRole('radio', { name: /^Scope:/ })).toBeNull();
 });
@@ -70,7 +76,7 @@ test('kind filter and tag filter send their query', async () => {
 test('a filter with no result says Nothing matches.', async () => {
   await open();
   api.listContacts.mockResolvedValue({ total: 0, items: [] });
-  await fireEvent.press(screen.getByRole('radio', { name: 'Kind: organisation' }));
+  await pick('Type', 'organisation');
   expect(await screen.findByText('Nothing matches.')).toBeTruthy();
 });
 
@@ -100,7 +106,7 @@ test('a failed tag list is ignored', async () => {
   api.listContactTags.mockRejectedValue(new ApiError('x', 'x', 500));
   await open();
   expect(await screen.findByText('Contact 1')).toBeTruthy();
-  expect(screen.queryByRole('radio', { name: 'Tag: vip' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Tag' })).toBeNull();
 });
 
 test('the list does not ask for projects (no scope choice)', async () => {

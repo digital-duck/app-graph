@@ -37,6 +37,11 @@ const confirm = (label: string) => {
   return spy;
 };
 
+const pick = async (dropdown: string, option: string) => {
+  await fireEvent.press(screen.getByRole('button', { name: dropdown }));
+  await fireEvent.press(screen.getByRole('radio', { name: option }));
+};
+
 test('lists the personal tasks with title, priority and due date, and hides done ones', async () => {
   mocked.listPersonalTasks.mockResolvedValue([task(1, 'Buy milk', 'backlog', '2999-12-31'), task(2, 'Done thing', 'done')]);
   await open();
@@ -166,8 +171,6 @@ test('Logoff returns to the sign-in screen', async () => {
   expect(storage.clearToken).toHaveBeenCalled();
 });
 
-const radio = (name: string) => screen.getByRole('radio', { name });
-
 test('done tasks stay hidden after marking one done, until Show done tasks is on', async () => {
   mocked.setTaskStatus.mockImplementation(async (id, status) => task(id, 'Buy milk', status));
   await open();
@@ -181,7 +184,7 @@ test('the Done status filter shows done tasks without Show done tasks', async ()
   mocked.listPersonalTasks.mockImplementation(async (query) =>
     query?.status === 'done' ? [task(2, 'Done thing', 'done')] : [task(1, 'Buy milk')]);
   await open();
-  await fireEvent.press(radio('Done'));
+  await pick('Status', 'Done');
   expect(await screen.findByText('Done thing')).toBeTruthy();
   expect(mocked.listPersonalTasks).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'done' }));
 });
@@ -189,11 +192,11 @@ test('the Done status filter shows done tasks without Show done tasks', async ()
 test('the status filter asks the server and shows which status is chosen', async () => {
   await open();
   await screen.findByText('Buy milk');
-  expect(screen.getByRole('radio', { name: 'All', selected: true })).toBeTruthy();
-  await fireEvent.press(radio('In progress'));
+  expect(screen.getByText('Status: All ▾')).toBeTruthy();
+  await pick('Status', 'In progress');
   await waitFor(() => expect(mocked.listPersonalTasks).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'in_progress' })));
-  expect(screen.getByRole('radio', { name: 'In progress', selected: true })).toBeTruthy();
-  await fireEvent.press(radio('All'));
+  expect(screen.getByText('Status: In progress ▾')).toBeTruthy();
+  await pick('Status', 'All');
   await waitFor(() => expect(mocked.listPersonalTasks.mock.lastCall?.[0]?.status).toBeUndefined());
 });
 
@@ -225,7 +228,7 @@ test('nothing matches: says so and Clear filters resets the search and the statu
   await fireEvent.press(screen.getByRole('button', { name: 'Clear filters' }));
   expect(await screen.findByText('Buy milk')).toBeTruthy();
   expect(screen.getByPlaceholderText('Search tasks').props.value).toBe('');
-  expect(screen.getByRole('radio', { name: 'All', selected: true })).toBeTruthy();
+  expect(screen.getByText('Status: All ▾')).toBeTruthy();
 });
 
 test('only done tasks exist: says finished ones are hidden', async () => {
@@ -254,7 +257,7 @@ test('an older response that arrives late is ignored', async () => {
   mocked.listPersonalTasks.mockResolvedValue([task(2, 'Newer')]);
   await renderRouter('./src/app');
   await screen.findByText('My tasks');
-  await fireEvent.press(radio('Backlog'));
+  await pick('Status', 'Backlog');
   expect(await screen.findByText('Newer')).toBeTruthy();
   await act(async () => release([task(1, 'Older')]));
   expect(screen.queryByText('Older')).toBeNull();

@@ -121,7 +121,7 @@ form:
       kind: component
       file: src/app/(tabs)/projects.tsx
       defines: "The Projects tab: the user's projects with progress, search and filters"
-      composed_of: [react_native, expo_router, screen_header, projects_api, progress_bar, http_client, search_box]
+      composed_of: [react_native, expo_router, screen_header, projects_api, progress_bar, http_client, search_box, dropdown]
       tier: 6
       spec:
         interface: |
@@ -133,10 +133,11 @@ form:
             navigates to the route 'project/new' (the header draws the + control; this screen has no other add button)
           - filters, applied as they change to the loaded list (no new request): a SearchBox (imported from
             '../../components/SearchBox') with placeholder 'Search projects' (a project matches when its name and description
-            together contain every word, ignoring case); status Pressables with accessibilityRole 'radio' labelled
-            'Any status' and the PROJECT_STATUS_NAMES names; role Pressables with accessibilityRole 'radio' labelled
-            'Any role' and the ROLE_NAMES names; all with accessibilityState {selected}, 'Any status' and 'Any role'
-            selected at first; a Pressable with accessibilityRole 'checkbox', accessibilityLabel 'Overdue only',
+            together contain every word, ignoring case); a Dropdown (imported from '../../components/Dropdown')
+            with label 'Status' and the options 'Any' (value ''), then the PROJECT_STATUS_NAMES names; a second Dropdown
+            with label 'Role' and the options 'Any' (value ''), then the ROLE_NAMES names; both show 'Any' at first; the two
+            Dropdowns, the checkbox and the search box take as little height as they can (the Dropdowns and the checkbox
+            share one wrapping row); a Pressable with accessibilityRole 'checkbox', accessibilityLabel 'Overdue only',
             accessibilityState {checked} and the text 'Overdue only', off at first (it keeps projects whose progress
             shows at least one overdue task)
           - the text '1 project' or '<n> projects' counting the projects shown
@@ -158,7 +159,7 @@ form:
       kind: component
       file: src/app/project/[id].tsx
       defines: "One project: its fields, progress, edit for owner and manager, delete for owner"
-      composed_of: [react_native, expo_router, projects_api, progress_bar, project_form, member_list, milestone_list, http_client]
+      composed_of: [react_native, expo_router, projects_api, progress_bar, project_form, member_list, milestone_list, http_client, action_button]
       tier: 6
       spec:
         interface: |
@@ -166,8 +167,7 @@ form:
         contract: |
           - the id comes from useLocalSearchParams; when the screen opens it calls getProject and listProjectProgress (a
             failure of the progress call is ignored)
-          - a Pressable with accessibilityRole 'button', accessibilityLabel 'Back' and the text 'Back' that calls
-            router.back()
+          - an ActionButton (imported from the components folder) with label 'Back' whose onPress calls router.back()
           - while it loads, nothing but Back is shown; an ApiError with status 404 shows the text 'Project not found.';
             any other failure shows the error's full message as text
           - shows the name as a Text with accessibilityRole 'header', the status name, the description when not empty,
@@ -186,8 +186,7 @@ form:
             'cancel'), Delete (style 'destructive')]); only Delete calls deleteProject(id), then router.replace('/projects');
             a 404 from the delete also does router.replace('/projects'); another failure shows the error's full message
           - for member and viewer no Edit project and no Delete project control is rendered
-          - a Pressable with accessibilityRole 'button', accessibilityLabel and text 'Tasks' (every role) that navigates to
-            the route 'project/<id>/tasks'; it is not shown while the edit form is shown
+          - an ActionButton with label 'Tasks' (every role) whose onPress navigates to the route 'project/<id>/tasks'; it is not shown while the edit form is shown
           - below the fields (and not while the edit form is shown) it renders MemberList and MilestoneList, each with
             projectId the project's id and role the project's role; they load and fail on their own, so a failure in one
             does not hide the fields

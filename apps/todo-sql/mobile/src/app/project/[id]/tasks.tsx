@@ -1,205 +1,180 @@
-import { useCallback, useRef, useState } from 'react'
-import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native'
-import { SafeAreaView } from 'react-native-safe-area-context'
-import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
-import { ApiError } from '../../../http'
-import { getProject, type Project } from '../../../projectsApi'
-import { listMilestones, type Milestone } from '../../../teamApi'
+import { useCallback, useRef, useState } from 'react';
+import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import { ActionButton } from '../../../components/ActionButton';
+import { TaskFilters } from '../../../components/TaskFilters';
+import { TaskRow } from '../../../components/TaskRow';
+import type { RowTask } from '../../../components/TaskRow';
+import { ApiError } from '../../../http';
+import { priorityName } from '../../../labels';
+import { getProject } from '../../../projectsApi';
+import type { Project } from '../../../projectsApi';
 import {
   deleteProjectTask,
   listProjectTasks,
   updateProjectTask,
-  type ProjectTask,
-} from '../../../projectTasksApi'
-import type { TaskStatus } from '../../../tasksApi'
-import { STATUS_NAMES } from '../../../labels'
-import { TaskRow, type RowTask } from '../../../components/TaskRow'
-import { TaskFilters } from '../../../components/TaskFilters'
+} from '../../../projectTasksApi';
+import type { ProjectTask } from '../../../projectTasksApi';
+import { listMilestones } from '../../../teamApi';
+import type { TaskStatus } from '../../../tasksApi';
 
 function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
+  return error instanceof Error ? error.message : String(error);
 }
 
-function statusOf(error: unknown): number | undefined {
-  return error instanceof ApiError ? error.status : undefined
-}
+export default function ProjectTasks() {
+  const router = useRouter();
+  const params = useLocalSearchParams<{ id: string }>();
+  const rawId = Array.isArray(params.id) ? params.id[0] : params.id;
+  const projectId = Number(rawId);
 
-export default function ProjectTasks(): React.JSX.Element {
-  const router = useRouter()
-  const { id } = useLocalSearchParams<{ id: string }>()
-  const projectId = Number(id)
-
-  const [project, setProject] = useState<Project | null>(null)
-  const [milestones, setMilestones] = useState<Milestone[]>([])
-  const [tasks, setTasks] = useState<ProjectTask[]>([])
-  const [error, setError] = useState<string | null>(null)
-  const [notFound, setNotFound] = useState(false)
-  const [loaded, setLoaded] = useState(false)
-  const [refreshing, setRefreshing] = useState(false)
-  const [status, setStatus] = useState<TaskStatus | undefined>(undefined)
-  const [showDone, setShowDone] = useState(false)
-  const [mine, setMine] = useState(false)
-  const latestRequest = useRef(0)
+  const [project, setProject] = useState<Project | null>(null);
+  const [milestoneNames, setMilestoneNames] = useState<Record<number, string>>({});
+  const [tasks, setTasks] = useState<ProjectTask[]>([]);
+  const [loaded, setLoaded] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [mine, setMine] = useState(false);
+  const [status, setStatus] = useState<TaskStatus | undefined>(undefined);
+  const [showDone, setShowDone] = useState(false);
+  const latestLoad = useRef(0);
 
   const load = useCallback(async () => {
-    const requestId = ++latestRequest.current
+    const ticket = ++latestLoad.current;
+    const milestonesPromise = listMilestones(projectId).then(
+      (list) => list,
+      () => null,
+    );
     try {
-      const [loadedProject, loadedMilestones, loadedTasks] = await Promise.all([
+      const [loadedProject, loadedTasks, milestones] = await Promise.all([
         getProject(projectId),
-        listMilestones(projectId).catch((): Milestone[] => []),
         listProjectTasks(projectId, { mine }),
-      ])
-      if (requestId !== latestRequest.current) return
-      setProject(loadedProject)
-      setMilestones(loadedMilestones)
-      setTasks(loadedTasks)
-      setNotFound(false)
-      setError(null)
-    } catch (failure) {
-      if (requestId !== latestRequest.current) return
-      if (statusOf(failure) === 404) {
-        setNotFound(true)
-        setError(null)
+        milestonesPromise,
+      ]);
+      if (ticket !== latestLoad.current) return;
+      setProject(loadedProject);
+      setTasks(loadedTasks);
+      if (milestones) {
+        const names: Record<number, string> = {};
+        milestones.forEach((m) => {
+          names[m.id] = m.name;
+        });
+        setMilestoneNames(names);
+      }
+      setLoadError(null);
+    } catch (error) {
+      if (ticket !== latestLoad.current) return;
+      if (error instanceof ApiError && error.status === 404) {
+        setProject(null);
+        setLoadError('Project not found.');
       } else {
-        setNotFound(false)
-        setError(messageOf(failure))
+        setLoadError(messageOf(error));
       }
     } finally {
-      if (requestId === latestRequest.current) setLoaded(true)
+      if (ticket === latestLoad.current) setLoaded(true);
     }
-  }, [projectId, mine])
+  }, [projectId, mine]);
 
   useFocusEffect(
     useCallback(() => {
-      void load()
+      void load();
     }, [load]),
-  )
+  );
 
   const onRefresh = async () => {
-    setRefreshing(true)
-    await load()
-    setRefreshing(false)
-  }
+    setRefreshing(true);
+    await load();
+    setRefreshing(false);
+  };
 
-  const removeFromList = (taskId: number) => {
-    setTasks((current) => current.filter((task) => task.id !== taskId))
-  }
-
-  const handleMutationFailure = (failure: unknown, taskId: number) => {
-    const code = statusOf(failure)
-    if (code === 404) {
-      removeFromList(taskId)
-      return
+  const handleFailure = async (error: unknown, task: RowTask) => {
+    if (error instanceof ApiError && error.status === 404) {
+      setTasks((current) => current.filter((t) => t.id !== task.id));
+      return;
     }
-    if (code === 403 && failure instanceof ApiError) {
-      const detail = failure.detail
-      void load().then(() => setError(detail))
-      return
+    if (error instanceof ApiError && error.status === 403) {
+      setActionError(error.detail);
+      await load();
+      return;
     }
-    setError(messageOf(failure))
-  }
+    setActionError(messageOf(error));
+  };
 
-  const onToggle = async (task: RowTask) => {
-    const next: TaskStatus = task.status === 'done' ? 'backlog' : 'done'
+  const toggle = async (task: RowTask) => {
+    setActionError(null);
     try {
-      const updated = await updateProjectTask(projectId, task.id, { status: next })
-      setError(null)
-      setTasks((current) => current.map((item) => (item.id === task.id ? updated : item)))
-    } catch (failure) {
-      handleMutationFailure(failure, task.id)
+      const updated = await updateProjectTask(projectId, task.id, {
+        status: task.status === 'done' ? 'backlog' : 'done',
+      });
+      setTasks((current) => current.map((t) => (t.id === updated.id ? updated : t)));
+    } catch (error) {
+      await handleFailure(error, task);
     }
-  }
+  };
 
-  const onDelete = async (task: RowTask) => {
+  const remove = async (task: RowTask) => {
+    setActionError(null);
     try {
-      await deleteProjectTask(projectId, task.id)
-      setError(null)
-      removeFromList(task.id)
-    } catch (failure) {
-      handleMutationFailure(failure, task.id)
+      await deleteProjectTask(projectId, task.id);
+      setTasks((current) => current.filter((t) => t.id !== task.id));
+    } catch (error) {
+      await handleFailure(error, task);
     }
-  }
+  };
+
+  const changeMine = () => {
+    setActionError(null);
+    setMine((current) => !current);
+  };
 
   const clearFilters = () => {
-    setStatus(undefined)
-    setShowDone(false)
-    setMine(false)
-  }
+    setStatus(undefined);
+    setShowDone(false);
+    setMine(false);
+  };
 
-  const role = project?.role
-  const canAdd = role === 'owner' || role === 'manager' || role === 'member'
-  const readOnly = role === 'viewer'
-  const filterApplied = status !== undefined || showDone || mine
+  const role = project?.role;
+  const canAdd = role === 'owner' || role === 'manager' || role === 'member';
+  const readOnly = role === 'viewer';
+  const filterApplied = status !== undefined || showDone || mine;
+  const errorText = actionError ?? loadError;
 
-  const visibleTasks = tasks.filter((task) => {
-    if (status !== undefined && task.status !== status) return false
-    if (task.status === 'done' && !showDone && status !== 'done') return false
-    return true
-  })
+  const visible = tasks.filter((task) => {
+    if (status !== undefined && task.status !== status) return false;
+    if (!showDone && status !== 'done' && task.status === 'done') return false;
+    return true;
+  });
 
-  const milestoneName = (milestoneId: number | null): string | undefined =>
-    milestoneId === null
-      ? undefined
-      : milestones.find((milestone) => milestone.id === milestoneId)?.name
-
-  const renderItem = ({ item }: { item: ProjectTask }) => {
-    const milestone = milestoneName(item.milestone_id)
-    return (
-      <TaskRow
-        task={item}
-        readOnly={readOnly}
-        onToggle={onToggle}
-        onOpen={(task) => router.push(`/project/${projectId}/task/${task.id}`)}
-        onDelete={onDelete}
-        extra={
-          <View>
-            <Text style={styles.meta}>{`Status: ${STATUS_NAMES[item.status]}`}</Text>
-            {item.assignee_email ? (
-              <Text style={styles.meta}>{`Assigned to ${item.assignee_email}`}</Text>
-            ) : null}
-            {milestone ? <Text style={styles.meta}>{`Milestone ${milestone}`}</Text> : null}
-            {item.tags.length > 0 ? (
-              <Text style={styles.meta}>{`Tags: ${item.tags.join(', ')}`}</Text>
-            ) : null}
-            {item.blocked ? <Text style={styles.blocked}>Blocked</Text> : null}
-          </View>
-        }
-      />
-    )
-  }
-
-  const empty =
-    loaded && !error ? (
-      filterApplied ? (
+  const renderEmpty = () => {
+    if (!loaded || errorText) return null;
+    if (filterApplied) {
+      return (
         <View style={styles.empty}>
-          <Text>Nothing matches.</Text>
+          <Text style={styles.emptyText}>Nothing matches.</Text>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Clear filters"
             onPress={clearFilters}
-            style={styles.button}
+            style={styles.clear}
           >
-            <Text style={styles.buttonText}>Clear filters</Text>
+            <Text style={styles.clearText}>Clear filters</Text>
           </Pressable>
         </View>
-      ) : (
-        <View style={styles.empty}>
-          <Text>No tasks in this project yet.</Text>
-        </View>
-      )
-    ) : undefined
+      );
+    }
+    return (
+      <View style={styles.empty}>
+        <Text style={styles.emptyText}>No tasks in this project yet.</Text>
+      </View>
+    );
+  };
 
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView style={styles.screen}>
       <View style={styles.header}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Back"
-          onPress={() => router.back()}
-          style={styles.button}
-        >
-          <Text style={styles.buttonText}>Back</Text>
-        </Pressable>
+        <ActionButton label="Back" onPress={() => router.back()} />
         <Text accessibilityRole="header" style={styles.title}>
           Project tasks
         </Text>
@@ -209,79 +184,109 @@ export default function ProjectTasks(): React.JSX.Element {
             accessibilityRole="button"
             accessibilityLabel="Add task"
             onPress={() => router.push(`/project/${projectId}/task/new`)}
-            style={styles.button}
+            style={styles.add}
           >
-            <Text style={styles.buttonText}>Add task</Text>
+            <Text style={styles.addText}>Add task</Text>
           </Pressable>
         ) : null}
       </View>
-      {notFound ? (
-        <Text style={styles.message}>Project not found.</Text>
-      ) : (
-        <>
-          <TaskFilters
-            status={status}
-            onStatusChange={setStatus}
-            showDone={showDone}
-            onShowDoneChange={setShowDone}
-          >
-            <Pressable
-              accessibilityRole="checkbox"
-              accessibilityLabel="Assigned to me"
-              accessibilityState={{ checked: mine }}
-              onPress={() => setMine((current) => !current)}
-              style={styles.mineToggle}
-            >
-              <View style={[styles.box, mine && styles.boxChecked]}>
-                {mine ? <Text style={styles.tick}>✓</Text> : null}
-              </View>
-              <Text>Assigned to me</Text>
-            </Pressable>
-          </TaskFilters>
-          {error ? <Text style={styles.error}>{error}</Text> : null}
-          <FlatList
-            testID="project-task-list"
-            data={visibleTasks}
-            keyExtractor={(task) => String(task.id)}
-            renderItem={renderItem}
-            refreshing={refreshing}
-            onRefresh={onRefresh}
-            ListEmptyComponent={empty}
-          />
-        </>
-      )}
+      <TaskFilters
+        status={status}
+        onStatusChange={setStatus}
+        showDone={showDone}
+        onShowDoneChange={setShowDone}
+      >
+        <Pressable
+          accessibilityRole="checkbox"
+          accessibilityLabel="Assigned to me"
+          accessibilityState={{ checked: mine }}
+          onPress={changeMine}
+          style={styles.mine}
+        >
+          <View style={[styles.box, mine && styles.boxChecked]}>
+            {mine ? <Text style={styles.tick}>✓</Text> : null}
+          </View>
+          <Text style={styles.mineText}>Assigned to me</Text>
+        </Pressable>
+      </TaskFilters>
+      {errorText ? <Text style={styles.error}>{errorText}</Text> : null}
+      <FlatList
+        testID="project-task-list"
+        data={visible}
+        keyExtractor={(task) => String(task.id)}
+        refreshing={refreshing}
+        onRefresh={onRefresh}
+        ListEmptyComponent={renderEmpty}
+        renderItem={({ item }) => {
+          const milestoneName =
+            item.milestone_id !== null ? milestoneNames[item.milestone_id] : undefined;
+          const extra = (
+            <View>
+              <Text style={styles.meta}>{`Priority ${priorityName(item.priority)}`}</Text>
+              {item.assignee_email ? (
+                <Text style={styles.meta}>{`Assigned to ${item.assignee_email}`}</Text>
+              ) : null}
+              {milestoneName ? <Text style={styles.meta}>{`Milestone ${milestoneName}`}</Text> : null}
+              {item.tags.length > 0 ? (
+                <Text style={styles.meta}>{`Tags: ${item.tags.join(', ')}`}</Text>
+              ) : null}
+              {item.blocked ? <Text style={styles.blocked}>Blocked</Text> : null}
+            </View>
+          );
+          return (
+            <TaskRow
+              task={item}
+              readOnly={readOnly}
+              extra={extra}
+              onOpen={(task) => router.push(`/project/${projectId}/task/${task.id}`)}
+              onToggle={toggle}
+              onDelete={remove}
+            />
+          );
+        }}
+      />
     </SafeAreaView>
-  )
+  );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#fff' },
-  header: { paddingHorizontal: 16, paddingVertical: 8, gap: 6, alignItems: 'flex-start' },
-  title: { fontSize: 22, fontWeight: '700' },
-  projectName: { fontSize: 16, color: '#374151' },
-  button: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 6,
-    backgroundColor: '#2563eb',
+  screen: { flex: 1, backgroundColor: '#ffffff' },
+  header: { paddingHorizontal: 12, paddingTop: 8, gap: 8 },
+  title: { fontSize: 22, fontWeight: 'bold' },
+  projectName: { fontSize: 16, color: '#444444' },
+  add: {
+    alignSelf: 'flex-start',
+    backgroundColor: '#16a34a',
+    borderRadius: 8,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
   },
-  buttonText: { color: '#fff', fontWeight: '600' },
-  mineToggle: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 4 },
+  addText: { color: '#ffffff', fontWeight: 'bold' },
+  mine: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 6 },
   box: {
-    width: 22,
-    height: 22,
-    borderRadius: 4,
+    width: 20,
+    height: 20,
     borderWidth: 1,
-    borderColor: '#9ca3af',
+    borderColor: '#9a9a9a',
+    borderRadius: 4,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#fff',
+    backgroundColor: '#ffffff',
   },
-  boxChecked: { backgroundColor: '#2563eb', borderColor: '#2563eb' },
-  tick: { color: '#fff', fontSize: 14, fontWeight: '700' },
-  meta: { fontSize: 13, color: '#555', marginTop: 2 },
-  blocked: { fontSize: 13, color: '#c00', marginTop: 2 },
-  error: { color: '#c00', paddingHorizontal: 16, paddingVertical: 8 },
-  message: { paddingHorizontal: 16, paddingVertical: 12 },
-  empty: { padding: 16, alignItems: 'flex-start', gap: 8 },
-})
+  boxChecked: { backgroundColor: '#1a56db', borderColor: '#1a56db' },
+  tick: { color: '#ffffff', fontSize: 14, lineHeight: 16 },
+  mineText: { fontSize: 14, color: '#222222' },
+  error: { color: '#c00000', paddingHorizontal: 12, paddingVertical: 6 },
+  meta: { fontSize: 13, color: '#555555', marginTop: 2 },
+  blocked: { fontSize: 13, color: '#c00000', fontWeight: '600', marginTop: 2 },
+  empty: { padding: 24, alignItems: 'center', gap: 12 },
+  emptyText: { fontSize: 16, color: '#555555' },
+  clear: {
+    borderWidth: 1,
+    borderColor: '#2563eb',
+    borderRadius: 8,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+  },
+  clearText: { color: '#2563eb', fontWeight: '600' },
+});

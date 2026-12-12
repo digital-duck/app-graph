@@ -1,20 +1,26 @@
-import type { ReactNode } from 'react'
-import { Pressable, StyleSheet, Text, View } from 'react-native'
-import type { TaskStatus } from '../tasksApi'
-import { STATUSES, STATUS_NAMES } from '../labels'
+import type { ReactNode } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import type { TaskStatus } from '../tasksApi';
+import { STATUSES, STATUS_NAMES } from '../labels';
+import { Dropdown } from './Dropdown';
+import type { DropdownOption } from './Dropdown';
 
 type TaskFiltersProps = {
-  status: TaskStatus | undefined
-  onStatusChange: (status: TaskStatus | undefined) => void
-  showDone: boolean
-  onShowDoneChange: (showDone: boolean) => void
-  children?: ReactNode
-}
+  status: TaskStatus | undefined;
+  onStatusChange: (status: TaskStatus | undefined) => void;
+  showDone: boolean;
+  onShowDoneChange: (showDone: boolean) => void;
+  children?: ReactNode;
+};
 
-const OPTIONS: { label: string; value: TaskStatus | undefined }[] = [
-  { label: 'All', value: undefined },
-  ...STATUSES.map((value) => ({ label: STATUS_NAMES[value], value })),
-]
+const STATUS_OPTIONS: DropdownOption[] = [
+  { value: '', label: 'All' },
+  ...STATUSES.map((value) => ({ value, label: STATUS_NAMES[value] })),
+];
+
+function toStatus(value: string): TaskStatus | undefined {
+  return STATUSES.find((candidate) => candidate === value);
+}
 
 export function TaskFilters({
   status,
@@ -22,28 +28,15 @@ export function TaskFilters({
   showDone,
   onShowDoneChange,
   children,
-}: TaskFiltersProps): React.JSX.Element {
+}: TaskFiltersProps) {
   return (
-    <View style={styles.container}>
-      <View style={styles.row} accessibilityRole="radiogroup">
-        {OPTIONS.map((option) => {
-          const selected = option.value === status
-          return (
-            <Pressable
-              key={option.label}
-              accessibilityRole="radio"
-              accessibilityLabel={option.label}
-              accessibilityState={{ selected }}
-              onPress={() => onStatusChange(option.value)}
-              style={[styles.chip, selected && styles.chipSelected]}
-            >
-              <Text style={[styles.chipText, selected && styles.chipTextSelected]}>
-                {option.label}
-              </Text>
-            </Pressable>
-          )
-        })}
-      </View>
+    <View style={styles.row}>
+      <Dropdown
+        label="Status"
+        options={STATUS_OPTIONS}
+        value={status ?? ''}
+        onChange={(value) => onStatusChange(toStatus(value))}
+      />
       <Pressable
         accessibilityRole="checkbox"
         accessibilityLabel="Show done tasks"
@@ -52,73 +45,51 @@ export function TaskFilters({
         style={styles.checkbox}
       >
         <View style={[styles.box, showDone && styles.boxChecked]}>
-          {showDone ? <Text style={styles.tick}>✓</Text> : null}
+          {showDone && <Text style={styles.tick}>✓</Text>}
         </View>
         <Text style={styles.checkboxText}>Show done</Text>
       </Pressable>
       {children}
     </View>
-  )
+  );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    gap: 8,
-  },
   row: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 8,
-  },
-  chip: {
+    alignItems: 'center',
+    gap: 12,
+    paddingVertical: 8,
     paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: '#9ca3af',
-    backgroundColor: '#ffffff',
-  },
-  chipSelected: {
-    backgroundColor: '#2563eb',
-    borderColor: '#2563eb',
-  },
-  chipText: {
-    color: '#374151',
-    fontSize: 14,
-  },
-  chipTextSelected: {
-    color: '#ffffff',
-    fontWeight: '600',
   },
   checkbox: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    paddingVertical: 4,
+    gap: 6,
+    paddingVertical: 6,
   },
   box: {
-    width: 22,
-    height: 22,
-    borderRadius: 4,
+    width: 20,
+    height: 20,
     borderWidth: 1,
-    borderColor: '#9ca3af',
+    borderColor: '#9a9a9a',
+    borderRadius: 4,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: '#ffffff',
   },
   boxChecked: {
-    backgroundColor: '#2563eb',
-    borderColor: '#2563eb',
+    backgroundColor: '#1a56db',
+    borderColor: '#1a56db',
   },
   tick: {
     color: '#ffffff',
     fontSize: 14,
-    fontWeight: '700',
+    lineHeight: 16,
   },
   checkboxText: {
     fontSize: 14,
-    color: '#374151',
+    color: '#222222',
   },
-})
+});

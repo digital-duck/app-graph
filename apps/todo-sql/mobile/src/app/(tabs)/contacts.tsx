@@ -4,61 +4,70 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect, useRouter } from 'expo-router';
 import {
   CONTACT_KINDS,
-  listContactTags,
   listContacts,
+  listContactTags,
   type Contact,
   type ContactKind,
-  type ContactQuery,
 } from '../../contactsApi';
 import { ContactRow } from '../../components/ContactRow';
+import { Dropdown, type DropdownOption } from '../../components/Dropdown';
 import { TagFilter } from '../../components/ListFilters';
 import { ScreenHeader } from '../../components/ScreenHeader';
-import SearchBox from '../../components/SearchBox';
+import { SearchBox } from '../../components/SearchBox';
 
 const PAGE_SIZE = 20;
+
+const KIND_OPTIONS: DropdownOption[] = [
+  { value: '', label: 'All' },
+  ...CONTACT_KINDS.map((kind) => ({ value: kind, label: kind })),
+];
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
 
 export default function Contacts() {
   const router = useRouter();
   const [search, setSearch] = useState('');
-  const [kind, setKind] = useState<ContactKind | null>(null);
+  const [kind, setKind] = useState('');
   const [tag, setTag] = useState<string | null>(null);
   const [tags, setTags] = useState<string[]>([]);
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [total, setTotal] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
-  const latestRequest = useRef(0);
+  const requestId = useRef(0);
 
   const buildQuery = useCallback(
-    (offset: number): ContactQuery => {
-      const query: ContactQuery = { limit: PAGE_SIZE, offset };
-      if (search.trim().length > 0) query.q = search;
-      if (kind !== null) query.kind = kind;
-      if (tag !== null) query.tag = tag;
-      return query;
-    },
+    (offset: number) => ({
+      q: search,
+      kind: kind === '' ? undefined : (kind as ContactKind),
+      tag: tag ?? undefined,
+      limit: PAGE_SIZE,
+      offset,
+    }),
     [search, kind, tag],
   );
 
   const load = useCallback(async () => {
-    latestRequest.current += 1;
-    const requestId = latestRequest.current;
-
-    listContactTags()
-      .then((next) => {
-        if (requestId === latestRequest.current) setTags(next);
-      })
-      .catch(() => undefined);
-
+    const id = ++requestId.current;
+    listContactTags().then(
+      (next) => {
+        if (id === requestId.current) setTags(next);
+      },
+      () => {},
+    );
     try {
       const page = await listContacts(buildQuery(0));
-      if (requestId !== latestRequest.current) return;
+      if (id !== requestId.current) return;
       setContacts(page.items);
       setTotal(page.total);
       setError(null);
     } catch (e) {
-      if (requestId !== latestRequest.current) return;
-      setError(e instanceof Error ? e.message : String(e));
+      if (id !== requestId.current) return;
+      setContacts([]);
+      setTotal(0);
+      setError(messageOf(e));
     }
   }, [buildQuery]);
 
@@ -70,176 +79,117 @@ export default function Contacts() {
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
-    try {
-      await load();
-    } finally {
-      setRefreshing(false);
-    }
+    await load();
+    setRefreshing(false);
   }, [load]);
 
   const loadMore = useCallback(async () => {
-    const requestId = latestRequest.current;
+    const id = requestId.current;
     try {
       const page = await listContacts(buildQuery(contacts.length));
-      if (requestId !== latestRequest.current) return;
+      if (id !== requestId.current) return;
       setContacts((current) => [...current, ...page.items]);
       setTotal(page.total);
       setError(null);
     } catch (e) {
-      if (requestId !== latestRequest.current) return;
-      setError(e instanceof Error ? e.message : String(e));
+      if (id !== requestId.current) return;
+      setError(messageOf(e));
     }
   }, [buildQuery, contacts.length]);
 
-  const filtersApplied = search.trim().length > 0 || kind !== null || tag !== null;
-
-  const header = (
-    <View>
-      <View style={styles.searchWrap}>
-        <SearchBox value={search} onChangeText={setSearch} placeholder="Search contacts" />
-      </View>
-      <View style={styles.kindRow} accessibilityRole="radiogroup">
-        <Pressable
-          accessibilityRole="radio"
-          accessibilityLabel="Kind: all"
-          accessibilityState={{ selected: kind === null }}
-          onPress={() => setKind(null)}
-          style={[styles.chip, kind === null && styles.chipSelected]}
-        >
-          <Text style={[styles.chipText, kind === null && styles.chipTextSelected]}>
-            All kinds
-          </Text>
-        </Pressable>
-        {CONTACT_KINDS.map((option) => (
-          <Pressable
-            key={option}
-            accessibilityRole="radio"
-            accessibilityLabel={`Kind: ${option}`}
-            accessibilityState={{ selected: kind === option }}
-            onPress={() => setKind(option)}
-            style={[styles.chip, kind === option && styles.chipSelected]}
-          >
-            <Text style={[styles.chipText, kind === option && styles.chipTextSelected]}>
-              {option}
-            </Text>
-          </Pressable>
-        ))}
-      </View>
-      <TagFilter tags={tags} value={tag} onChange={setTag} />
-      <Text style={styles.total}>{`Contacts: ${total}`}</Text>
-    </View>
-  );
-
-  const footer = (
-    <View style={styles.footer}>
-      {error !== null ? <Text style={styles.error}>{error}</Text> : null}
-      {contacts.length < total ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Load more"
-          onPress={() => {
-            void loadMore();
-          }}
-          style={styles.loadMore}
-        >
-          <Text style={styles.loadMoreText}>Load more</Text>
-        </Pressable>
-      ) : null}
-      {contacts.length === 0 && error === null ? (
-        <Text style={styles.empty}>{filtersApplied ? 'Nothing matches.' : 'No contacts yet.'}</Text>
-      ) : null}
-    </View>
-  );
+  const filtered = search.trim() !== '' || kind !== '' || tag !== null;
 
   return (
-    <SafeAreaView style={styles.container} edges={['top']}>
+    <SafeAreaView style={styles.screen}>
       <ScreenHeader
         title="Contacts"
         addLabel="Add contact"
-        onAdd={() => router.push('/contact/new')}
+        onAdd={() => router.push('/contact/new' as never)}
       />
+      <View style={styles.filters}>
+        <SearchBox value={search} onChangeText={setSearch} placeholder="Search contacts" />
+        <View style={styles.dropdownRow}>
+          <Dropdown label="Type" options={KIND_OPTIONS} value={kind} onChange={setKind} />
+          <TagFilter tags={tags} value={tag} onChange={setTag} />
+        </View>
+      </View>
+      <Text style={styles.total}>{`Contacts: ${total}`}</Text>
+      {error !== null ? <Text style={styles.error}>{error}</Text> : null}
       <FlatList
         testID="contact-list"
         data={contacts}
         keyExtractor={(item) => String(item.id)}
-        renderItem={({ item }) => (
-          <ContactRow contact={item} onOpen={() => router.push(`/contact/${item.id}`)} />
-        )}
-        ListHeaderComponent={header}
-        ListFooterComponent={footer}
         refreshing={refreshing}
-        onRefresh={() => {
-          void onRefresh();
-        }}
-        keyboardShouldPersistTaps="handled"
+        onRefresh={onRefresh}
+        renderItem={({ item }) => (
+          <ContactRow
+            contact={item}
+            onOpen={() => router.push(`/contact/${item.id}` as never)}
+          />
+        )}
+        ListEmptyComponent={
+          error === null ? (
+            <Text style={styles.empty}>{filtered ? 'Nothing matches.' : 'No contacts yet.'}</Text>
+          ) : undefined
+        }
+        ListFooterComponent={
+          contacts.length < total ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Load more"
+              onPress={() => {
+                void loadMore();
+              }}
+              style={styles.loadMore}
+            >
+              <Text style={styles.loadMoreText}>Load more</Text>
+            </Pressable>
+          ) : undefined
+        }
       />
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
+  screen: {
     flex: 1,
-    backgroundColor: '#ffffff',
+    backgroundColor: '#fff',
   },
-  searchWrap: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
+  filters: {
+    paddingHorizontal: 16,
+    gap: 8,
   },
-  kindRow: {
+  dropdownRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-  },
-  chip: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 12,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: '#9ca3af',
-    backgroundColor: '#ffffff',
-  },
-  chipSelected: {
-    backgroundColor: '#2563eb',
-    borderColor: '#2563eb',
-  },
-  chipText: {
-    fontSize: 13,
-    color: '#374151',
-  },
-  chipTextSelected: {
-    color: '#ffffff',
+    gap: 8,
   },
   total: {
     paddingHorizontal: 16,
     paddingVertical: 8,
     fontSize: 14,
-    color: '#374151',
-  },
-  footer: {
-    paddingVertical: 12,
-    paddingHorizontal: 16,
-    alignItems: 'center',
+    color: '#555',
   },
   error: {
+    paddingHorizontal: 16,
+    paddingBottom: 8,
     color: '#b91c1c',
-    marginBottom: 8,
+  },
+  empty: {
+    padding: 16,
+    textAlign: 'center',
+    color: '#555',
   },
   loadMore: {
-    paddingHorizontal: 16,
-    paddingVertical: 8,
+    margin: 16,
+    paddingVertical: 10,
+    alignItems: 'center',
     borderRadius: 8,
     backgroundColor: '#2563eb',
   },
   loadMoreText: {
-    color: '#ffffff',
+    color: '#fff',
     fontWeight: '600',
-  },
-  empty: {
-    color: '#6b7280',
-    fontSize: 15,
   },
 });

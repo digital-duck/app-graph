@@ -132,7 +132,7 @@ form:
       kind: component
       file: src/app/(tabs)/contacts.tsx
       defines: "The Contacts tab: list, search, filter by kind and tag, load more"
-      composed_of: [react_native, expo_router, http_client, contacts_api, contact_row, list_filters, search_box, screen_header]
+      composed_of: [react_native, expo_router, http_client, contacts_api, contact_row, list_filters, search_box, dropdown, screen_header]
       tier: 7
       spec:
         interface: |
@@ -149,11 +149,11 @@ form:
             this screen never calls listProjects
           - search: a SearchBox (imported from '../../components/SearchBox') with placeholder 'Search contacts'; typing
             requests the first page again with q set
-          - kind filter: a Pressable with accessibilityRole 'radio', accessibilityLabel 'Kind: all' and the text 'All
-            kinds' (selected at first), then one per CONTACT_KINDS with accessibilityRole 'radio', accessibilityLabel
-            'Kind: <kind>' and the kind as text; accessibilityState {selected}; pressing one requests the first page again
-          - a TagFilter (from list_filters; All tags selected at first) whose change requests the first page again; there is
-            no scope choice
+          - type filter: one Dropdown (imported from '../../components/Dropdown') with label 'Type' and the options 'All'
+            (value ''), then one per CONTACT_KINDS (value and label the kind); 'All' at first; choosing one requests the
+            first page again
+          - a TagFilter (from list_filters; 'All tags' at first) whose change requests the first page again; there is no
+            scope choice; the two Dropdowns share one wrapping row
           - a Text whose whole content is exactly 'Contacts: <total>' (nothing added to it, and no accessibilityLabel or accessibilityHint); a FlatList with testID 'contact-list' of the contacts keyed by id, each a
             ContactRow whose onOpen navigates to the route 'contact/<id>'
           - while fewer contacts are shown than the total, a Pressable with accessibilityRole 'button', accessibilityLabel
@@ -166,18 +166,18 @@ form:
       kind: component
       file: src/app/contact/[id].tsx
       defines: "Read one contact, use its details, edit or delete it when the server allows"
-      composed_of: [react_native, expo_router, http_client, contacts_api, contact_fields]
+      composed_of: [react_native, expo_router, http_client, contacts_api, contact_fields, action_button]
       tier: 7
       spec:
         interface: |
           export default function ContactDetail(): JSX.Element
         contract: |
           - the file is src/app/contact/[id].tsx, so its imports reach src/ with '../../' (for example '../../contactsApi',
-            '../../components/ContactFields')
+            '../../components/ContactFields', '../../components/ActionButton'); the file is plain TypeScript source with no
+            markdown fences
           - the id comes from useLocalSearchParams; when the screen opens it calls getContact; a 404 shows the text 'Contact
             not found.'; any other failure shows the error's full message as text; while loading only the Back button shows
-          - a Pressable with accessibilityRole 'button', accessibilityLabel 'Back' and the text 'Back' that calls
-            router.back()
+          - an ActionButton (imported from the components folder) with label 'Back' whose onPress calls router.back()
           - reading: a Text with accessibilityRole 'header' and the contact's name; the texts 'Kind: <kind>', the
             project_name or 'Personal', the organisation and the job_title when not blank, 'Tags: <tags joined by ", ">' when
             it has tags, and the notes as text when not blank; the whole content is in a ScrollView

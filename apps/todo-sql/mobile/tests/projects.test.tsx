@@ -62,6 +62,11 @@ const three = () => {
   ]);
 };
 
+const pick = async (dropdown: string, option: string) => {
+  await fireEvent.press(screen.getByRole('button', { name: dropdown }));
+  await fireEvent.press(screen.getByRole('radio', { name: option }));
+};
+
 test('lists each project with counts, due date, status, role and progress', async () => {
   await open();
   expect(await screen.findByText('Alpha')).toBeTruthy();
@@ -125,14 +130,14 @@ test('status and role filters narrow the list and show what is chosen', async ()
   three();
   await open();
   await screen.findByText('Alpha');
-  expect(screen.getByRole('radio', { name: 'Any status', selected: true })).toBeTruthy();
-  expect(screen.getByRole('radio', { name: 'Any role', selected: true })).toBeTruthy();
-  await fireEvent.press(screen.getByRole('radio', { name: 'Planned' }));
-  expect(screen.getByRole('radio', { name: 'Planned', selected: true })).toBeTruthy();
+  expect(screen.getByText('Status: Any ▾')).toBeTruthy();
+  expect(screen.getByText('Role: Any ▾')).toBeTruthy();
+  await pick('Status', 'Planned');
+  expect(screen.getByText('Status: Planned ▾')).toBeTruthy();
   expect(screen.getByText('Beta')).toBeTruthy();
   expect(screen.queryByText('Alpha')).toBeNull();
-  await fireEvent.press(screen.getByRole('radio', { name: 'Any status' }));
-  await fireEvent.press(screen.getByRole('radio', { name: 'Member' }));
+  await pick('Status', 'Any');
+  await pick('Role', 'Member');
   expect(screen.getByText('Gamma')).toBeTruthy();
   expect(screen.queryByText('Beta')).toBeNull();
 });
@@ -156,7 +161,8 @@ test('nothing matches: says so and Clear filters resets everything', async () =>
   await fireEvent.press(screen.getByRole('button', { name: 'Clear filters' }));
   expect(await screen.findByText('Alpha')).toBeTruthy();
   expect(screen.getByLabelText('Search projects').props.value).toBe('');
-  expect(screen.getByRole('radio', { name: 'Any status', selected: true })).toBeTruthy();
+  expect(screen.getByText('Status: Any ▾')).toBeTruthy();
+  expect(screen.getByText('Role: Any ▾')).toBeTruthy();
   expect(screen.getByRole('checkbox', { name: 'Overdue only', checked: false })).toBeTruthy();
 });
 

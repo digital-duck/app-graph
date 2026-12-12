@@ -75,8 +75,8 @@ form:
     task_filters:
       kind: component
       file: src/components/TaskFilters.tsx
-      defines: "The status choice and the Show done switch of a task list"
-      composed_of: [react_native, labels]
+      defines: "The status dropdown and the Show done switch of a task list"
+      composed_of: [react_native, labels, dropdown]
       tier: 4
       spec:
         interface: |
@@ -86,12 +86,13 @@ form:
         contract: |
           - the file is src/components/TaskFilters.tsx, so its imports reach src/ with '../'; the only import from
             tasksApi is the type TaskStatus (type-only)
-          - status choice: Pressables with accessibilityRole 'radio', labelled 'All', 'Backlog', 'In progress' and 'Done'
-            (the first means undefined), with accessibilityState {selected: it is the current status}; pressing one calls
-            onStatusChange with its status (undefined for All)
+          - one wrapping row holding, in order, the status Dropdown, the Show done checkbox and the children
+          - status choice: one Dropdown (imported from './Dropdown') with label 'Status' and the options 'All' (value ''),
+            'Backlog', 'In progress' and 'Done' (values the statuses); its value is '' when status is undefined; choosing
+            an option calls onStatusChange with the status (undefined for All)
           - a Pressable with accessibilityRole 'checkbox', accessibilityLabel 'Show done tasks', accessibilityState
             {checked: showDone} and the text 'Show done'; it calls onShowDoneChange with the opposite value
-          - the children prop, when given, is rendered after these (the project list adds its own filters there)
+          - the children prop, when given, is rendered after these in the same row (the project task list adds its own filter there)
           - controlled and presentational: no state of its own, no fetch calls, no router
 
 verification:

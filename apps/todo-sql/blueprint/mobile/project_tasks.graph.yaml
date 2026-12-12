@@ -103,7 +103,7 @@ form:
       kind: component
       file: src/app/project/[id]/tasks.tsx
       defines: "One project's tasks: list, filter, add, tick, delete, by role"
-      composed_of: [react_native, expo_router, http_client, projects_api, team_api, project_tasks_api, labels, task_row, task_filters]
+      composed_of: [react_native, expo_router, http_client, projects_api, team_api, project_tasks_api, labels, task_row, task_filters, action_button]
       tier: 7
       spec:
         interface: |
@@ -115,8 +115,7 @@ form:
             it loads getProject (for the role), listMilestones (names for the rows) and listProjectTasks({mine: the
             'Assigned to me' choice}); a failure of listMilestones is ignored; a 404 from getProject shows the text
             'Project not found.'; any other failure shows the error's full message as text
-          - a Pressable with accessibilityRole 'button', accessibilityLabel 'Back' and the text 'Back' that calls
-            router.back(); a Text with accessibilityRole 'header' and the exact text 'Project tasks'; under it the project's
+          - an ActionButton (imported from the components folder) with label 'Back' whose onPress calls router.back(); a Text with accessibilityRole 'header' and the exact text 'Project tasks'; under it the project's
             name as text
           - when the role is owner, manager or member: a Pressable with accessibilityRole 'button', accessibilityLabel and
             text 'Add task' that navigates to the route 'project/<id>/task/new'; for a viewer it is not rendered
@@ -130,7 +129,8 @@ form:
             and 'Blocked' when blocked is true; onOpen navigates to the route 'project/<id>/task/<task id>'; onToggle
             changes the status to 'done' or back to 'backlog' with updateProjectTask; onDelete calls deleteProjectTask
           - the list changes only after the server accepted the change; a 404 removes the task from the list without an
-            error; a 403 shows its detail as text and reloads the list and the role; any other failure shows the error's
+            error; a 403 shows its detail as text and reloads the list and the role (the reload must not clear that detail: it stays
+            shown until the next action); any other failure shows the error's
             full message as text above the list and leaves the list as it was
           - when no task is shown and nothing failed: if a filter is applied, the text 'Nothing matches.' and a Pressable
             with accessibilityRole 'button', accessibilityLabel 'Clear filters' and the text 'Clear filters' resetting the

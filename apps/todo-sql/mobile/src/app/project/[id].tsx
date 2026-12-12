@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useState } from 'react'
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
-import { SafeAreaView } from 'react-native-safe-area-context'
-import { useLocalSearchParams, useRouter } from 'expo-router'
-import { ApiError } from '../../http'
+import { useCallback, useEffect, useState } from 'react';
+import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { ApiError } from '../../http';
 import {
   PROJECT_STATUS_NAMES,
   ROLE_NAMES,
@@ -10,162 +10,151 @@ import {
   getProject,
   listProjectProgress,
   updateProject,
-} from '../../projectsApi'
-import type { Project, ProjectInput, ProjectProgress } from '../../projectsApi'
-import { ProgressBar } from '../../components/ProgressBar'
-import { ProjectForm } from '../../components/ProjectForm'
-import { MemberList } from '../../components/MemberList'
-import { MilestoneList } from '../../components/MilestoneList'
+} from '../../projectsApi';
+import type { Project, ProjectInput, ProjectProgress } from '../../projectsApi';
+import { ActionButton } from '../../components/ActionButton';
+import { MemberList } from '../../components/MemberList';
+import { MilestoneList } from '../../components/MilestoneList';
+import { ProgressBar } from '../../components/ProgressBar';
+import { ProjectForm } from '../../components/ProjectForm';
 
 function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
+  return error instanceof Error ? error.message : String(error);
 }
 
 export default function ProjectDetail() {
-  const router = useRouter()
-  const params = useLocalSearchParams<{ id: string }>()
-  const id = Number(params.id)
+  const router = useRouter();
+  const params = useLocalSearchParams<{ id: string }>();
+  const projectId = Number(params.id);
 
-  const [project, setProject] = useState<Project | null>(null)
-  const [progress, setProgress] = useState<ProjectProgress[]>([])
-  const [loadError, setLoadError] = useState<string | null>(null)
-  const [editing, setEditing] = useState(false)
-  const [formError, setFormError] = useState<string | null>(null)
-  const [noticeError, setNoticeError] = useState<string | null>(null)
-  const [deleteError, setDeleteError] = useState<string | null>(null)
+  const [project, setProject] = useState<Project | null>(null);
+  const [progress, setProgress] = useState<ProjectProgress[]>([]);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [staleNotice, setStaleNotice] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   useEffect(() => {
-    let cancelled = false
-    getProject(id)
+    let active = true;
+    getProject(projectId)
       .then((loaded) => {
-        if (!cancelled) setProject(loaded)
-      })
-      .catch((error: unknown) => {
-        if (cancelled) return
-        if (error instanceof ApiError && error.status === 404) {
-          setLoadError('Project not found.')
-        } else {
-          setLoadError(messageOf(error))
+        if (active) {
+          setProject(loaded);
+          setLoadError(null);
         }
       })
+      .catch((error: unknown) => {
+        if (!active) return;
+        if (error instanceof ApiError && error.status === 404) {
+          setLoadError('Project not found.');
+        } else {
+          setLoadError(messageOf(error));
+        }
+      });
     listProjectProgress()
       .then((list) => {
-        if (!cancelled) setProgress(list)
+        if (active) setProgress(list);
       })
-      .catch(() => {})
+      .catch(() => undefined);
     return () => {
-      cancelled = true
-    }
-  }, [id])
+      active = false;
+    };
+  }, [projectId]);
 
   const save = useCallback(
     async (input: ProjectInput) => {
+      setFormError(null);
+      setStaleNotice(null);
       try {
-        const saved = await updateProject(id, input)
-        setProject(saved)
-        setEditing(false)
-        setFormError(null)
-        setNoticeError(null)
+        const saved = await updateProject(projectId, input);
+        setProject(saved);
+        setEditing(false);
       } catch (error) {
         if (error instanceof ApiError && (error.status === 403 || error.status === 404)) {
-          setNoticeError(error.detail)
-          setFormError(null)
+          setStaleNotice(error.detail);
           try {
-            setProject(await getProject(id))
+            setProject(await getProject(projectId));
           } catch {
-            // the notice already explains the failure; keep the last known project
+            return;
           }
         } else if (error instanceof ApiError && error.status !== undefined) {
-          setFormError(error.detail)
+          setFormError(error.detail);
         } else {
-          setFormError(messageOf(error))
+          setFormError(messageOf(error));
         }
       }
     },
-    [id],
-  )
+    [projectId],
+  );
 
-  const performDelete = useCallback(async () => {
+  const remove = useCallback(async () => {
+    setActionError(null);
     try {
-      await deleteProject(id)
-      router.replace('/projects')
+      await deleteProject(projectId);
+      router.replace('/projects');
     } catch (error) {
       if (error instanceof ApiError && error.status === 404) {
-        router.replace('/projects')
+        router.replace('/projects');
       } else {
-        setDeleteError(messageOf(error))
+        setActionError(messageOf(error));
       }
     }
-  }, [id, router])
+  }, [projectId, router]);
 
   const confirmDelete = (name: string) => {
     Alert.alert('Delete project', `Delete "${name}" and all its tasks?`, [
       { text: 'Cancel', style: 'cancel' },
-      { text: 'Delete', style: 'destructive', onPress: () => void performDelete() },
-    ])
-  }
+      { text: 'Delete', style: 'destructive', onPress: () => void remove() },
+    ]);
+  };
 
-  const backButton = (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel="Back"
-      onPress={() => router.back()}
-      style={styles.button}
-    >
-      <Text>Back</Text>
-    </Pressable>
-  )
+  const back = <ActionButton label="Back" onPress={() => router.back()} />;
 
   if (loadError !== null) {
     return (
       <SafeAreaView style={styles.safe}>
-        <View style={styles.container}>
-          {backButton}
+        <ScrollView contentContainerStyle={styles.content}>
+          {back}
           <Text style={styles.error}>{loadError}</Text>
-        </View>
+        </ScrollView>
       </SafeAreaView>
-    )
+    );
   }
 
   if (project === null) {
     return (
       <SafeAreaView style={styles.safe}>
-        <View style={styles.container}>{backButton}</View>
+        <View style={styles.content}>{back}</View>
       </SafeAreaView>
-    )
+    );
   }
 
-  const canEdit = project.role === 'owner' || project.role === 'manager'
-  const isOwner = project.role === 'owner'
-  const projectProgress = progress.find((entry) => entry.project_id === project.id)
+  const projectProgress = progress.find((item) => item.project_id === project.id);
+  const canEdit = project.role === 'owner' || project.role === 'manager';
+  const canDelete = project.role === 'owner';
 
   return (
     <SafeAreaView style={styles.safe}>
-      <ScrollView contentContainerStyle={styles.container}>
-        {backButton}
+      <ScrollView contentContainerStyle={styles.content}>
+        {back}
         {editing ? (
           <View>
-            {noticeError !== null && <Text style={styles.error}>{noticeError}</Text>}
+            {staleNotice !== null && <Text style={styles.error}>{staleNotice}</Text>}
             <ProjectForm
-              initial={{
-                name: project.name,
-                description: project.description,
-                status: project.status,
-                start_date: project.start_date,
-                due_date: project.due_date,
-              }}
+              initial={project}
               submitLabel="Save"
               error={formError}
               onSave={(input) => void save(input)}
               onCancel={() => {
-                setEditing(false)
-                setFormError(null)
+                setEditing(false);
+                setFormError(null);
+                setStaleNotice(null);
               }}
             />
           </View>
         ) : (
-          <View style={styles.fields}>
-            {noticeError !== null && <Text style={styles.error}>{noticeError}</Text>}
+          <>
             <Text accessibilityRole="header" style={styles.title}>
               {project.name}
             </Text>
@@ -178,26 +167,27 @@ export default function ProjectDetail() {
               <View style={styles.progress}>
                 <ProgressBar
                   percent={projectProgress.percent_done}
-                  label={`${projectProgress.name}: ${projectProgress.percent_done}% done`}
+                  label={`${project.name}: ${projectProgress.percent_done}% done`}
                 />
                 <Text>{`${projectProgress.done} of ${projectProgress.total} done`}</Text>
               </View>
             )}
+            {staleNotice !== null && <Text style={styles.error}>{staleNotice}</Text>}
             {canEdit && (
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="Edit project"
                 onPress={() => {
-                  setNoticeError(null)
-                  setFormError(null)
-                  setEditing(true)
+                  setFormError(null);
+                  setStaleNotice(null);
+                  setEditing(true);
                 }}
                 style={styles.button}
               >
                 <Text>Edit project</Text>
               </Pressable>
             )}
-            {isOwner && (
+            {canDelete && (
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="Delete project"
@@ -207,42 +197,25 @@ export default function ProjectDetail() {
                 <Text>Delete project</Text>
               </Pressable>
             )}
-            {deleteError !== null && <Text style={styles.error}>{deleteError}</Text>}
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Tasks"
+            {actionError !== null && <Text style={styles.error}>{actionError}</Text>}
+            <ActionButton
+              label="Tasks"
               onPress={() => router.push(`/project/${project.id}/tasks`)}
-              style={styles.button}
-            >
-              <Text>Tasks</Text>
-            </Pressable>
+            />
             <MemberList projectId={project.id} role={project.role} />
             <MilestoneList projectId={project.id} role={project.role} />
-          </View>
+          </>
         )}
       </ScrollView>
     </SafeAreaView>
-  )
+  );
 }
 
 const styles = StyleSheet.create({
-  safe: {
-    flex: 1,
-  },
-  container: {
-    padding: 16,
-    gap: 12,
-  },
-  fields: {
-    gap: 12,
-  },
-  title: {
-    fontSize: 24,
-    fontWeight: '700',
-  },
-  progress: {
-    gap: 6,
-  },
+  safe: { flex: 1 },
+  content: { padding: 16, gap: 8 },
+  title: { fontSize: 24, fontWeight: '700' },
+  progress: { gap: 4 },
   button: {
     alignSelf: 'flex-start',
     paddingVertical: 8,
@@ -250,7 +223,5 @@ const styles = StyleSheet.create({
     borderRadius: 6,
     backgroundColor: '#e5e7eb',
   },
-  error: {
-    color: '#b91c1c',
-  },
-})
+  error: { color: '#b91c1c' },
+});

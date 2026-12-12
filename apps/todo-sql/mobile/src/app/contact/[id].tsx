@@ -1,6 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Alert, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import {
   deleteContact,
@@ -10,22 +9,13 @@ import {
   type ContactChanges,
   type Detail,
 } from '../../contactsApi';
-import { ContactFields, type ContactValue } from '../../components/ContactFields';
 import { ApiError } from '../../http';
+import { ActionButton } from '../../components/ActionButton';
+import { ContactFields, type ContactValue } from '../../components/ContactFields';
 
 const NOT_FOUND = 'Contact not found.';
 
-function loadMessage(error: unknown): string {
-  if (error instanceof ApiError && error.status === 404) return NOT_FOUND;
-  return error instanceof Error ? error.message : String(error);
-}
-
-function saveMessage(error: unknown): string {
-  if (error instanceof ApiError && error.status !== undefined) return error.detail;
-  return error instanceof Error ? error.message : String(error);
-}
-
-function toDraft(contact: Contact): ContactValue {
+function toValue(contact: Contact): ContactValue {
   return {
     kind: contact.kind,
     name: contact.name,
@@ -37,34 +27,37 @@ function toDraft(contact: Contact): ContactValue {
   };
 }
 
-function parseTags(text: string): string[] {
+function splitTags(text: string): string[] {
   return text
     .split(',')
     .map((tag) => tag.trim())
     .filter((tag) => tag.length > 0);
 }
 
-function sameTags(a: string[], b: string[]): boolean {
-  return a.length === b.length && a.every((tag, i) => tag === b[i]);
+function sameList<T>(a: T[], b: T[], same: (x: T, y: T) => boolean): boolean {
+  return a.length === b.length && a.every((item, i) => same(item, b[i]));
 }
 
-function sameDetails(a: Detail[], b: Detail[]): boolean {
-  return (
-    a.length === b.length &&
-    a.every(
-      (detail, i) =>
-        detail.kind === b[i].kind && detail.label === b[i].label && detail.value === b[i].value,
-    )
-  );
+function sameDetail(a: Detail, b: Detail): boolean {
+  return a.kind === b.kind && a.label === b.label && a.value === b.value;
 }
 
-function openLink(url: string): void {
-  Promise.resolve(Linking.openURL(url)).catch(() => {});
+function detailUrl(detail: Detail): string {
+  if (detail.kind === 'email') return `mailto:${detail.value}`;
+  if (detail.kind === 'phone') return `tel:${detail.value.replace(/\s+/g, '')}`;
+  return detail.value;
+}
+
+function errorText(error: unknown): string {
+  if (error instanceof ApiError) {
+    return error.status !== undefined ? error.detail : error.message;
+  }
+  return error instanceof Error ? error.message : String(error);
 }
 
 export default function ContactDetail() {
   const router = useRouter();
-  const params = useLocalSearchParams<{ id?: string | string[] }>();
+  const params = useLocalSearchParams<{ id: string }>();
   const rawId = Array.isArray(params.id) ? params.id[0] : params.id;
   const id = Number(rawId);
 
@@ -73,98 +66,86 @@ export default function ContactDetail() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<ContactValue | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
-  useEffect(() => {
-    let active = true;
-    setLoading(true);
-    setLoadError(null);
-    getContact(id)
-      .then((loaded) => {
-        if (active) setContact(loaded);
-      })
-      .catch((error: unknown) => {
-        if (active) setLoadError(loadMessage(error));
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
+  const load = useCallback(async (): Promise<void> => {
+    try {
+      const loaded = await getContact(id);
+      setContact(loaded);
+      setLoadError(null);
+    } catch (error) {
+      setContact(null);
+      if (error instanceof ApiError && error.status === 404) {
+        setLoadError(NOT_FOUND);
+      } else {
+        setLoadError(errorText(error) === '' ? 'Error' : (error instanceof Error ? error.message : String(error)));
+      }
+    } finally {
+      setLoading(false);
+    }
   }, [id]);
 
-  const reloadAfterRejection = () => {
-    getContact(id)
-      .then((loaded) => {
-        setContact(loaded);
-        setEditing(false);
-      })
-      .catch((error: unknown) => {
-        if (error instanceof ApiError && error.status === 404) {
-          setContact(null);
-          setLoadError(NOT_FOUND);
-        }
-      });
-  };
+  useFocusLoad(load);
 
   const startEditing = () => {
     if (!contact) return;
-    setDraft(toDraft(contact));
-    setActionError(null);
+    setDraft(toValue(contact));
+    setSaveError(null);
     setEditing(true);
   };
 
   const cancelEditing = () => {
     setEditing(false);
     setDraft(null);
-    setActionError(null);
+    setSaveError(null);
   };
 
   const save = async () => {
     if (!contact || !draft) return;
     const name = draft.name.trim();
     if (name === '') {
-      setActionError('A name is needed.');
+      setSaveError('A name is needed.');
       return;
     }
-
     const changes: ContactChanges = {};
     if (name !== contact.name) changes.name = name;
-    if (draft.kind !== contact.kind) changes.kind = draft.kind;
     const organisation = draft.organisation.trim();
     if (organisation !== contact.organisation) changes.organisation = organisation;
     const jobTitle = draft.job_title.trim();
     if (jobTitle !== contact.job_title) changes.job_title = jobTitle;
     const notes = draft.notes.trim();
     if (notes !== contact.notes) changes.notes = notes;
-    const tags = parseTags(draft.tags);
-    if (!sameTags(tags, contact.tags)) changes.tags = tags;
-    const details: Detail[] = draft.details
+    const tags = splitTags(draft.tags);
+    if (!sameList(tags, contact.tags, (x, y) => x === y)) changes.tags = tags;
+    const details = draft.details
       .filter((detail) => detail.value.trim() !== '')
       .map((detail) => ({
         kind: detail.kind,
         label: detail.label.trim(),
         value: detail.value.trim(),
       }));
-    if (!sameDetails(details, contact.details)) changes.details = details;
+    if (!sameList(details, contact.details, sameDetail)) changes.details = details;
 
     if (Object.keys(changes).length === 0) {
       cancelEditing();
       return;
     }
 
-    setActionError(null);
     try {
       const saved = await updateContact(id, changes);
       setContact(saved);
       setEditing(false);
       setDraft(null);
+      setSaveError(null);
     } catch (error) {
-      setActionError(saveMessage(error));
       if (error instanceof ApiError && (error.status === 403 || error.status === 404)) {
-        reloadAfterRejection();
+        setSaveError(error.detail);
+        setEditing(false);
+        setDraft(null);
+        await load();
+        return;
       }
+      setSaveError(errorText(error));
     }
   };
 
@@ -182,45 +163,50 @@ export default function ContactDetail() {
           } catch (error) {
             if (error instanceof ApiError && error.status === 404) {
               router.back();
-            } else {
-              setActionError(saveMessage(error));
+              return;
             }
+            setSaveError(errorText(error));
           }
         },
       },
     ]);
   };
 
-  const backButton = (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel="Back"
-      onPress={() => router.back()}
-      style={styles.button}
-    >
-      <Text style={styles.buttonText}>Back</Text>
-    </Pressable>
-  );
-
   const openDetail = (detail: Detail) => {
-    if (detail.kind === 'email') openLink(`mailto:${detail.value}`);
-    else if (detail.kind === 'phone') openLink(`tel:${detail.value.replace(/\s+/g, '')}`);
-    else openLink(detail.value);
+    Linking.openURL(detailUrl(detail)).catch(() => undefined);
   };
 
-  const renderBody = () => {
-    if (loading) return null;
-    if (loadError !== null) return <Text style={styles.error}>{loadError}</Text>;
-    if (!contact) return null;
+  const back = <ActionButton label="Back" onPress={() => router.back()} />;
 
-    if (editing && draft) {
-      return (
-        <>
+  if (loading) {
+    return (
+      <View style={styles.container}>
+        <View style={styles.content}>{back}</View>
+      </View>
+    );
+  }
+
+  if (!contact) {
+    return (
+      <View style={styles.container}>
+        <ScrollView contentContainerStyle={styles.content}>
+          {back}
+          {loadError ? <Text>{loadError}</Text> : null}
+        </ScrollView>
+      </View>
+    );
+  }
+
+  if (editing && draft) {
+    return (
+      <View style={styles.container}>
+        <ScrollView contentContainerStyle={styles.content}>
+          {back}
           <Text accessibilityRole="header" style={styles.title}>
             Edit contact
           </Text>
           <ContactFields value={draft} onChange={setDraft} />
-          {actionError !== null && <Text style={styles.error}>{actionError}</Text>}
+          {saveError ? <Text style={styles.error}>{saveError}</Text> : null}
           <View style={styles.row}>
             <Pressable
               accessibilityRole="button"
@@ -239,21 +225,24 @@ export default function ContactDetail() {
               <Text style={styles.buttonText}>Cancel</Text>
             </Pressable>
           </View>
-        </>
-      );
-    }
+        </ScrollView>
+      </View>
+    );
+  }
 
-    return (
-      <>
+  return (
+    <View style={styles.container}>
+      <ScrollView contentContainerStyle={styles.content}>
+        {back}
         <Text accessibilityRole="header" style={styles.title}>
           {contact.name}
         </Text>
         <Text>{`Kind: ${contact.kind}`}</Text>
         <Text>{contact.project_name ?? 'Personal'}</Text>
-        {contact.organisation.trim() !== '' && <Text>{contact.organisation}</Text>}
-        {contact.job_title.trim() !== '' && <Text>{contact.job_title}</Text>}
-        {contact.tags.length > 0 && <Text>{`Tags: ${contact.tags.join(', ')}`}</Text>}
-        {contact.notes.trim() !== '' && <Text>{contact.notes}</Text>}
+        {contact.organisation.trim() !== '' ? <Text>{contact.organisation}</Text> : null}
+        {contact.job_title.trim() !== '' ? <Text>{contact.job_title}</Text> : null}
+        {contact.tags.length > 0 ? <Text>{`Tags: ${contact.tags.join(', ')}`}</Text> : null}
+        {contact.notes.trim() !== '' ? <Text>{contact.notes}</Text> : null}
 
         {contact.details.map((detail, index) => {
           const text = detail.label.trim() !== '' ? `${detail.label}: ${detail.value}` : detail.value;
@@ -272,41 +261,41 @@ export default function ContactDetail() {
           );
         })}
 
-        {contact.tasks.length > 0 && (
-          <>
-            <Text style={styles.section}>Linked tasks</Text>
+        {contact.tasks.length > 0 ? (
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>Linked tasks</Text>
             {contact.tasks.map((task) => (
               <Pressable
                 key={task.id}
                 accessibilityRole="button"
                 accessibilityLabel={`Open task ${task.title}`}
-                onPress={() => router.push(`/project/${task.project_id}/task/${task.id}`)}
+                onPress={() => router.push(`project/${task.project_id}/task/${task.id}` as never)}
               >
                 <Text style={styles.link}>{task.title}</Text>
               </Pressable>
             ))}
-          </>
-        )}
+          </View>
+        ) : null}
 
-        {contact.linked_notes.length > 0 && (
-          <>
-            <Text style={styles.section}>Linked notes</Text>
+        {contact.linked_notes.length > 0 ? (
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>Linked notes</Text>
             {contact.linked_notes.map((note) => (
               <Pressable
                 key={note.id}
                 accessibilityRole="button"
                 accessibilityLabel={`Open note ${note.title}`}
-                onPress={() => router.push(`/note/${note.id}`)}
+                onPress={() => router.push(`note/${note.id}` as never)}
               >
                 <Text style={styles.link}>{note.title}</Text>
               </Pressable>
             ))}
-          </>
-        )}
+          </View>
+        ) : null}
 
-        {actionError !== null && <Text style={styles.error}>{actionError}</Text>}
+        {saveError ? <Text style={styles.error}>{saveError}</Text> : null}
 
-        {contact.can_edit && (
+        {contact.can_edit ? (
           <View style={styles.row}>
             <Pressable
               accessibilityRole="button"
@@ -320,36 +309,36 @@ export default function ContactDetail() {
               accessibilityRole="button"
               accessibilityLabel="Delete contact"
               onPress={confirmDelete}
-              style={styles.dangerButton}
+              style={styles.button}
             >
-              <Text style={styles.dangerText}>Delete contact</Text>
+              <Text style={styles.buttonText}>Delete contact</Text>
             </Pressable>
           </View>
-        )}
-      </>
-    );
-  };
-
-  return (
-    <SafeAreaView style={styles.screen}>
-      <ScrollView contentContainerStyle={styles.content}>
-        {backButton}
-        {renderBody()}
+        ) : null}
       </ScrollView>
-    </SafeAreaView>
+    </View>
+  );
+}
+
+function useFocusLoad(load: () => Promise<void>): void {
+  const { useFocusEffect } = require('expo-router') as typeof import('expo-router');
+  useFocusEffect(
+    useCallback(() => {
+      void load();
+    }, [load]),
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: '#fff' },
-  content: { padding: 16, gap: 10 },
-  title: { fontSize: 24, fontWeight: '700' },
-  section: { fontSize: 18, fontWeight: '600', marginTop: 8 },
-  row: { flexDirection: 'row', gap: 8, flexWrap: 'wrap' },
+  container: { flex: 1 },
+  content: { padding: 16, gap: 12 },
+  title: { fontSize: 24, fontWeight: 'bold' },
+  section: { gap: 8 },
+  sectionTitle: { fontSize: 18, fontWeight: 'bold' },
   link: { color: '#2563eb' },
-  error: { color: '#b91c1c' },
+  error: { color: '#b00020' },
+  row: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   button: {
-    alignSelf: 'flex-start',
     paddingHorizontal: 12,
     paddingVertical: 8,
     borderRadius: 8,
@@ -357,13 +346,4 @@ const styles = StyleSheet.create({
     borderColor: '#2563eb',
   },
   buttonText: { color: '#2563eb' },
-  dangerButton: {
-    alignSelf: 'flex-start',
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: '#b91c1c',
-  },
-  dangerText: { color: '#b91c1c' },
 });

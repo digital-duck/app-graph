@@ -6,21 +6,21 @@ type SearchBoxProps = {
   placeholder: string;
 };
 
-export function SearchBox({ value, onChangeText, placeholder }: SearchBoxProps) {
+export function SearchBox({ value, onChangeText, placeholder }: SearchBoxProps): React.JSX.Element {
   return (
     <View style={styles.row}>
-      <Text style={styles.icon} importantForAccessibility="no">
-        🔍
-      </Text>
       <TextInput
         style={styles.input}
-        placeholder={placeholder}
-        accessibilityLabel={placeholder}
         value={value}
         onChangeText={onChangeText}
+        placeholder={placeholder}
+        accessibilityLabel={placeholder}
         autoCapitalize="none"
         autoCorrect={false}
       />
+      <Text style={styles.icon} importantForAccessibility="no">
+        🔍
+      </Text>
     </View>
   );
 }
@@ -33,17 +33,15 @@ const styles = StyleSheet.create({
     borderColor: '#d9d9d9',
     borderRadius: 10,
     paddingVertical: 4,
-    paddingHorizontal: 10,
-  },
-  icon: {
-    marginRight: 8,
-    fontSize: 16,
+    paddingHorizontal: 12,
   },
   input: {
     flex: 1,
     fontSize: 16,
     paddingVertical: 6,
   },
+  icon: {
+    fontSize: 16,
+    marginLeft: 8,
+  },
 });
-
-export default SearchBox;

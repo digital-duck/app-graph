@@ -135,7 +135,11 @@ bundle downloads. Keep both terminals running while you test (terminal 2 is need
 | 63 | Look at the top of each of the four tabs | One compact row: the title, a small **+**, and on the right your email above **Logoff**; each tab has an emoji icon (no crossed boxes) |
 | 64 | Tap **+** on Projects, Notes and Contacts | The new project, note or contact screen opens; there is no big Add button under the filters |
 | 65 | On Tasks, tap **+** twice; add a task; tap **+** again | The quick-add row shows, hides, closes itself after an add, and shows again |
-| 66 | Look at the search box on all four tabs | The same box with a magnifier emoji on each (Tasks matches the others); Notes and Contacts have no All / Personal / project boxes |
+| 66 | Look at the search box on all four tabs | The same box with a magnifier emoji on each (Tasks matches the others); Notes and Contacts have no All / Personal / project boxes (the search box is covered again in 69) |
+| 67 | On each list tab look at the filters | Dropdowns, not rows of buttons: Tasks **Status** (All, Backlog, In progress, Done); Projects **Status** (Any, Planned, ...) and **Role** (Any, Owner, ...); Notes **Type** (All, note, article, ...) and **Tag**; Contacts **Type** (All, person, organisation) and **Tag**; the Show done, Assigned to me and Overdue only boxes stay |
+| 68 | Open a dropdown, pick a choice; open it and tap outside | The list narrows to the choice and the button shows it ("Status: Done"); tapping outside closes it and changes nothing |
+| 69 | Look at the search box on each tab | The 🔍 is at the right end of the box, like the + after the title |
+| 70 | Open a project, a project's tasks, a note and a contact | **Back** (and **Tasks** on the project) are blue with white text |
 
 Tasks you add or change should also appear in the web app under the same account.
 

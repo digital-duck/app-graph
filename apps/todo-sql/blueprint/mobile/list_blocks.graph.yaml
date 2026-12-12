@@ -1,4 +1,4 @@
-# ── Mobile / list blocks: the search box every list has, and the tag filter Notes and Contacts share ──────────────
+# ── Mobile / list blocks: small controls the screens share: dropdown, search box, tag filter, blue button ──────────────
 domain: software/mobile/expo
 tech_profile: react_native_expo
 
@@ -16,10 +16,53 @@ parts:
 
 form:
   nodes:
+    dropdown:
+      kind: component
+      file: src/components/Dropdown.tsx
+      defines: "A compact choice control: a button showing the current choice that opens a list of choices"
+      composed_of: [react_native]
+      tier: 3
+      spec:
+        interface: |
+          export type DropdownOption = { value: string; label: string }
+          export function Dropdown(props: { label: string; options: DropdownOption[]; value: string;
+            onChange: (value: string) => void }): JSX.Element
+        contract: |
+          - the file is src/components/Dropdown.tsx; the component keeps one piece of state, whether the list is open
+            (closed at first)
+          - the selected option is the one whose value equals value (the first option when none does)
+          - the trigger: a Pressable with accessibilityRole 'button', accessibilityLabel equal to label, accessibilityValue
+            {text: the selected option's label} and the text '<label>: <selected label> ▾'; pressing it opens the list; it
+            has a light border, rounded corners and small padding so several fit in one row
+          - while open (and only then) a Modal (transparent, animationType 'fade', onRequestClose closes the list)
+            containing a backdrop Pressable covering the screen with accessibilityRole 'button' and accessibilityLabel
+            'Close <label>' that closes the list, and, centred over it, a card with a Text of the label and, in order,
+            one Pressable per option with accessibilityRole 'radio', accessibilityLabel equal to the option's label,
+            accessibilityState {selected: it is the selected option} and the option's label as text; pressing one calls
+            onChange with its value and closes the list
+          - when closed, none of the option labels is rendered
+          - no fetch calls, no router
+
+    action_button:
+      kind: component
+      file: src/components/ActionButton.tsx
+      defines: "A blue button with white text for a screen's main actions such as Back"
+      composed_of: [react_native]
+      tier: 3
+      spec:
+        interface: |
+          export function ActionButton(props: { label: string; onPress: () => void }): JSX.Element
+        contract: |
+          - the file is src/components/ActionButton.tsx
+          - one Pressable with accessibilityRole 'button', accessibilityLabel equal to label, the text label (white, bold)
+            and a blue background (#2563eb), rounded corners, horizontal padding 16 and vertical padding 8; it is as wide
+            as its text (alignSelf 'flex-start'); pressing it calls onPress
+          - presentational: no state, no fetch calls, no router
+
     search_box:
       kind: component
       file: src/components/SearchBox.tsx
-      defines: "The search field of a list: a magnifier emoji and a text input, the same on every tab"
+      defines: "The search field of a list: a text input with a magnifier emoji at its right, the same on every tab"
       composed_of: [react_native]
       tier: 3
       spec:
@@ -27,30 +70,35 @@ form:
           export function SearchBox(props: { value: string; onChangeText: (text: string) => void; placeholder: string }): JSX.Element
         contract: |
           - the file is src/components/SearchBox.tsx
-          - one row with a Text '🔍' (importantForAccessibility 'no', no accessibilityLabel) and, filling the rest of the row,
-            a TextInput with the given placeholder, accessibilityLabel equal to the placeholder, the given value,
-            onChangeText, autoCapitalize 'none' and autoCorrect false; the row has a light border, rounded corners and a
+          - one row with a TextInput filling the row (given placeholder, accessibilityLabel equal to the placeholder, the given
+            value, onChangeText, autoCapitalize 'none' and autoCorrect false) and, at its right end, after the input, a Text
+            '🔍' (importantForAccessibility 'no', no accessibilityLabel); the row has a light border, rounded corners and a
             small vertical padding, so every list's search looks the same
           - controlled and presentational: no state of its own, no debounce, no fetch calls, no router
 
     list_filters:
       kind: component
       file: src/components/ListFilters.tsx
-      defines: "The tag choice of a list"
-      composed_of: [react_native]
-      tier: 3
+      defines: "The tag choice of a list, as a dropdown"
+      composed_of: [react_native, dropdown]
+      tier: 4
       spec:
         interface: |
           export function TagFilter(props: { tags: string[]; value: string | null; onChange: (next: string | null) => void }): JSX.Element | null
         contract: |
-          - the file is src/components/ListFilters.tsx
-          - TagFilter renders null when tags is empty; otherwise a row of Pressables with accessibilityRole 'radio' and
-            accessibilityState {selected}: 'Tag: all' (text 'All tags', selected when value is null) and one per tag with
-            accessibilityLabel 'Tag: <tag>' and the tag as text (selected when value equals it); pressing one calls
-            onChange with null or the tag; the row is compact (wraps, no tall boxes)
+          - the file is src/components/ListFilters.tsx and it imports Dropdown from './Dropdown'
+          - TagFilter renders null when tags is empty; otherwise one Dropdown with label 'Tag' and the options 'All tags'
+            (value '') followed by one per tag (value and label the tag); its value is '' when value is null; choosing an
+            option calls onChange with null for '' or with the tag
           - controlled and presentational: no state of its own, no fetch calls, no router
 
 verification:
+  - node: dropdown
+    backend: jest
+    tests: tests/dropdown.test.tsx
+  - node: action_button
+    backend: jest
+    tests: tests/actionButton.test.tsx
   - node: search_box
     backend: jest
     tests: tests/searchBox.test.tsx

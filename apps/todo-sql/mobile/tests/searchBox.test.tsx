@@ -23,3 +23,10 @@ test('does not capitalise or autocorrect', async () => {
   expect(input.props.autoCapitalize).toBe('none');
   expect(input.props.autoCorrect).toBe(false);
 });
+
+test('the magnifier comes after the input, at its right', async () => {
+  await render(<SearchBox value="" onChangeText={jest.fn()} placeholder="Search tasks" />);
+  const tree = JSON.stringify(screen.toJSON());
+  expect(tree.indexOf('Search tasks')).toBeGreaterThan(-1);
+  expect(tree.indexOf('Search tasks')).toBeLessThan(tree.indexOf('🔍'));
+});

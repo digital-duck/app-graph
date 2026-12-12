@@ -28,23 +28,24 @@ function isNotFound(error: unknown): boolean {
   return error instanceof ApiError && error.status === 404;
 }
 
-export default function Tasks(): React.JSX.Element {
+export default function Tasks() {
   const router = useRouter();
   const [tasks, setTasks] = useState<Task[]>([]);
+  const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
-  const [adding, setAdding] = useState(false);
-  const [title, setTitle] = useState('');
-  const [search, setSearch] = useState('');
+  const [searchText, setSearchText] = useState('');
   const [appliedSearch, setAppliedSearch] = useState('');
   const [status, setStatus] = useState<TaskStatus | undefined>(undefined);
   const [showDone, setShowDone] = useState(false);
+  const [addVisible, setAddVisible] = useState(false);
+  const [newTitle, setNewTitle] = useState('');
   const latestRequest = useRef(0);
 
   useEffect(() => {
-    const timer = setTimeout(() => setAppliedSearch(search), SEARCH_DELAY_MS);
+    const timer = setTimeout(() => setAppliedSearch(searchText), SEARCH_DELAY_MS);
     return () => clearTimeout(timer);
-  }, [search]);
+  }, [searchText]);
 
   const load = useCallback(async () => {
     latestRequest.current += 1;
@@ -54,6 +55,7 @@ export default function Tasks(): React.JSX.Element {
       if (requestId !== latestRequest.current) return;
       setTasks(result);
       setError(null);
+      setLoaded(true);
     } catch (failure) {
       if (requestId !== latestRequest.current) return;
       setError(messageOf(failure));
@@ -66,7 +68,7 @@ export default function Tasks(): React.JSX.Element {
     }, [load]),
   );
 
-  const refresh = async () => {
+  const onRefresh = async () => {
     setRefreshing(true);
     try {
       await load();
@@ -75,25 +77,25 @@ export default function Tasks(): React.JSX.Element {
     }
   };
 
-  const submit = async () => {
-    const trimmed = title.trim();
-    if (trimmed.length === 0) return;
+  const removeFromList = (id: number) => {
+    setTasks((current) => current.filter((task) => task.id !== id));
+  };
+
+  const addTask = async () => {
+    const title = newTitle.trim();
+    if (title.length === 0) return;
     try {
-      const created = await createPersonalTask(trimmed);
+      const created = await createPersonalTask(title);
       setTasks((current) => sortTasks([...current, created]));
-      setTitle('');
-      setAdding(false);
       setError(null);
+      setNewTitle('');
+      setAddVisible(false);
     } catch (failure) {
       setError(messageOf(failure));
     }
   };
 
-  const removeLocally = (id: number) => {
-    setTasks((current) => current.filter((task) => task.id !== id));
-  };
-
-  const toggle = async (task: RowTask) => {
+  const toggleTask = async (task: RowTask) => {
     const next: TaskStatus = task.status === 'done' ? 'backlog' : 'done';
     try {
       const updated = await setTaskStatus(task.id, next);
@@ -103,44 +105,46 @@ export default function Tasks(): React.JSX.Element {
       setError(null);
     } catch (failure) {
       if (isNotFound(failure)) {
-        removeLocally(task.id);
-        return;
+        removeFromList(task.id);
+      } else {
+        setError(messageOf(failure));
       }
-      setError(messageOf(failure));
     }
   };
 
-  const remove = async (task: RowTask) => {
+  const deleteTask = async (task: RowTask) => {
     try {
       await deletePersonalTask(task.id);
-      removeLocally(task.id);
+      removeFromList(task.id);
       setError(null);
     } catch (failure) {
       if (isNotFound(failure)) {
-        removeLocally(task.id);
-        return;
+        removeFromList(task.id);
+      } else {
+        setError(messageOf(failure));
       }
-      setError(messageOf(failure));
     }
   };
 
   const clearFilters = () => {
-    setSearch('');
+    setSearchText('');
     setAppliedSearch('');
     setStatus(undefined);
   };
 
-  const visible = tasks.filter(
-    (task) => showDone || status === 'done' || task.status !== 'done',
-  );
-  const filtered = appliedSearch.trim().length > 0 || status !== undefined;
+  const visibleTasks =
+    showDone || status === 'done' ? tasks : tasks.filter((task) => task.status !== 'done');
+  const filtersApplied = appliedSearch.trim().length > 0 || status !== undefined;
 
-  const renderEmpty = () => {
-    if (error !== null) return null;
-    if (filtered) {
-      return (
+  let emptyContent: React.JSX.Element | undefined;
+  if (loaded && error === null) {
+    if (filtersApplied) {
+      emptyContent = (
         <View style={styles.empty}>
           <Text style={styles.emptyText}>Nothing matches.</Text>
+          {status !== undefined ? (
+            <Text style={styles.emptyText}>Status: {STATUS_NAMES[status]}</Text>
+          ) : null}
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Clear filters"
@@ -151,42 +155,47 @@ export default function Tasks(): React.JSX.Element {
           </Pressable>
         </View>
       );
+    } else if (tasks.length === 0) {
+      emptyContent = (
+        <View style={styles.empty}>
+          <Text style={styles.emptyText}>No tasks yet. Tap + to add one.</Text>
+        </View>
+      );
+    } else {
+      emptyContent = (
+        <View style={styles.empty}>
+          <Text style={styles.emptyText}>
+            No open tasks. Turn on Show done to see finished ones.
+          </Text>
+        </View>
+      );
     }
-    return (
-      <View style={styles.empty}>
-        <Text style={styles.emptyText}>
-          {tasks.length === 0
-            ? 'No tasks yet. Tap + to add one.'
-            : `No open tasks. Turn on Show ${STATUS_NAMES.done.toLowerCase()} to see finished ones.`}
-        </Text>
-      </View>
-    );
-  };
+  }
 
   return (
-    <SafeAreaView style={styles.container} edges={['top']}>
+    <SafeAreaView style={styles.screen}>
       <ScreenHeader
         title="My tasks"
         addLabel="Add task"
-        onAdd={() => setAdding((current) => !current)}
+        onAdd={() => setAddVisible((visible) => !visible)}
       />
-      {adding ? (
+      {addVisible ? (
         <View style={styles.addRow}>
           <TextInput
             style={styles.addInput}
+            value={newTitle}
+            onChangeText={setNewTitle}
             placeholder="What needs doing?"
-            value={title}
-            onChangeText={setTitle}
-            onSubmitEditing={() => {
-              void submit();
-            }}
             returnKeyType="done"
+            onSubmitEditing={() => {
+              void addTask();
+            }}
           />
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Add"
             onPress={() => {
-              void submit();
+              void addTask();
             }}
             style={styles.addButton}
           >
@@ -195,7 +204,7 @@ export default function Tasks(): React.JSX.Element {
         </View>
       ) : null}
       <View style={styles.search}>
-        <SearchBox value={search} onChangeText={setSearch} placeholder="Search tasks" />
+        <SearchBox value={searchText} onChangeText={setSearchText} placeholder="Search tasks" />
       </View>
       <TaskFilters
         status={status}
@@ -206,56 +215,56 @@ export default function Tasks(): React.JSX.Element {
       {error !== null ? <Text style={styles.error}>{error}</Text> : null}
       <FlatList
         testID="task-list"
-        data={visible}
+        data={visibleTasks}
         keyExtractor={(task) => String(task.id)}
+        refreshing={refreshing}
+        onRefresh={() => {
+          void onRefresh();
+        }}
         renderItem={({ item }) => (
           <TaskRow
             task={item}
             onToggle={(task) => {
-              void toggle(task);
+              void toggleTask(task);
             }}
             onOpen={(task) => router.push(`/task/${task.id}`)}
             onDelete={(task) => {
-              void remove(task);
+              void deleteTask(task);
             }}
           />
         )}
-        refreshing={refreshing}
-        onRefresh={() => {
-          void refresh();
-        }}
-        ListEmptyComponent={renderEmpty}
+        ListEmptyComponent={emptyContent}
       />
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
+  screen: {
     flex: 1,
     backgroundColor: '#ffffff',
   },
   addRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    gap: 8,
     paddingHorizontal: 16,
     paddingVertical: 8,
-    gap: 8,
   },
   addInput: {
     flex: 1,
     borderWidth: 1,
     borderColor: '#d9d9d9',
-    borderRadius: 10,
-    paddingHorizontal: 10,
+    borderRadius: 8,
+    paddingHorizontal: 12,
     paddingVertical: 8,
     fontSize: 16,
   },
   addButton: {
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderRadius: 10,
     backgroundColor: '#2563eb',
+    borderRadius: 8,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
   },
   addButtonText: {
     color: '#ffffff',
@@ -268,7 +277,7 @@ const styles = StyleSheet.create({
   error: {
     color: '#b91c1c',
     paddingHorizontal: 16,
-    paddingVertical: 6,
+    paddingVertical: 8,
   },
   empty: {
     alignItems: 'center',
@@ -277,13 +286,13 @@ const styles = StyleSheet.create({
   },
   emptyText: {
     fontSize: 15,
-    color: '#6b7280',
+    color: '#555555',
     textAlign: 'center',
   },
   clearButton: {
-    paddingHorizontal: 14,
+    paddingHorizontal: 16,
     paddingVertical: 8,
-    borderRadius: 10,
+    borderRadius: 8,
     borderWidth: 1,
     borderColor: '#2563eb',
   },

@@ -43,6 +43,11 @@ const open = async () => {
 const confirm = (label: string) =>
   jest.spyOn(Alert, 'alert').mockImplementation((_t, _m, b) => b?.find((x) => x.text === label)?.onPress?.());
 
+const pick = async (dropdown: string, option: string) => {
+  await fireEvent.press(screen.getByRole('button', { name: dropdown }));
+  await fireEvent.press(screen.getByRole('radio', { name: option }));
+};
+
 test('lists the tasks with assignee, milestone, tags and priority', async () => {
   await open();
   expect(await screen.findByText('Write docs')).toBeTruthy();
@@ -167,7 +172,7 @@ test('Show done and the status filter decide which tasks appear', async () => {
   await fireEvent.press(screen.getByRole('checkbox', { name: 'Show done tasks' }));
   expect(screen.getByText('Old')).toBeTruthy();
   await fireEvent.press(screen.getByRole('checkbox', { name: 'Show done tasks' }));
-  await fireEvent.press(screen.getByRole('radio', { name: 'Done' }));
+  await pick('Status', 'Done');
   expect(screen.getByText('Old')).toBeTruthy();
   expect(screen.queryByText('Write docs')).toBeNull();
 });
@@ -177,10 +182,10 @@ test('Assigned to me asks the server again, and Clear filters resets', async () 
   await screen.findByText('Write docs');
   await fireEvent.press(screen.getByRole('checkbox', { name: 'Assigned to me' }));
   await waitFor(() => expect(pt.listProjectTasks).toHaveBeenLastCalledWith(4, { mine: true }));
-  await fireEvent.press(screen.getByRole('radio', { name: 'Done' }));
+  await pick('Status', 'Done');
   expect(await screen.findByText('Nothing matches.')).toBeTruthy();
   await fireEvent.press(screen.getByRole('button', { name: 'Clear filters' }));
   await waitFor(() => expect(pt.listProjectTasks).toHaveBeenLastCalledWith(4, { mine: false }));
-  expect(screen.getByRole('radio', { name: 'All', selected: true })).toBeTruthy();
+  expect(screen.getByText('Status: All ▾')).toBeTruthy();
   expect(screen.getByRole('checkbox', { name: 'Assigned to me', checked: false })).toBeTruthy();
 });
