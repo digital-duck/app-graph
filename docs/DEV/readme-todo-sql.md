@@ -488,7 +488,18 @@ token lasts 24 hours, there is no refresh); the list changes only after the serv
      milestone, tags, roles, 403 handling). Left for 3b: dependencies as a picker, moving several tasks at once.
   4. `app-graph__add-todo-sql-mobile-notes` (built, 264 tests; phone check pending, steps 44-52 in `apps/todo-sql/mobile/README.md`): notes (five kinds, tags, personal or project).
   5. `app-graph__add-todo-sql-mobile-contacts` (built, 322 tests; phone check pending, steps 53-62 in `apps/todo-sql/mobile/README.md`): contacts (person or organisation, details to dial, mail or browse, tags, linked tasks and notes read only); the Notes filters became a shared block.
-  6. Comments and contact links on tasks and notes; project activity.
+  5b. `app-graph__refine-todo-sql-mobile-header` and `-controls` (built, 348 tests; phone check pending, steps 63-70): one header with
+     +, signed-in email and Logoff, one search box, dropdown filters, emoji tab icons, blue Back button.
+  6a. `app-graph__add-todo-sql-mobile-comments` (planned, build-ready): comments on project tasks and notes.
+  6b. `app-graph__add-todo-sql-mobile-contact-links` (planned, build-ready): link and unlink contacts on project tasks and notes.
+  6c. Project activity feed, global search, step 3b (dependencies as a picker, moving several tasks at once): not yet planned.
+  After the cloud deployment, in this order (all three are PLAN ONLY, written for review; open questions are in each design.md):
+  7. `app-graph__add-todo-sql-notifications`: in-app inbox, a bell in the header, push to the phone (needs a development or
+     release build; Expo Go may not receive Android push, to be confirmed).
+  8. `app-graph__add-todo-sql-reminders`: remind me about a task, note or contact, once or repeating; delivered through
+     notifications by a scheduler inside the server process.
+  9. `app-graph__add-todo-sql-files`: documents, images, audio and video stored on the volume, attached to tasks and notes;
+     needs a larger volume and a backup that includes the files folder.
   Left to the web app for now: Users and Data (admin), board, timeline, burndown chart.
   After cloud deployment: offline use, then a release build over `https://`.
 - [x] The `react_native_expo` tech profile (`src/appgraph/build/tech_profiles.py`) now covers Expo Router and feature
