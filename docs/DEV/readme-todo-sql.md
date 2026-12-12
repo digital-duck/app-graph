@@ -474,7 +474,17 @@ token lasts 24 hours, there is no refresh); the list changes only after the serv
   delete a task (delete asks first); pull to refresh; sign out, close and reopen lands on sign-in; sign in, restart the
   backend without `APP_SECRET_KEY`, tap a task: "Your session ended" and back to sign-in.
 - [x] Phone run needed no code fix; 5.2 ticked and the change archived as `2026-12-12-app-graph__add-todo-sql-mobile` in graph-store (specs `app-graph/mobile-auth`, `app-graph/mobile-personal-tasks`).
-- [ ] Next change: the Projects tab (project list, then project tasks with roles and 403 handling), then notes and contacts.
+- [ ] Mobile parity with the web app, for what makes sense on a phone (decided 2026-12-12; no offline until the backend is
+  deployed to the cloud). Each step is an OpenSpec change in graph-store, tested on the phone, then archived:
+  1. `app-graph__add-todo-sql-mobile-task-edit`: edit, search and filter personal tasks (planned, not built).
+  2. Tab bar (Projects, Tasks, Notes, Contacts) and Projects: list, detail, create/edit/delete, members and roles,
+     milestones, report as a progress bar.
+  3. Project tasks: roles and 403 handling, the same edit screen, tags, assignee, milestone, dependencies as a picker,
+     move a personal task into a project.
+  4. Notes (five kinds, tags, personal or project). 5. Contacts (person or organisation, detail rows, tags).
+  6. Comments and contact links on tasks and notes; project activity.
+  Left to the web app for now: Users and Data (admin), board, timeline, burndown chart.
+  After cloud deployment: offline use, then a release build over `https://`.
 - [ ] Later: the `react_native_expo` tech profile (`src/appgraph/build/tech_profiles.py`) still says "one screen, no router";
   update it before building the `mobile` component with `appgraph build`.
 - [ ] Later: release builds need an `https://` backend (deployment is still open, see the other candidates below).
