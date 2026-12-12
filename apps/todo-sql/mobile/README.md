@@ -76,7 +76,7 @@ bundle downloads. Keep both terminals running while you test (terminal 2 is need
 | 4 | Tick it | It leaves the list (done tasks are hidden). Turn on **Show done**: it is there, ticked. Untick it: it is open again |
 | 5 | Delete it | It asks first; after you confirm, it goes |
 | 6 | Pull down on the list | It refreshes |
-| 7 | Sign out, force-close Expo Go, reopen the project | The sign-in screen |
+| 7 | Tap **Logoff**, force-close Expo Go, reopen the project | The sign-in screen |
 | 8 | Sign in again, stop the backend and restart it with a *different* `APP_SECRET_KEY`, tap a task | "Your session ended" and back to sign-in |
 | 9 | Tap a task's title | The "Edit task" screen with its title, description, status, priority and due date |
 | 10 | Change the title, the status and the priority, tap Save | Back on the list with the change; the web app shows it too |
@@ -94,7 +94,7 @@ bundle downloads. Keep both terminals running while you test (terminal 2 is need
 | 22 | Tap Edit project, change the name, tap Save | The screen shows the new name; the web app shows it too |
 | 23 | Open a project where you are a **member or viewer** (add yourself that role in the web app) | No Edit project and no Delete project buttons; as a **manager**: Edit but no Delete |
 | 24 | On a project you own, tap Delete project | It asks, naming the tasks that go with it; Cancel changes nothing; Delete returns to the Projects tab without it |
-| 25 | Tap Back from a project; tap Sign out on the Projects tab | Back returns to the Projects tab; Sign out shows the sign-in screen |
+| 25 | Tap Back from a project; tap Logoff on the Projects tab | Back returns to the Projects tab; Logoff shows the sign-in screen |
 | 26 | Open a project you own; scroll below its fields | **Team** (each member's email and role) and **Milestones** (name, due date, "<done> of <total> tasks") |
 | 27 | Under Team, type an email of another account, pick a role, tap Add member | The member appears; an unknown email shows the server's message and keeps what you typed |
 | 28 | Tap another role on a member row; tap Remove on a member | The row shows the new role; the removed member disappears (the web app agrees) |
@@ -132,6 +132,10 @@ bundle downloads. Keep both terminals running while you test (terminal 2 is need
 | 60 | In the web app link a task and a note to a contact; open the contact on the phone and tap each linked item | "Linked tasks" and "Linked notes" show; each opens its task or note |
 | 61 | As a member (not manager) open a contact written by someone else in a project | You can read it, tap its details, but there is no Edit or Delete contact |
 | 62 | Open **Notes** again and use the scope and tag choices | They look and work as before (they now come from the shared filters) |
+| 63 | Look at the top of each of the four tabs | One compact row: the title, a small **+**, and on the right your email above **Logoff**; each tab has an emoji icon (no crossed boxes) |
+| 64 | Tap **+** on Projects, Notes and Contacts | The new project, note or contact screen opens; there is no big Add button under the filters |
+| 65 | On Tasks, tap **+** twice; add a task; tap **+** again | The quick-add row shows, hides, closes itself after an add, and shows again |
+| 66 | Look at the search box on all four tabs | The same box with a magnifier emoji on each (Tasks matches the others); Notes and Contacts have no All / Personal / project boxes |
 
 Tasks you add or change should also appear in the web app under the same account.
 

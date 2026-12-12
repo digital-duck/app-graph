@@ -1,15 +1,10 @@
-import { Pressable, ScrollView, StyleSheet, Text } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-export type Scope =
-  | { type: 'all' }
-  | { type: 'personal' }
-  | { type: 'project'; id: number };
-
-export function scopeQuery(scope: Scope): { personal?: true; project_id?: number } {
-  if (scope.type === 'personal') return { personal: true };
-  if (scope.type === 'project') return { project_id: scope.id };
-  return {};
-}
+type TagFilterProps = {
+  tags: string[];
+  value: string | null;
+  onChange: (next: string | null) => void;
+};
 
 type ChipProps = {
   label: string;
@@ -32,58 +27,13 @@ function Chip({ label, text, selected, onPress }: ChipProps) {
   );
 }
 
-export function ScopeFilter(props: {
-  projects: { id: number; name: string }[];
-  value: Scope;
-  onChange: (next: Scope) => void;
-}) {
-  const { projects, value, onChange } = props;
-  return (
-    <ScrollView
-      horizontal
-      showsHorizontalScrollIndicator={false}
-      contentContainerStyle={styles.row}
-      accessibilityRole="radiogroup"
-    >
-      <Chip
-        label="Scope: All"
-        text="All"
-        selected={value.type === 'all'}
-        onPress={() => onChange({ type: 'all' })}
-      />
-      <Chip
-        label="Scope: Personal"
-        text="Personal"
-        selected={value.type === 'personal'}
-        onPress={() => onChange({ type: 'personal' })}
-      />
-      {projects.map((project) => (
-        <Chip
-          key={project.id}
-          label={`Scope: ${project.name}`}
-          text={project.name}
-          selected={value.type === 'project' && value.id === project.id}
-          onPress={() => onChange({ type: 'project', id: project.id })}
-        />
-      ))}
-    </ScrollView>
-  );
-}
+export function TagFilter({ tags, value, onChange }: TagFilterProps) {
+  if (tags.length === 0) {
+    return null;
+  }
 
-export function TagFilter(props: {
-  tags: string[];
-  value: string | null;
-  onChange: (next: string | null) => void;
-}) {
-  const { tags, value, onChange } = props;
-  if (tags.length === 0) return null;
   return (
-    <ScrollView
-      horizontal
-      showsHorizontalScrollIndicator={false}
-      contentContainerStyle={styles.row}
-      accessibilityRole="radiogroup"
-    >
+    <View style={styles.row} accessibilityRole="radiogroup">
       <Chip
         label="Tag: all"
         text="All tags"
@@ -99,23 +49,25 @@ export function TagFilter(props: {
           onPress={() => onChange(tag)}
         />
       ))}
-    </ScrollView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
-    gap: 8,
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 6,
     paddingHorizontal: 12,
     paddingVertical: 6,
   },
   chip: {
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: '#c4c4c4',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 12,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: '#9ca3af',
     backgroundColor: '#ffffff',
   },
   chipSelected: {
@@ -123,8 +75,8 @@ const styles = StyleSheet.create({
     borderColor: '#2563eb',
   },
   chipText: {
-    fontSize: 14,
-    color: '#333333',
+    fontSize: 13,
+    color: '#374151',
   },
   chipTextSelected: {
     color: '#ffffff',

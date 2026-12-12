@@ -120,8 +120,8 @@ form:
     notes_screen:
       kind: component
       file: src/app/(tabs)/notes.tsx
-      defines: "The Notes tab: list, search, filter by kind, tag and scope, load more"
-      composed_of: [react_native, expo_router, http_client, projects_api, notes_api, note_row, list_filters, screen_header]
+      defines: "The Notes tab: list, search, filter by kind and tag, load more"
+      composed_of: [react_native, expo_router, http_client, notes_api, note_row, list_filters, search_box, screen_header]
       tier: 7
       spec:
         interface: |
@@ -129,27 +129,26 @@ form:
         contract: |
           - the file is src/app/(tabs)/notes.tsx, so its imports reach src/ with '../../' (for example '../../notesApi',
             '../../components/NoteRow', '../../components/ScreenHeader')
-          - a ScreenHeader with title 'Notes'
+          - a ScreenHeader with title 'Notes', addLabel 'Add note' and an onAdd that navigates to the route 'note/new' (the
+            header draws the + control; this screen has no other add button)
           - no visible text, accessibilityLabel or accessibilityHint other than those named in this contract (no dates)
           - loading: on first show and whenever the screen regains focus (useFocusEffect) call listNotes with the current
-            search, kind, tag and scope, limit 20 and offset 0, and listProjects (for the scope choices) and listNoteTags
-            (for the tag choices); a failure of listProjects or listNoteTags is ignored; a failure of listNotes shows
-            the error's full message as text; pulling the list down reloads
-          - search: a TextInput with placeholder 'Search notes' and accessibilityLabel 'Search notes'; typing requests the
-            first page again with q set
+            search, kind and tag, limit 20 and offset 0, and listNoteTags (for the tag choices); a failure of listNoteTags
+            is ignored; a failure of listNotes shows the error's full message as text; pulling the list down reloads;
+            this screen never calls listProjects
+          - search: a SearchBox (imported from '../../components/SearchBox') with placeholder 'Search notes'; typing
+            requests the first page again with q set
           - kind filter: a Pressable with accessibilityRole 'radio', accessibilityLabel 'Kind: all' and the text 'All
             kinds' (selected at first), then one per NOTE_KINDS with accessibilityRole 'radio', accessibilityLabel
             'Kind: <kind>' and the kind as text; accessibilityState {selected}; pressing one requests the first page again
-          - a TagFilter and a ScopeFilter (from list_filters, imported from '../../components/ListFilters'; All selected at
-            first); a change requests the first page again, the scope sent through scopeQuery
-          - a Pressable with accessibilityRole 'button', accessibilityLabel and text 'Add note' that navigates to the route
-            'note/new'
+          - a TagFilter (from list_filters, imported from '../../components/ListFilters'; All tags selected at first); a
+            change requests the first page again; there is no scope choice
           - a Text whose whole content is exactly 'Notes: <total>' (nothing added to it, and no accessibilityLabel or accessibilityHint); a FlatList with testID 'note-list' of the notes keyed by id, each a NoteRow
             whose onOpen navigates to the route 'note/<id>'
           - while fewer notes are shown than the total, a Pressable with accessibilityRole 'button', accessibilityLabel
             and text 'Load more' that requests the next page (offset = notes shown) and appends it; when it fails the
             error's full message is shown as text and the list stays
-          - when no note is shown and nothing failed: if a search, kind, tag or scope is applied the text 'Nothing
+          - when no note is shown and nothing failed: if a search, kind or tag is applied the text 'Nothing
             matches.'; else the text 'No notes yet.'
 
     note_screen:

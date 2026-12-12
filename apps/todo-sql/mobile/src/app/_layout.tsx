@@ -4,7 +4,9 @@ import { AuthProvider, useAuth } from '../auth';
 function RootStack() {
   const { status } = useAuth();
 
-  if (status === 'loading') return null;
+  if (status === 'loading') {
+    return null;
+  }
 
   return (
     <Stack screenOptions={{ headerShown: false }}>

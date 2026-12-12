@@ -60,6 +60,12 @@ test('signed in, the app opens on the Tasks tab and offers Tasks, Projects, Note
   expect(screen.getByLabelText('Contacts tab')).toBeTruthy();
 });
 
+test('each tab has an emoji icon instead of the default glyph', async () => {
+  await renderRouter('./src/app');
+  await screen.findByText('My tasks');
+  for (const icon of ['✅', '📁', '📝', '👤']) expect(screen.getAllByText(icon).length).toBeGreaterThan(0);
+});
+
 test('tapping Projects shows the projects list', async () => {
   await renderRouter('./src/app');
   await screen.findByText('My tasks');
@@ -85,15 +91,15 @@ test('going back from a project returns to the Projects tab', async () => {
   expect(screen.getByRole('button', { name: 'Open Alpha' })).toBeTruthy();
 });
 
-test('Sign out on the Projects tab removes the token and shows sign-in', async () => {
+test('Logoff on the Projects tab removes the token and shows sign-in', async () => {
   await openProjects();
-  await fireEvent.press(screen.getByRole('button', { name: 'Sign out' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Logoff' }));
   expect(await screen.findByPlaceholderText('Email')).toBeTruthy();
   expect(storage.clearToken).toHaveBeenCalled();
 });
 
-test('Sign out is also on the Tasks tab', async () => {
+test('Logoff is also on the Tasks tab', async () => {
   await renderRouter('./src/app');
   await screen.findByText('My tasks');
-  expect(screen.getByRole('button', { name: 'Sign out' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Logoff' })).toBeTruthy();
 });

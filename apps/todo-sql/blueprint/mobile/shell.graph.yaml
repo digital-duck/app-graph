@@ -71,10 +71,13 @@ form:
         interface: |
           export const SESSION_ENDED: string
           export function AuthProvider(props: { children: ReactNode }): JSX.Element
-          export function useAuth(): { status: 'loading' | 'signedOut' | 'signedIn'; notice: string | null;
+          export function useAuth(): { status: 'loading' | 'signedOut' | 'signedIn'; notice: string | null; email: string | null;
             signIn(email: string, password: string): Promise<void>; signOut(): Promise<void> }
         contract: |
           - status is 'loading' until the stored token has been read once
+          - email is null until known: when the status becomes 'signedIn' (by signIn or by a restored token) the provider
+            calls getMe from authApi once and keeps the email it returns; a failure of getMe is ignored (email stays null);
+            signOut and a rejected token set it back to null
           - signIn calls login from authApi and saves the token only after it succeeds
           - signOut and a rejected token (the http_client hook, set by the provider) both remove the stored token; a
             rejected token leaves the notice SESSION_ENDED
@@ -99,16 +102,19 @@ form:
     screen_header:
       kind: component
       file: src/components/ScreenHeader.tsx
-      defines: "The top of a tab screen: its title and the Sign out button"
+      defines: "The top of a tab screen: its title, an optional + add control, the signed-in user and Logoff"
       composed_of: [react_native, auth_state]
       tier: 5
       spec:
         interface: |
-          export function ScreenHeader(props: { title: string }): JSX.Element
+          export function ScreenHeader(props: { title: string; addLabel?: string; onAdd?: () => void }): JSX.Element
         contract: |
-          - a Text with the title and accessibilityRole 'header'
-          - beside it a Pressable with accessibilityRole 'button', accessibilityLabel 'Sign out' and the text 'Sign out'
-            that calls signOut from useAuth
+          - one compact row: on the left a Text with the title and accessibilityRole 'header'; right after it, only when
+            onAdd is given, a small round Pressable with accessibilityRole 'button', accessibilityLabel addLabel and the
+            text '+' that calls onAdd; on the right a column with, above, the email from useAuth as small text (nothing
+            when email is null) and, below, a Pressable with accessibilityRole 'button', accessibilityLabel 'Logoff' and the
+            text 'Logoff' that calls signOut from useAuth
+          - the whole header is one short row (no wrapping into a second line for a normal title and email)
           - no navigation and no fetch calls
 
     tabs_layout:
@@ -125,6 +131,9 @@ form:
             'index' with title 'Tasks' and tabBarAccessibilityLabel 'Tasks tab', then 'projects' with title 'Projects'
             and tabBarAccessibilityLabel 'Projects tab', then 'notes' with title 'Notes' and tabBarAccessibilityLabel
             'Notes tab', then 'contacts' with title 'Contacts' and tabBarAccessibilityLabel 'Contacts tab'; the first tab is 'index'
+          - each screen has a tabBarIcon that returns a Text with an emoji (the default icon is a font glyph some phones
+            lack, which shows as a crossed box): '✅' for index, '📁' for projects, '📝' for notes, '👤' for contacts; the
+            icon Text has no accessibilityLabel of its own
           - no other screen is declared; later tabs are added by adding a route file and an entry here
 
 verification:

@@ -3,6 +3,7 @@ import { FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-na
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { ScreenHeader } from '../../components/ScreenHeader';
+import { SearchBox } from '../../components/SearchBox';
 import { TaskFilters } from '../../components/TaskFilters';
 import { TaskRow } from '../../components/TaskRow';
 import type { RowTask } from '../../components/TaskRow';
@@ -30,112 +31,113 @@ function isNotFound(error: unknown): boolean {
 export default function Tasks(): React.JSX.Element {
   const router = useRouter();
   const [tasks, setTasks] = useState<Task[]>([]);
-  const [loaded, setLoaded] = useState(false);
-  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [newTitle, setNewTitle] = useState('');
-  const [searchInput, setSearchInput] = useState('');
+  const [refreshing, setRefreshing] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const [title, setTitle] = useState('');
+  const [search, setSearch] = useState('');
   const [appliedSearch, setAppliedSearch] = useState('');
   const [status, setStatus] = useState<TaskStatus | undefined>(undefined);
   const [showDone, setShowDone] = useState(false);
   const latestRequest = useRef(0);
 
   useEffect(() => {
-    const timer = setTimeout(() => setAppliedSearch(searchInput), SEARCH_DELAY_MS);
+    const timer = setTimeout(() => setAppliedSearch(search), SEARCH_DELAY_MS);
     return () => clearTimeout(timer);
-  }, [searchInput]);
+  }, [search]);
 
-  const load = useCallback(
-    async (manual: boolean) => {
-      const requestId = ++latestRequest.current;
-      if (manual) {
-        setRefreshing(true);
-      }
-      try {
-        const result = await listPersonalTasks({ q: appliedSearch, status });
-        if (requestId !== latestRequest.current) return;
-        setTasks(result);
-        setError(null);
-        setLoaded(true);
-      } catch (failure) {
-        if (requestId !== latestRequest.current) return;
-        setError(messageOf(failure));
-      } finally {
-        if (manual && requestId === latestRequest.current) {
-          setRefreshing(false);
-        }
-      }
-    },
-    [appliedSearch, status],
-  );
+  const load = useCallback(async () => {
+    latestRequest.current += 1;
+    const requestId = latestRequest.current;
+    try {
+      const result = await listPersonalTasks({ q: appliedSearch, status });
+      if (requestId !== latestRequest.current) return;
+      setTasks(result);
+      setError(null);
+    } catch (failure) {
+      if (requestId !== latestRequest.current) return;
+      setError(messageOf(failure));
+    }
+  }, [appliedSearch, status]);
 
   useFocusEffect(
     useCallback(() => {
-      void load(false);
+      void load();
     }, [load]),
   );
 
-  const removeFromList = (id: number) => {
-    setTasks((current) => current.filter((task) => task.id !== id));
+  const refresh = async () => {
+    setRefreshing(true);
+    try {
+      await load();
+    } finally {
+      setRefreshing(false);
+    }
   };
 
-  const handleAdd = async () => {
-    const trimmed = newTitle.trim();
+  const submit = async () => {
+    const trimmed = title.trim();
     if (trimmed.length === 0) return;
     try {
       const created = await createPersonalTask(trimmed);
       setTasks((current) => sortTasks([...current, created]));
-      setNewTitle('');
+      setTitle('');
+      setAdding(false);
       setError(null);
     } catch (failure) {
       setError(messageOf(failure));
     }
   };
 
-  const handleToggle = async (row: RowTask) => {
-    const next: TaskStatus = row.status === 'done' ? 'backlog' : 'done';
+  const removeLocally = (id: number) => {
+    setTasks((current) => current.filter((task) => task.id !== id));
+  };
+
+  const toggle = async (task: RowTask) => {
+    const next: TaskStatus = task.status === 'done' ? 'backlog' : 'done';
     try {
-      const updated = await setTaskStatus(row.id, next);
+      const updated = await setTaskStatus(task.id, next);
       setTasks((current) =>
-        sortTasks(current.map((task) => (task.id === updated.id ? updated : task))),
+        sortTasks(current.map((item) => (item.id === updated.id ? updated : item))),
       );
       setError(null);
     } catch (failure) {
       if (isNotFound(failure)) {
-        removeFromList(row.id);
-      } else {
-        setError(messageOf(failure));
+        removeLocally(task.id);
+        return;
       }
+      setError(messageOf(failure));
     }
   };
 
-  const handleDelete = async (row: RowTask) => {
+  const remove = async (task: RowTask) => {
     try {
-      await deletePersonalTask(row.id);
-      removeFromList(row.id);
+      await deletePersonalTask(task.id);
+      removeLocally(task.id);
       setError(null);
     } catch (failure) {
       if (isNotFound(failure)) {
-        removeFromList(row.id);
-      } else {
-        setError(messageOf(failure));
+        removeLocally(task.id);
+        return;
       }
+      setError(messageOf(failure));
     }
   };
 
   const clearFilters = () => {
-    setSearchInput('');
+    setSearch('');
     setAppliedSearch('');
     setStatus(undefined);
   };
 
-  const visibleTasks =
-    showDone || status === 'done' ? tasks : tasks.filter((task) => task.status !== 'done');
-  const filtering = appliedSearch.trim().length > 0 || status !== undefined;
+  const visible = tasks.filter(
+    (task) => showDone || status === 'done' || task.status !== 'done',
+  );
+  const filtered = appliedSearch.trim().length > 0 || status !== undefined;
 
   const renderEmpty = () => {
-    if (!loaded || error !== null) return null;
-    if (filtering) {
+    if (error !== null) return null;
+    if (filtered) {
       return (
         <View style={styles.empty}>
           <Text style={styles.emptyText}>Nothing matches.</Text>
@@ -145,62 +147,55 @@ export default function Tasks(): React.JSX.Element {
             onPress={clearFilters}
             style={styles.clearButton}
           >
-            <Text style={styles.clearButtonText}>Clear filters</Text>
+            <Text style={styles.clearText}>Clear filters</Text>
           </Pressable>
-        </View>
-      );
-    }
-    if (tasks.length === 0) {
-      return (
-        <View style={styles.empty}>
-          <Text style={styles.emptyText}>No tasks yet. Add one above.</Text>
         </View>
       );
     }
     return (
       <View style={styles.empty}>
         <Text style={styles.emptyText}>
-          {`No open tasks. Turn on Show ${STATUS_NAMES.done.toLowerCase()} to see finished ones.`}
+          {tasks.length === 0
+            ? 'No tasks yet. Tap + to add one.'
+            : `No open tasks. Turn on Show ${STATUS_NAMES.done.toLowerCase()} to see finished ones.`}
         </Text>
       </View>
     );
   };
 
   return (
-    <SafeAreaView style={styles.screen}>
-      <ScreenHeader title="My tasks" />
-      <View style={styles.addRow}>
-        <TextInput
-          style={[styles.input, styles.addInput]}
-          placeholder="What needs doing?"
-          value={newTitle}
-          onChangeText={setNewTitle}
-          onSubmitEditing={() => {
-            void handleAdd();
-          }}
-          returnKeyType="done"
-        />
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Add"
-          onPress={() => {
-            void handleAdd();
-          }}
-          style={styles.addButton}
-        >
-          <Text style={styles.addButtonText}>Add</Text>
-        </Pressable>
-      </View>
-      <View style={styles.searchRow}>
-        <TextInput
-          style={styles.input}
-          placeholder="Search tasks"
-          accessibilityLabel="Search tasks"
-          value={searchInput}
-          onChangeText={setSearchInput}
-          autoCapitalize="none"
-          autoCorrect={false}
-        />
+    <SafeAreaView style={styles.container} edges={['top']}>
+      <ScreenHeader
+        title="My tasks"
+        addLabel="Add task"
+        onAdd={() => setAdding((current) => !current)}
+      />
+      {adding ? (
+        <View style={styles.addRow}>
+          <TextInput
+            style={styles.addInput}
+            placeholder="What needs doing?"
+            value={title}
+            onChangeText={setTitle}
+            onSubmitEditing={() => {
+              void submit();
+            }}
+            returnKeyType="done"
+          />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Add"
+            onPress={() => {
+              void submit();
+            }}
+            style={styles.addButton}
+          >
+            <Text style={styles.addButtonText}>Add</Text>
+          </Pressable>
+        </View>
+      ) : null}
+      <View style={styles.search}>
+        <SearchBox value={search} onChangeText={setSearch} placeholder="Search tasks" />
       </View>
       <TaskFilters
         status={status}
@@ -211,23 +206,23 @@ export default function Tasks(): React.JSX.Element {
       {error !== null ? <Text style={styles.error}>{error}</Text> : null}
       <FlatList
         testID="task-list"
-        data={visibleTasks}
+        data={visible}
         keyExtractor={(task) => String(task.id)}
         renderItem={({ item }) => (
           <TaskRow
             task={item}
-            onToggle={(row) => {
-              void handleToggle(row);
+            onToggle={(task) => {
+              void toggle(task);
             }}
-            onOpen={(row) => router.push(`/task/${row.id}`)}
-            onDelete={(row) => {
-              void handleDelete(row);
+            onOpen={(task) => router.push(`/task/${task.id}`)}
+            onDelete={(task) => {
+              void remove(task);
             }}
           />
         )}
         refreshing={refreshing}
         onRefresh={() => {
-          void load(true);
+          void refresh();
         }}
         ListEmptyComponent={renderEmpty}
       />
@@ -236,48 +231,44 @@ export default function Tasks(): React.JSX.Element {
 }
 
 const styles = StyleSheet.create({
-  screen: {
+  container: {
     flex: 1,
     backgroundColor: '#ffffff',
   },
   addRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
     paddingHorizontal: 16,
-    paddingBottom: 8,
-  },
-  searchRow: {
-    paddingHorizontal: 16,
-    paddingBottom: 4,
-  },
-  input: {
-    borderWidth: 1,
-    borderColor: '#9ca3af',
-    borderRadius: 8,
-    paddingHorizontal: 12,
     paddingVertical: 8,
-    fontSize: 16,
+    gap: 8,
   },
   addInput: {
     flex: 1,
+    borderWidth: 1,
+    borderColor: '#d9d9d9',
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    fontSize: 16,
   },
   addButton: {
-    backgroundColor: '#2563eb',
-    borderRadius: 8,
-    paddingHorizontal: 16,
+    paddingHorizontal: 14,
     paddingVertical: 10,
+    borderRadius: 10,
+    backgroundColor: '#2563eb',
   },
   addButtonText: {
     color: '#ffffff',
-    fontSize: 16,
     fontWeight: '600',
+  },
+  search: {
+    paddingHorizontal: 16,
+    paddingVertical: 4,
   },
   error: {
     color: '#b91c1c',
     paddingHorizontal: 16,
-    paddingVertical: 8,
-    fontSize: 14,
+    paddingVertical: 6,
   },
   empty: {
     alignItems: 'center',
@@ -285,19 +276,19 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   emptyText: {
-    fontSize: 16,
-    color: '#555555',
+    fontSize: 15,
+    color: '#6b7280',
     textAlign: 'center',
   },
   clearButton: {
-    paddingHorizontal: 16,
+    paddingHorizontal: 14,
     paddingVertical: 8,
-    borderRadius: 8,
+    borderRadius: 10,
     borderWidth: 1,
     borderColor: '#2563eb',
   },
-  clearButtonText: {
+  clearText: {
     color: '#2563eb',
-    fontSize: 16,
+    fontWeight: '600',
   },
 });

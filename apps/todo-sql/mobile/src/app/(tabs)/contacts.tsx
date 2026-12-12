@@ -1,13 +1,5 @@
 import { useCallback, useRef, useState } from 'react';
-import {
-  FlatList,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect, useRouter } from 'expo-router';
 import {
@@ -18,65 +10,55 @@ import {
   type ContactKind,
   type ContactQuery,
 } from '../../contactsApi';
-import { listProjects, type Project } from '../../projectsApi';
 import { ContactRow } from '../../components/ContactRow';
+import { TagFilter } from '../../components/ListFilters';
 import { ScreenHeader } from '../../components/ScreenHeader';
-import { ScopeFilter, TagFilter, scopeQuery, type Scope } from '../../components/ListFilters';
+import SearchBox from '../../components/SearchBox';
 
 const PAGE_SIZE = 20;
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
 
 export default function Contacts() {
   const router = useRouter();
   const [search, setSearch] = useState('');
   const [kind, setKind] = useState<ContactKind | null>(null);
   const [tag, setTag] = useState<string | null>(null);
-  const [scope, setScope] = useState<Scope>({ type: 'all' });
+  const [tags, setTags] = useState<string[]>([]);
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [total, setTotal] = useState(0);
-  const [projects, setProjects] = useState<Project[]>([]);
-  const [tags, setTags] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
-  const requestId = useRef(0);
+  const latestRequest = useRef(0);
 
   const buildQuery = useCallback(
     (offset: number): ContactQuery => {
-      const query: ContactQuery = { ...scopeQuery(scope), limit: PAGE_SIZE, offset };
-      if (search) query.q = search;
-      if (kind) query.kind = kind;
+      const query: ContactQuery = { limit: PAGE_SIZE, offset };
+      if (search.trim().length > 0) query.q = search;
+      if (kind !== null) query.kind = kind;
       if (tag !== null) query.tag = tag;
       return query;
     },
-    [search, kind, tag, scope],
+    [search, kind, tag],
   );
 
   const load = useCallback(async () => {
-    const id = ++requestId.current;
-    listProjects()
-      .then((result) => {
-        if (id === requestId.current) setProjects(result);
-      })
-      .catch(() => {});
+    latestRequest.current += 1;
+    const requestId = latestRequest.current;
+
     listContactTags()
-      .then((result) => {
-        if (id === requestId.current) setTags(result);
+      .then((next) => {
+        if (requestId === latestRequest.current) setTags(next);
       })
-      .catch(() => {});
+      .catch(() => undefined);
+
     try {
       const page = await listContacts(buildQuery(0));
-      if (id !== requestId.current) return;
+      if (requestId !== latestRequest.current) return;
       setContacts(page.items);
       setTotal(page.total);
       setError(null);
-      setLoadMoreError(null);
     } catch (e) {
-      if (id !== requestId.current) return;
-      setError(messageOf(e));
+      if (requestId !== latestRequest.current) return;
+      setError(e instanceof Error ? e.message : String(e));
     }
   }, [buildQuery]);
 
@@ -88,46 +70,35 @@ export default function Contacts() {
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
-    await load();
-    setRefreshing(false);
+    try {
+      await load();
+    } finally {
+      setRefreshing(false);
+    }
   }, [load]);
 
   const loadMore = useCallback(async () => {
-    const id = requestId.current;
+    const requestId = latestRequest.current;
     try {
       const page = await listContacts(buildQuery(contacts.length));
-      if (id !== requestId.current) return;
+      if (requestId !== latestRequest.current) return;
       setContacts((current) => [...current, ...page.items]);
       setTotal(page.total);
-      setLoadMoreError(null);
+      setError(null);
     } catch (e) {
-      if (id !== requestId.current) return;
-      setLoadMoreError(messageOf(e));
+      if (requestId !== latestRequest.current) return;
+      setError(e instanceof Error ? e.message : String(e));
     }
   }, [buildQuery, contacts.length]);
 
-  const filtered =
-    search.trim().length > 0 || kind !== null || tag !== null || scope.type !== 'all';
+  const filtersApplied = search.trim().length > 0 || kind !== null || tag !== null;
 
-  return (
-    <SafeAreaView style={styles.screen}>
-      <ScreenHeader title="Contacts" />
-      <TextInput
-        style={styles.search}
-        placeholder="Search contacts"
-        accessibilityLabel="Search contacts"
-        value={search}
-        onChangeText={setSearch}
-        autoCapitalize="none"
-        autoCorrect={false}
-      />
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.chips}
-        accessibilityRole="radiogroup"
-        style={styles.chipScroll}
-      >
+  const header = (
+    <View>
+      <View style={styles.searchWrap}>
+        <SearchBox value={search} onChangeText={setSearch} placeholder="Search contacts" />
+      </View>
+      <View style={styles.kindRow} accessibilityRole="radiogroup">
         <Pressable
           accessibilityRole="radio"
           accessibilityLabel="Kind: all"
@@ -135,33 +106,58 @@ export default function Contacts() {
           onPress={() => setKind(null)}
           style={[styles.chip, kind === null && styles.chipSelected]}
         >
-          <Text style={[styles.chipText, kind === null && styles.chipTextSelected]}>All kinds</Text>
+          <Text style={[styles.chipText, kind === null && styles.chipTextSelected]}>
+            All kinds
+          </Text>
         </Pressable>
-        {CONTACT_KINDS.map((item) => (
+        {CONTACT_KINDS.map((option) => (
           <Pressable
-            key={item}
+            key={option}
             accessibilityRole="radio"
-            accessibilityLabel={`Kind: ${item}`}
-            accessibilityState={{ selected: kind === item }}
-            onPress={() => setKind(item)}
-            style={[styles.chip, kind === item && styles.chipSelected]}
+            accessibilityLabel={`Kind: ${option}`}
+            accessibilityState={{ selected: kind === option }}
+            onPress={() => setKind(option)}
+            style={[styles.chip, kind === option && styles.chipSelected]}
           >
-            <Text style={[styles.chipText, kind === item && styles.chipTextSelected]}>{item}</Text>
+            <Text style={[styles.chipText, kind === option && styles.chipTextSelected]}>
+              {option}
+            </Text>
           </Pressable>
         ))}
-      </ScrollView>
+      </View>
       <TagFilter tags={tags} value={tag} onChange={setTag} />
-      <ScopeFilter projects={projects} value={scope} onChange={setScope} />
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Add contact"
-        onPress={() => router.push('/contact/new')}
-        style={styles.addButton}
-      >
-        <Text style={styles.addButtonText}>Add contact</Text>
-      </Pressable>
       <Text style={styles.total}>{`Contacts: ${total}`}</Text>
+    </View>
+  );
+
+  const footer = (
+    <View style={styles.footer}>
       {error !== null ? <Text style={styles.error}>{error}</Text> : null}
+      {contacts.length < total ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Load more"
+          onPress={() => {
+            void loadMore();
+          }}
+          style={styles.loadMore}
+        >
+          <Text style={styles.loadMoreText}>Load more</Text>
+        </Pressable>
+      ) : null}
+      {contacts.length === 0 && error === null ? (
+        <Text style={styles.empty}>{filtersApplied ? 'Nothing matches.' : 'No contacts yet.'}</Text>
+      ) : null}
+    </View>
+  );
+
+  return (
+    <SafeAreaView style={styles.container} edges={['top']}>
+      <ScreenHeader
+        title="Contacts"
+        addLabel="Add contact"
+        onAdd={() => router.push('/contact/new')}
+      />
       <FlatList
         testID="contact-list"
         data={contacts}
@@ -169,65 +165,41 @@ export default function Contacts() {
         renderItem={({ item }) => (
           <ContactRow contact={item} onOpen={() => router.push(`/contact/${item.id}`)} />
         )}
+        ListHeaderComponent={header}
+        ListFooterComponent={footer}
         refreshing={refreshing}
-        onRefresh={onRefresh}
-        ListEmptyComponent={
-          error === null ? (
-            <Text style={styles.empty}>{filtered ? 'Nothing matches.' : 'No contacts yet.'}</Text>
-          ) : undefined
-        }
-        ListFooterComponent={
-          <View>
-            {loadMoreError !== null ? <Text style={styles.error}>{loadMoreError}</Text> : null}
-            {contacts.length < total ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Load more"
-                onPress={() => {
-                  void loadMore();
-                }}
-                style={styles.loadMore}
-              >
-                <Text style={styles.loadMoreText}>Load more</Text>
-              </Pressable>
-            ) : null}
-          </View>
-        }
+        onRefresh={() => {
+          void onRefresh();
+        }}
+        keyboardShouldPersistTaps="handled"
       />
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: {
+  container: {
     flex: 1,
-    backgroundColor: '#fff',
+    backgroundColor: '#ffffff',
   },
-  search: {
-    marginHorizontal: 16,
-    marginBottom: 8,
+  searchWrap: {
     paddingHorizontal: 12,
-    paddingVertical: 10,
-    borderWidth: 1,
-    borderColor: '#c4c4c4',
-    borderRadius: 8,
-    fontSize: 16,
+    paddingVertical: 6,
   },
-  chipScroll: {
-    flexGrow: 0,
-  },
-  chips: {
+  kindRow: {
     flexDirection: 'row',
-    gap: 8,
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 6,
     paddingHorizontal: 12,
     paddingVertical: 6,
   },
   chip: {
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: '#c4c4c4',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 12,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: '#9ca3af',
     backgroundColor: '#ffffff',
   },
   chipSelected: {
@@ -235,48 +207,39 @@ const styles = StyleSheet.create({
     borderColor: '#2563eb',
   },
   chipText: {
-    fontSize: 14,
-    color: '#333333',
+    fontSize: 13,
+    color: '#374151',
   },
   chipTextSelected: {
     color: '#ffffff',
   },
-  addButton: {
-    alignSelf: 'flex-start',
-    marginHorizontal: 16,
-    marginVertical: 8,
+  total: {
     paddingHorizontal: 16,
-    paddingVertical: 10,
+    paddingVertical: 8,
+    fontSize: 14,
+    color: '#374151',
+  },
+  footer: {
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    alignItems: 'center',
+  },
+  error: {
+    color: '#b91c1c',
+    marginBottom: 8,
+  },
+  loadMore: {
+    paddingHorizontal: 16,
+    paddingVertical: 8,
     borderRadius: 8,
     backgroundColor: '#2563eb',
   },
-  addButtonText: {
+  loadMoreText: {
     color: '#ffffff',
-    fontSize: 16,
     fontWeight: '600',
   },
-  total: {
-    paddingHorizontal: 16,
-    paddingBottom: 6,
-    fontSize: 14,
-    color: '#555',
-  },
-  error: {
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    color: '#b00020',
-  },
   empty: {
-    padding: 16,
-    textAlign: 'center',
-    color: '#555',
-  },
-  loadMore: {
-    alignItems: 'center',
-    padding: 14,
-  },
-  loadMoreText: {
-    fontSize: 16,
-    color: '#0a58ca',
+    color: '#6b7280',
+    fontSize: 15,
   },
 });

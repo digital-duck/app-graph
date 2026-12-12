@@ -78,6 +78,12 @@ function:
       contract:
         consumer_requires: "POST /auth/login (email: string, password: string) -> Token"
         provider_guarantees: "POST /auth/login (email: string, password: string) -> Token"
+    - id: auth_api_calls_backend_current_user
+      from: auth_api.current_user
+      to: backend.current_user
+      contract:
+        consumer_requires: "GET /auth/me (bearer) -> User"
+        provider_guarantees: "GET /auth/me (bearer) -> User"
     - id: tasks_api_calls_backend_list_my_tasks
       from: tasks_api.list_my_tasks
       to: backend.list_my_tasks

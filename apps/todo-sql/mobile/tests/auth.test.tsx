@@ -8,7 +8,7 @@ import { SESSION_ENDED } from '../src/auth';
 import * as storage from '../src/storage';
 
 jest.mock('../src/storage');
-jest.mock('../src/authApi', () => ({ login: jest.fn() }));
+jest.mock('../src/authApi', () => ({ login: jest.fn(), getMe: jest.fn().mockResolvedValue({ id: 1, email: 'me@example.com' }) }));
 
 const store = jest.mocked(storage);
 const login = jest.mocked(authApi.login);
@@ -74,10 +74,10 @@ test('an empty email or password sends no request', async () => {
   expect(login).not.toHaveBeenCalled();
 });
 
-test('signing out removes the token and shows the sign-in screen', async () => {
+test('signing out (Logoff) removes the token and shows the sign-in screen', async () => {
   store.loadToken.mockResolvedValue('stored');
   await start();
-  await fireEvent.press(await screen.findByText('Sign out'));
+  await fireEvent.press(await screen.findByText('Logoff'));
   expect(await screen.findByPlaceholderText('Email')).toBeTruthy();
   expect(store.clearToken).toHaveBeenCalled();
 });

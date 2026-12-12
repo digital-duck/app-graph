@@ -57,18 +57,14 @@ test('search asks again from the first page with q', async () => {
   await waitFor(() => expect(lastQuery()).toMatchObject({ q: 'ada', offset: 0 }));
 });
 
-test('kind filter, tag filter and scope filter send their query', async () => {
+test('kind filter and tag filter send their query', async () => {
   await open();
   expect(screen.getByRole('radio', { name: 'Kind: all', selected: true })).toBeTruthy();
   await fireEvent.press(screen.getByRole('radio', { name: 'Kind: organisation' }));
   await waitFor(() => expect(lastQuery()).toMatchObject({ kind: 'organisation' }));
   await fireEvent.press(screen.getByRole('radio', { name: 'Tag: vip' }));
   await waitFor(() => expect(lastQuery()).toMatchObject({ tag: 'vip' }));
-  await fireEvent.press(screen.getByRole('radio', { name: 'Scope: Personal' }));
-  await waitFor(() => expect(lastQuery()).toMatchObject({ personal: true }));
-  await fireEvent.press(screen.getByRole('radio', { name: 'Scope: Alpha' }));
-  await waitFor(() => expect(lastQuery()).toMatchObject({ project_id: 4 }));
-  expect(lastQuery()?.personal).toBeFalsy();
+  expect(screen.queryByRole('radio', { name: /^Scope:/ })).toBeNull();
 });
 
 test('a filter with no result says Nothing matches.', async () => {
@@ -105,6 +101,12 @@ test('a failed tag list is ignored', async () => {
   await open();
   expect(await screen.findByText('Contact 1')).toBeTruthy();
   expect(screen.queryByRole('radio', { name: 'Tag: vip' })).toBeNull();
+});
+
+test('the list does not ask for projects (no scope choice)', async () => {
+  await open();
+  await screen.findByText('Contact 1');
+  expect(jest.mocked(projectsApi.listProjects)).not.toHaveBeenCalled();
 });
 
 test('opening a contact goes to the contact screen, Add contact to the new screen', async () => {

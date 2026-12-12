@@ -76,10 +76,10 @@ test('lists each project with counts, due date, status, role and progress', asyn
   expect(screen.getByText('1 project')).toBeTruthy();
 });
 
-test('says so when there are no projects, and New project is offered', async () => {
+test('says so when there are no projects, and the New project control is offered', async () => {
   api.listProjects.mockResolvedValue([]);
   await open();
-  expect(await screen.findByText('No projects yet. Create one with New project.')).toBeTruthy();
+  expect(await screen.findByText('No projects yet. Tap + to create one.')).toBeTruthy();
   expect(screen.getByRole('button', { name: 'New project' })).toBeTruthy();
 });
 

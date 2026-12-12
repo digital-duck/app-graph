@@ -1,22 +1,23 @@
 import { useCallback, useMemo, useState } from 'react';
-import { FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { ScreenHeader } from '../../components/ScreenHeader';
+import { SearchBox } from '../../components/SearchBox';
 import { ProgressBar } from '../../components/ProgressBar';
 import { ApiError } from '../../http';
 import {
-  listProjectProgress,
   listProjects,
+  listProjectProgress,
   PROJECT_STATUSES,
   PROJECT_STATUS_NAMES,
   ROLES,
   ROLE_NAMES,
-  type Project,
-  type ProjectProgress,
-  type ProjectStatus,
-  type Role,
 } from '../../projectsApi';
+import type { Project, ProjectProgress, ProjectStatus, Role } from '../../projectsApi';
+
+type StatusFilter = ProjectStatus | null;
+type RoleFilter = Role | null;
 
 export default function Projects() {
   const router = useRouter();
@@ -25,17 +26,19 @@ export default function Projects() {
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [search, setSearch] = useState('');
-  const [status, setStatus] = useState<ProjectStatus | null>(null);
-  const [role, setRole] = useState<Role | null>(null);
+  const [status, setStatus] = useState<StatusFilter>(null);
+  const [role, setRole] = useState<RoleFilter>(null);
   const [overdueOnly, setOverdueOnly] = useState(false);
 
   const load = useCallback(async () => {
     try {
-      const loaded = await listProjects();
-      setProjects(loaded);
+      const list = await listProjects();
+      setProjects(list);
       setError(null);
     } catch (e) {
-      setError(e instanceof ApiError || e instanceof Error ? e.message : String(e));
+      setError(
+        e instanceof ApiError || e instanceof Error ? e.message : String(e),
+      );
       return;
     }
     try {
@@ -66,19 +69,20 @@ export default function Projects() {
   const shown = useMemo(() => {
     const words = search.toLowerCase().split(/\s+/).filter((w) => w.length > 0);
     return projects.filter((p) => {
-      const text = `${p.name} ${p.description ?? ''}`.toLowerCase();
+      const text = `${p.name} ${p.description}`.toLowerCase();
       if (!words.every((w) => text.includes(w))) return false;
-      if (status && p.status !== status) return false;
-      if (role && p.role !== role) return false;
+      if (status !== null && p.status !== status) return false;
+      if (role !== null && p.role !== role) return false;
       if (overdueOnly) {
-        const pr = progressById.get(p.id);
-        if (!pr || pr.overdue < 1) return false;
+        const info = progressById.get(p.id);
+        if (!info || info.overdue < 1) return false;
       }
       return true;
     });
   }, [projects, search, status, role, overdueOnly, progressById]);
 
-  const filtersApplied = search.trim().length > 0 || status !== null || role !== null || overdueOnly;
+  const filtersApplied =
+    search.trim().length > 0 || status !== null || role !== null || overdueOnly;
 
   const clearFilters = () => {
     setSearch('');
@@ -87,118 +91,89 @@ export default function Projects() {
     setOverdueOnly(false);
   };
 
-  const empty = error
-    ? undefined
-    : filtersApplied && projects.length > 0
-      ? (
+  const count = shown.length === 1 ? '1 project' : `${shown.length} projects`;
+
+  const renderEmpty = () => {
+    if (error !== null) return null;
+    if (filtersApplied && projects.length > 0) {
+      return (
         <View style={styles.empty}>
           <Text>Nothing matches.</Text>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Clear filters"
             onPress={clearFilters}
-            style={styles.chip}
+            style={styles.clear}
           >
-            <Text>Clear filters</Text>
+            <Text style={styles.clearText}>Clear filters</Text>
           </Pressable>
         </View>
-      )
-      : (
-        <View style={styles.empty}>
-          <Text>No projects yet. Create one with New project.</Text>
-        </View>
       );
+    }
+    return (
+      <View style={styles.empty}>
+        <Text>No projects yet. Tap + to create one.</Text>
+      </View>
+    );
+  };
+
+  const chip = (label: string, selected: boolean, onPress: () => void) => (
+    <Pressable
+      key={label}
+      accessibilityRole="radio"
+      accessibilityLabel={label}
+      accessibilityState={{ selected }}
+      onPress={onPress}
+      style={[styles.chip, selected && styles.chipSelected]}
+    >
+      <Text style={selected ? styles.chipTextSelected : styles.chipText}>{label}</Text>
+    </Pressable>
+  );
 
   return (
     <SafeAreaView style={styles.container}>
-      <ScreenHeader title="Projects" />
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="New project"
-        onPress={() => router.push('/project/new')}
-        style={styles.newButton}
-      >
-        <Text style={styles.newButtonText}>New project</Text>
-      </Pressable>
-      <TextInput
-        style={styles.input}
-        placeholder="Search projects"
-        accessibilityLabel="Search projects"
-        value={search}
-        onChangeText={setSearch}
-        autoCapitalize="none"
-        autoCorrect={false}
+      <ScreenHeader
+        title="Projects"
+        addLabel="New project"
+        onAdd={() => router.push('/project/new')}
       />
-      <View style={styles.chips}>
+      <View style={styles.filters}>
+        <SearchBox value={search} onChangeText={setSearch} placeholder="Search projects" />
+        <View style={styles.chipRow}>
+          {chip('Any status', status === null, () => setStatus(null))}
+          {PROJECT_STATUSES.map((s) =>
+            chip(PROJECT_STATUS_NAMES[s], status === s, () => setStatus(s)),
+          )}
+        </View>
+        <View style={styles.chipRow}>
+          {chip('Any role', role === null, () => setRole(null))}
+          {ROLES.map((r) => chip(ROLE_NAMES[r], role === r, () => setRole(r)))}
+        </View>
         <Pressable
-          accessibilityRole="radio"
-          accessibilityLabel="Any status"
-          accessibilityState={{ selected: status === null }}
-          onPress={() => setStatus(null)}
-          style={[styles.chip, status === null && styles.chipSelected]}
+          accessibilityRole="checkbox"
+          accessibilityLabel="Overdue only"
+          accessibilityState={{ checked: overdueOnly }}
+          onPress={() => setOverdueOnly((v) => !v)}
+          style={[styles.chip, overdueOnly && styles.chipSelected, styles.overdue]}
         >
-          <Text>Any status</Text>
+          <Text style={overdueOnly ? styles.chipTextSelected : styles.chipText}>
+            Overdue only
+          </Text>
         </Pressable>
-        {PROJECT_STATUSES.map((s) => (
-          <Pressable
-            key={s}
-            accessibilityRole="radio"
-            accessibilityLabel={PROJECT_STATUS_NAMES[s]}
-            accessibilityState={{ selected: status === s }}
-            onPress={() => setStatus(s)}
-            style={[styles.chip, status === s && styles.chipSelected]}
-          >
-            <Text>{PROJECT_STATUS_NAMES[s]}</Text>
-          </Pressable>
-        ))}
+        <Text style={styles.count}>{count}</Text>
+        {error !== null ? <Text style={styles.error}>{error}</Text> : null}
       </View>
-      <View style={styles.chips}>
-        <Pressable
-          accessibilityRole="radio"
-          accessibilityLabel="Any role"
-          accessibilityState={{ selected: role === null }}
-          onPress={() => setRole(null)}
-          style={[styles.chip, role === null && styles.chipSelected]}
-        >
-          <Text>Any role</Text>
-        </Pressable>
-        {ROLES.map((r) => (
-          <Pressable
-            key={r}
-            accessibilityRole="radio"
-            accessibilityLabel={ROLE_NAMES[r]}
-            accessibilityState={{ selected: role === r }}
-            onPress={() => setRole(r)}
-            style={[styles.chip, role === r && styles.chipSelected]}
-          >
-            <Text>{ROLE_NAMES[r]}</Text>
-          </Pressable>
-        ))}
-      </View>
-      <Pressable
-        accessibilityRole="checkbox"
-        accessibilityLabel="Overdue only"
-        accessibilityState={{ checked: overdueOnly }}
-        onPress={() => setOverdueOnly((v) => !v)}
-        style={[styles.chip, styles.overdue, overdueOnly && styles.chipSelected]}
-      >
-        <Text>Overdue only</Text>
-      </Pressable>
-      {error ? <Text style={styles.error}>{error}</Text> : null}
-      <Text style={styles.count}>
-        {shown.length === 1 ? '1 project' : `${shown.length} projects`}
-      </Text>
       <FlatList
         testID="project-list"
         data={shown}
-        keyExtractor={(item) => String(item.id)}
+        keyExtractor={(p) => String(p.id)}
         refreshing={refreshing}
         onRefresh={() => {
           void onRefresh();
         }}
-        ListEmptyComponent={empty}
+        ListEmptyComponent={renderEmpty}
         renderItem={({ item }) => {
-          const pr = progressById.get(item.id);
+          const info = progressById.get(item.id);
           return (
             <Pressable
               accessibilityRole="button"
@@ -211,13 +186,13 @@ export default function Projects() {
               {item.due_date ? <Text>{`Due ${item.due_date}`}</Text> : null}
               <Text>{PROJECT_STATUS_NAMES[item.status]}</Text>
               <Text>{ROLE_NAMES[item.role]}</Text>
-              {pr ? (
+              {info ? (
                 <View style={styles.progress}>
                   <ProgressBar
-                    percent={pr.percent_done}
-                    label={`${item.name}: ${pr.percent_done}% done`}
+                    percent={info.percent_done}
+                    label={`${item.name}: ${info.percent_done}% done`}
                   />
-                  <Text>{`${pr.done} of ${pr.total} done`}</Text>
+                  <Text>{`${info.done} of ${info.total} done`}</Text>
                 </View>
               ) : null}
             </Pressable>
@@ -229,50 +204,39 @@ export default function Projects() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1 },
-  newButton: {
-    alignSelf: 'flex-start',
-    marginHorizontal: 16,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 6,
-    backgroundColor: '#0a58ca',
-  },
-  newButtonText: { color: '#ffffff', fontSize: 16 },
-  input: {
-    marginHorizontal: 16,
-    marginVertical: 8,
-    padding: 8,
-    borderWidth: 1,
-    borderColor: '#cccccc',
-    borderRadius: 6,
-  },
-  chips: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    paddingHorizontal: 12,
-  },
+  container: { flex: 1, backgroundColor: '#ffffff' },
+  filters: { paddingHorizontal: 16, gap: 8 },
+  chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   chip: {
-    margin: 4,
     paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderWidth: 1,
-    borderColor: '#cccccc',
+    paddingVertical: 4,
     borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#d9d9d9',
   },
-  chipSelected: { backgroundColor: '#dbeafe', borderColor: '#2563eb' },
-  overdue: { alignSelf: 'flex-start', marginHorizontal: 16 },
-  error: { marginHorizontal: 16, color: '#b00020' },
-  count: { marginHorizontal: 16, marginVertical: 8 },
+  chipSelected: { backgroundColor: '#2563eb', borderColor: '#2563eb' },
+  chipText: { color: '#111827' },
+  chipTextSelected: { color: '#ffffff' },
+  overdue: { alignSelf: 'flex-start' },
+  count: { color: '#6b7280' },
+  error: { color: '#b91c1c' },
   row: {
     marginHorizontal: 16,
     marginVertical: 6,
     padding: 12,
     borderWidth: 1,
     borderColor: '#e5e7eb',
-    borderRadius: 8,
+    borderRadius: 10,
+    gap: 4,
   },
   name: { fontSize: 16, fontWeight: '600' },
-  progress: { marginTop: 6 },
-  empty: { padding: 16, alignItems: 'center' },
+  progress: { gap: 4, marginTop: 4 },
+  empty: { alignItems: 'center', padding: 24, gap: 12 },
+  clear: {
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    borderRadius: 8,
+    backgroundColor: '#2563eb',
+  },
+  clearText: { color: '#ffffff', fontWeight: '600' },
 });

@@ -5,6 +5,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '../auth';
 import { ApiError } from '../http';
 
+const MISSING_FIELDS = 'Enter your email and password.';
+
 export default function SignIn() {
   const { notice, signIn } = useAuth();
   const [email, setEmail] = useState('');
@@ -12,29 +14,30 @@ export default function SignIn() {
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  const message = error ?? notice;
-
   const submit = async () => {
     if (submitting) return;
     if (email.trim().length === 0 || password.length === 0) {
-      setError('Enter your email and password.');
+      setError(MISSING_FIELDS);
       return;
     }
-    setError(null);
     setSubmitting(true);
+    setError(null);
     try {
       await signIn(email.trim(), password);
     } catch (e) {
-      if (e instanceof ApiError) {
-        setError(e.status !== undefined ? e.detail : e.message);
+      if (e instanceof ApiError && e.status !== undefined) {
+        setError(e.detail);
       } else if (e instanceof Error) {
         setError(e.message);
       } else {
         setError(String(e));
       }
+    } finally {
       setSubmitting(false);
     }
   };
+
+  const message = error ?? notice;
 
   return (
     <SafeAreaView style={styles.container}>
@@ -64,9 +67,9 @@ export default function SignIn() {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Sign in"
+          style={[styles.button, submitting && styles.buttonDisabled]}
           onPress={submit}
           disabled={submitting}
-          style={[styles.button, submitting && styles.buttonDisabled]}
         >
           <Text style={styles.buttonText}>Sign in</Text>
         </Pressable>

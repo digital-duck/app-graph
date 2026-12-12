@@ -131,8 +131,8 @@ form:
     contacts_screen:
       kind: component
       file: src/app/(tabs)/contacts.tsx
-      defines: "The Contacts tab: list, search, filter by kind, tag and scope, load more"
-      composed_of: [react_native, expo_router, http_client, projects_api, contacts_api, contact_row, list_filters, screen_header]
+      defines: "The Contacts tab: list, search, filter by kind and tag, load more"
+      composed_of: [react_native, expo_router, http_client, contacts_api, contact_row, list_filters, search_box, screen_header]
       tier: 7
       spec:
         interface: |
@@ -140,27 +140,26 @@ form:
         contract: |
           - the file is src/app/(tabs)/contacts.tsx, so its imports reach src/ with '../../' (for example
             '../../contactsApi', '../../components/ContactRow', '../../components/ListFilters')
-          - a ScreenHeader with title 'Contacts'
+          - a ScreenHeader with title 'Contacts', addLabel 'Add contact' and an onAdd that navigates to the route
+            'contact/new' (the header draws the + control; this screen has no other add button)
           - no visible text, accessibilityLabel or accessibilityHint other than those named in this contract (no dates)
           - loading: on first show and whenever the screen regains focus (useFocusEffect) call listContacts with the current
-            search, kind, tag and scope (scopeQuery), limit 20 and offset 0, and listProjects (scope choices) and
-            listContactTags (tag choices); a failure of listProjects or listContactTags is ignored; a failure of
-            listContacts shows the error's full message as text; pulling the list down reloads
-          - search: a TextInput with placeholder 'Search contacts' and accessibilityLabel 'Search contacts'; typing requests
-            the first page again with q set
+            search, kind and tag, limit 20 and offset 0, and listContactTags (tag choices); a failure of listContactTags is
+            ignored; a failure of listContacts shows the error's full message as text; pulling the list down reloads;
+            this screen never calls listProjects
+          - search: a SearchBox (imported from '../../components/SearchBox') with placeholder 'Search contacts'; typing
+            requests the first page again with q set
           - kind filter: a Pressable with accessibilityRole 'radio', accessibilityLabel 'Kind: all' and the text 'All
             kinds' (selected at first), then one per CONTACT_KINDS with accessibilityRole 'radio', accessibilityLabel
             'Kind: <kind>' and the kind as text; accessibilityState {selected}; pressing one requests the first page again
-          - a TagFilter and a ScopeFilter (from list_filters; All selected at first) whose changes request the first page
-            again
-          - a Pressable with accessibilityRole 'button', accessibilityLabel and text 'Add contact' that navigates to the
-            route 'contact/new'
+          - a TagFilter (from list_filters; All tags selected at first) whose change requests the first page again; there is
+            no scope choice
           - a Text whose whole content is exactly 'Contacts: <total>' (nothing added to it, and no accessibilityLabel or accessibilityHint); a FlatList with testID 'contact-list' of the contacts keyed by id, each a
             ContactRow whose onOpen navigates to the route 'contact/<id>'
           - while fewer contacts are shown than the total, a Pressable with accessibilityRole 'button', accessibilityLabel
             and text 'Load more' that requests the next page (offset = contacts shown) and appends it; when it fails the
             error's full message is shown as text and the list stays
-          - when no contact is shown and nothing failed: if a search, kind, tag or scope is applied the text 'Nothing
+          - when no contact is shown and nothing failed: if a search, kind or tag is applied the text 'Nothing
             matches.'; else the text 'No contacts yet.'
 
     contact_screen:

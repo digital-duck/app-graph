@@ -1,9 +1,7 @@
 // src/authApi.ts
 import { request } from './http';
 
-type LoginResponse = {
-  access_token: string;
-};
+export type AuthUser = { id: number; email: string };
 
 export async function login(email: string, password: string): Promise<string> {
   const response = await request('/auth/login', {
@@ -11,6 +9,11 @@ export async function login(email: string, password: string): Promise<string> {
     body: { email, password },
     signedIn: false,
   });
-  const data = (await response.json()) as LoginResponse;
+  const data = (await response.json()) as { access_token: string };
   return data.access_token;
+}
+
+export async function getMe(): Promise<AuthUser> {
+  const response = await request('/auth/me');
+  return (await response.json()) as AuthUser;
 }

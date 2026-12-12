@@ -150,8 +150,8 @@ form:
     tasks_screen:
       kind: component
       file: src/app/(tabs)/index.tsx
-      defines: "The signed-in user's personal tasks: list, search, filter, add, finish and reopen, edit, delete, sign out"
-      composed_of: [react_native, expo_router, screen_header, http_client, tasks_api, labels, task_row, task_filters]
+      defines: "The signed-in user's personal tasks: list, search, filter, add, finish and reopen, edit, delete"
+      composed_of: [react_native, expo_router, screen_header, http_client, tasks_api, labels, task_row, task_filters, search_box]
       tier: 6
       spec:
         interface: |
@@ -159,13 +159,15 @@ form:
         contract: |
           - the file is src/app/(tabs)/index.tsx, so its imports reach src/ with '../../' (for example
             '../../components/ScreenHeader', '../../tasksApi', '../../labels')
-          - the screen starts with a ScreenHeader whose title is the exact text 'My tasks' (it supplies the heading and the
-            Sign out button)
-          - an add row: a TextInput with the placeholder 'What needs doing?' (submitting from the keyboard adds), and a
-            Pressable with accessibilityRole 'button', accessibilityLabel 'Add' and the text 'Add'
-          - Add sends the trimmed title and sends nothing when it is blank; a rejected add keeps the typed title; after
-            an accepted add the field is cleared and the new task is in the list
-          - a search TextInput with the placeholder 'Search tasks' and accessibilityLabel 'Search tasks'; the typed
+          - the screen starts with a ScreenHeader whose title is the exact text 'My tasks', addLabel 'Add task' and an
+            onAdd that shows the add row when it is hidden and hides it when it is shown (the header supplies the heading,
+            the + control, the user's email and Logoff)
+          - an add row, hidden at first and shown only after the + control is pressed: a TextInput with the placeholder
+            'What needs doing?' (submitting from the keyboard adds), and a Pressable with accessibilityRole 'button',
+            accessibilityLabel 'Add' and the text 'Add'
+          - Add sends the trimmed title and sends nothing when it is blank; a rejected add keeps the typed title and keeps
+            the row open; after an accepted add the field is cleared, the row is hidden and the new task is in the list
+          - a SearchBox (imported from '../../components/SearchBox') with the placeholder 'Search tasks'; the typed
             text is applied 300 ms after the last keystroke (a timer, restarted on each change), not on every key
           - the status choice and the Show done switch are one TaskFilters ('All' selected and Show done off at first)
           - the list is requested with listPersonalTasks({q: the applied search text, status: the chosen status or
@@ -178,7 +180,7 @@ form:
           - when no task is shown and nothing failed: if a search text or a status is applied, the text
             'Nothing matches.' and a Pressable with accessibilityRole 'button', accessibilityLabel 'Clear filters' and
             the text 'Clear filters' that resets the search and the status to All; else if the server returned no
-            tasks at all, the text 'No tasks yet. Add one above.'; else (only done tasks are hidden) the text
+            tasks at all, the text 'No tasks yet. Tap + to add one.'; else (only done tasks are hidden) the text
             'No open tasks. Turn on Show done to see finished ones.'
           - each row is a TaskRow: onToggle toggles done to not done (status 'backlog') and back, onOpen navigates to the
             route 'task/<id>', onDelete deletes (the row asks for the confirmation itself)

@@ -28,12 +28,18 @@ form:
           signature: "POST /auth/login (email: string, password: string) -> Token"
           kind: call
           direction: out
+        current_user:
+          signature: "GET /auth/me (bearer) -> User"
+          kind: call
+          direction: out
       spec:
         interface: |
           export function login(email: string, password: string): Promise<string>
+          export function getMe(): Promise<{ id: number; email: string }>
         contract: |
           - POSTs {email, password} as JSON without a token (signedIn false) and returns the access_token
-          - a 401 here means wrong credentials: it carries the server's message and does not end a session
+          - getMe GETs /auth/me with the token and returns the parsed user
+          - a 401 from login means wrong credentials: it carries the server's message and does not end a session
 
     sign_in_screen:
       kind: component

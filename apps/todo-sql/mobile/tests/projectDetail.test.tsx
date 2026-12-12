@@ -145,7 +145,7 @@ test('Delete asks first, naming the tasks that go with it, then returns to the P
   expect(spy).toHaveBeenCalledWith('Delete project', 'Delete "Alpha" and all its tasks?', expect.any(Array));
   await waitFor(() => expect(api.deleteProject).toHaveBeenCalledWith(1));
   await heading('Projects');
-  expect(await screen.findByText('No projects yet. Create one with New project.')).toBeTruthy();
+  expect(await screen.findByText('No projects yet. Tap + to create one.')).toBeTruthy();
 });
 
 test('cancelling the delete confirmation changes nothing', async () => {

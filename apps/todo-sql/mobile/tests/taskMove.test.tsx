@@ -67,7 +67,7 @@ test('choosing a project moves the task and returns to the list', async () => {
   await fireEvent.press(await screen.findByRole('button', { name: 'Move to Alpha' }));
   await waitFor(() => expect(tasks.moveTaskToProject).toHaveBeenCalledWith(1, 7));
   expect(await screen.findByText('My tasks')).toBeTruthy();
-  expect(await screen.findByText('No tasks yet. Add one above.')).toBeTruthy();
+  expect(await screen.findByText('No tasks yet. Tap + to add one.')).toBeTruthy();
 });
 
 test('a refused move shows the server message and the task stays', async () => {

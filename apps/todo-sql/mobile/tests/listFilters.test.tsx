@@ -1,34 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
 
-import { ScopeFilter, TagFilter, scopeQuery } from '../src/components/ListFilters';
-
-test('scopeQuery maps each scope to its query', () => {
-  expect(scopeQuery({ type: 'all' })).toEqual({});
-  expect(scopeQuery({ type: 'personal' })).toEqual({ personal: true });
-  expect(scopeQuery({ type: 'project', id: 4 })).toEqual({ project_id: 4 });
-});
-
-describe('ScopeFilter', () => {
-  const projects = [{ id: 4, name: 'Alpha' }, { id: 5, name: 'Beta' }];
-
-  test('All, Personal and one radio per project, the current one selected', async () => {
-    await render(<ScopeFilter projects={projects} value={{ type: 'project', id: 5 }} onChange={jest.fn()} />);
-    expect(screen.getAllByRole('radio')).toHaveLength(4);
-    expect(screen.getByRole('radio', { name: 'Scope: Beta', selected: true })).toBeTruthy();
-    expect(screen.getByRole('radio', { name: 'Scope: All', selected: false })).toBeTruthy();
-  });
-
-  test('pressing a choice reports its scope', async () => {
-    const onChange = jest.fn();
-    await render(<ScopeFilter projects={projects} value={{ type: 'all' }} onChange={onChange} />);
-    await fireEvent.press(screen.getByRole('radio', { name: 'Scope: Personal' }));
-    expect(onChange).toHaveBeenLastCalledWith({ type: 'personal' });
-    await fireEvent.press(screen.getByRole('radio', { name: 'Scope: Alpha' }));
-    expect(onChange).toHaveBeenLastCalledWith({ type: 'project', id: 4 });
-    await fireEvent.press(screen.getByRole('radio', { name: 'Scope: All' }));
-    expect(onChange).toHaveBeenLastCalledWith({ type: 'all' });
-  });
-});
+import { TagFilter } from '../src/components/ListFilters';
 
 describe('TagFilter', () => {
   test('renders nothing without tags', async () => {

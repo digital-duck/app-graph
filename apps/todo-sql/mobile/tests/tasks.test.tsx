@@ -49,10 +49,24 @@ test('lists the personal tasks with title, priority and due date, and hides done
   expect(mocked.listPersonalTasks).toHaveBeenLastCalledWith(expect.objectContaining({ q: '' }));
 });
 
+const showAddRow = async () => fireEvent.press(await screen.findByRole('button', { name: 'Add task' }));
+
+test('the + control shows and hides the add row, which starts hidden', async () => {
+  await open();
+  await screen.findByText('Buy milk');
+  expect(screen.queryByPlaceholderText('What needs doing?')).toBeNull();
+  await showAddRow();
+  expect(screen.getByPlaceholderText('What needs doing?')).toBeTruthy();
+  await showAddRow();
+  expect(screen.queryByPlaceholderText('What needs doing?')).toBeNull();
+});
+
 test('says so when there are no tasks', async () => {
   mocked.listPersonalTasks.mockResolvedValue([]);
   await open();
-  expect(await screen.findByText('No tasks yet. Add one above.')).toBeTruthy();
+  expect(await screen.findByText('No tasks yet. Tap + to add one.')).toBeTruthy();
+  expect(screen.queryByPlaceholderText('What needs doing?')).toBeNull();
+  await showAddRow();
   expect(screen.getByPlaceholderText('What needs doing?')).toBeTruthy();
 });
 
@@ -71,18 +85,20 @@ test('pulling the list down loads it again', async () => {
   expect(mocked.listPersonalTasks).toHaveBeenCalledTimes(2);
 });
 
-test('adds a trimmed title as a not-done task and clears the field', async () => {
+test('adds a trimmed title as a not-done task, clears the field and closes the row', async () => {
   mocked.createPersonalTask.mockResolvedValue(task(2, 'Walk dog'));
   await open();
+  await showAddRow();
   await fireEvent.changeText(await screen.findByPlaceholderText('What needs doing?'), '  Walk dog ');
   await fireEvent.press(screen.getByRole('button', { name: 'Add' }));
   expect(await screen.findByText('Walk dog')).toBeTruthy();
   expect(mocked.createPersonalTask).toHaveBeenCalledWith('Walk dog');
-  expect(screen.getByPlaceholderText('What needs doing?').props.value).toBe('');
+  await waitFor(() => expect(screen.queryByPlaceholderText('What needs doing?')).toBeNull());
 });
 
 test('a blank title sends no request', async () => {
   await open();
+  await showAddRow();
   await fireEvent.changeText(await screen.findByPlaceholderText('What needs doing?'), '   ');
   await fireEvent.press(screen.getByRole('button', { name: 'Add' }));
   expect(mocked.createPersonalTask).not.toHaveBeenCalled();
@@ -91,6 +107,7 @@ test('a blank title sends no request', async () => {
 test('a rejected task shows the server message and keeps the typed title', async () => {
   mocked.createPersonalTask.mockRejectedValue(new ApiError('POST /tasks failed: title too long', 'title too long', 422));
   await open();
+  await showAddRow();
   await fireEvent.changeText(await screen.findByPlaceholderText('What needs doing?'), 'x');
   await fireEvent.press(screen.getByRole('button', { name: 'Add' }));
   expect(await screen.findByText(/title too long/)).toBeTruthy();
@@ -142,9 +159,9 @@ test('a task already deleted elsewhere (404) leaves the list', async () => {
   await waitFor(() => expect(screen.queryByText('Buy milk')).toBeNull());
 });
 
-test('Sign out returns to the sign-in screen', async () => {
+test('Logoff returns to the sign-in screen', async () => {
   await open();
-  await fireEvent.press(screen.getByRole('button', { name: 'Sign out' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Logoff' }));
   expect(await screen.findByPlaceholderText('Email')).toBeTruthy();
   expect(storage.clearToken).toHaveBeenCalled();
 });
@@ -215,7 +232,7 @@ test('only done tasks exist: says finished ones are hidden', async () => {
   mocked.listPersonalTasks.mockResolvedValue([task(2, 'Done thing', 'done')]);
   await open();
   expect(await screen.findByText('No open tasks. Turn on Show done to see finished ones.')).toBeTruthy();
-  expect(screen.queryByText('No tasks yet. Add one above.')).toBeNull();
+  expect(screen.queryByText('No tasks yet. Tap + to add one.')).toBeNull();
 });
 
 test('an unfinished task past its due date is marked overdue; a done one and a future one are not', async () => {

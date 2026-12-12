@@ -121,7 +121,7 @@ form:
       kind: component
       file: src/app/(tabs)/projects.tsx
       defines: "The Projects tab: the user's projects with progress, search and filters"
-      composed_of: [react_native, expo_router, screen_header, projects_api, progress_bar, http_client]
+      composed_of: [react_native, expo_router, screen_header, projects_api, progress_bar, http_client, search_box]
       tier: 6
       spec:
         interface: |
@@ -129,11 +129,10 @@ form:
         contract: |
           - the file is src/app/(tabs)/projects.tsx, so its imports reach src/ with '../../' (for example
             '../../components/ScreenHeader', '../../projectsApi', '../../components/ProgressBar')
-          - starts with a ScreenHeader whose title is the exact text 'Projects'
-          - a Pressable with accessibilityRole 'button', accessibilityLabel 'New project' and the text 'New project'
-            that navigates to the route 'project/new'
-          - filters, applied as they change to the loaded list (no new request): a TextInput with placeholder
-            'Search projects' and accessibilityLabel 'Search projects' (a project matches when its name and description
+          - starts with a ScreenHeader whose title is the exact text 'Projects', addLabel 'New project' and an onAdd that
+            navigates to the route 'project/new' (the header draws the + control; this screen has no other add button)
+          - filters, applied as they change to the loaded list (no new request): a SearchBox (imported from
+            '../../components/SearchBox') with placeholder 'Search projects' (a project matches when its name and description
             together contain every word, ignoring case); status Pressables with accessibilityRole 'radio' labelled
             'Any status' and the PROJECT_STATUS_NAMES names; role Pressables with accessibilityRole 'radio' labelled
             'Any role' and the ROLE_NAMES names; all with accessibilityState {selected}, 'Any status' and 'Any role'
@@ -153,7 +152,7 @@ form:
           - when no project is shown and nothing failed: if any filter or search text is applied and the user has
             projects, the text 'Nothing matches.' and a Pressable with accessibilityRole 'button', accessibilityLabel
             'Clear filters' and the text 'Clear filters' that resets the search, both radios and the switch; else the
-            text 'No projects yet. Create one with New project.'
+            text 'No projects yet. Tap + to create one.'
 
     project_detail_screen:
       kind: component
