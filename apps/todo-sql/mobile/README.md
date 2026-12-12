@@ -106,6 +106,13 @@ bundle downloads. Keep both terminals running while you test (terminal 2 is need
 | 34 | Tap **Move to <project>** | Back on the Tasks tab: the idea is gone from the personal list |
 | 35 | Open that project in the web app | The idea is there as a project task, with its title, description, status, priority and due date unchanged |
 | 36 | With an account that has no writable project, open a task and tap Move to project | "No project where you can add tasks." |
+| 37 | Open a project, tap **Tasks** | "Project tasks" with the project's name, its tasks (status tick, priority, due date, "Assigned to <email>", "Milestone <name>", "Tags: ...", "Blocked" when it waits on another task) |
+| 38 | Tap **Add task**; fill a title, description, status, priority, a due date, pick an assignee, a milestone, type tags like `docs, v1`; tap Create task | Back on the list with the new task and its assignee, milestone and tags; the web app shows it too |
+| 39 | Open a task, change the title and the assignee, tap Save; open it again, choose Nobody and None, Save | The changes show; clearing the assignee and milestone removes those lines |
+| 40 | Tick a task, untick it; delete one (confirm) | It becomes done and back to backlog; a deleted task is gone |
+| 41 | Turn on **Assigned to me**; pick Done under the status choice; **Show done** | Only your tasks; only done ones; with no match "Nothing matches." and **Clear filters** resets |
+| 42 | As a **viewer** of a project (add yourself as viewer in the web app) open its Tasks | The list and a task's fields are readable; no Add task, no delete, no Save |
+| 43 | As a member whose role was changed to viewer in the web app, tick a task before reloading | The server's message is shown and the list reloads with read-only rows |
 
 Tasks you add or change should also appear in the web app under the same account.
 
@@ -139,7 +146,7 @@ then restart Expo. A **release build refuses `http://`**; use an `https://` addr
 
 The blueprint is split like the web frontend's: `app.graph.yaml` (entry) with the parts `shell.graph.yaml` (HTTP client,
 token storage, auth state, root layout, tab bar, screen header), `auth.graph.yaml`, `tasks.graph.yaml` and
-`projects.graph.yaml`, `team.graph.yaml` and `task_blocks.graph.yaml` (the pieces personal and project tasks share). Each node names its file, its
+`projects.graph.yaml`, `team.graph.yaml`, `task_blocks.graph.yaml` (the pieces personal and project tasks share) and `project_tasks.graph.yaml` (a project's tasks: the formal, team side; personal tasks are the informal quick list). Each node names its file, its
 interface and a contract; a contract must state every visible text, role, label and route the tests check.
 
 ```bash
@@ -171,10 +178,11 @@ npm run build   # type check
 
 | Path | What it is |
 |---|---|
-| `src/app/` | Expo Router routes: `sign-in.tsx`, `_layout.tsx` (auth guard), `(tabs)/` (`_layout.tsx` tab bar, `index.tsx` personal tasks, `projects.tsx` projects), `task/[id].tsx` (edit a task), `project/[id].tsx` (a project), `project/new.tsx` (create) |
+| `src/app/` | Expo Router routes: `sign-in.tsx`, `_layout.tsx` (auth guard), `(tabs)/` (`_layout.tsx` tab bar, `index.tsx` personal tasks, `projects.tsx` projects), `task/[id].tsx` (edit a task), `project/[id].tsx` (a project), `project/new.tsx` (create), `project/[id]/tasks.tsx` (its tasks), `project/[id]/task/[taskId].tsx` and `new.tsx` (edit, add a project task) |
 | `src/projectsApi.ts` | The project and progress calls, and the names of statuses and roles |
 | `src/teamApi.ts` | The member and milestone calls of a project |
-| `src/components/` | `TaskRow`, `TaskCoreFields`, `TaskFilters` (shared by personal and project tasks), `DueDateField`, `MemberList`, `MilestoneList`, `ProgressBar`, `ProjectForm`, `ScreenHeader` |
+| `src/projectTasksApi.ts` | The task calls of one project |
+| `src/components/` | `TaskRow`, `TaskCoreFields`, `TaskFilters` (shared by personal and project tasks), `DueDateField`, `MemberList`, `MilestoneList`, `ProgressBar`, `ProjectForm`, `ProjectTaskFields`, `ScreenHeader` |
 | `src/http.ts` | The HTTP client: bearer token, errors, 401 hook, the https rule |
 | `src/authApi.ts`, `src/tasksApi.ts` | The auth and task calls to the backend |
 | `src/labels.ts` | Status and priority names, the overdue rule |

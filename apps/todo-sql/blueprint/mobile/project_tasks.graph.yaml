@@ -1,0 +1,207 @@
+# ── Mobile / project tasks: the formal, team side of tasks ───────────────────
+# A project's tasks: list, filter, add, edit, delete, with assignee, milestone and tags, by role. Personal tasks (the
+# informal quick list) are tasks.graph.yaml; both are built from the shared blocks in task_blocks.graph.yaml.
+domain: software/mobile/expo
+tech_profile: react_native_expo
+
+blueprint:
+  id: todo_sql_mobile_project_tasks
+  schema_version: "2.2"
+  graph_schema_version: "2.1"
+  domain_type: software
+  provenance: authored
+  parent_blueprint: null
+  lineage: []
+
+parts:
+  - ./app.graph.yaml
+
+form:
+  nodes:
+    project_tasks_api:
+      kind: module
+      file: src/projectTasksApi.ts
+      defines: "The backend's task calls of one project"
+      composed_of: [typescript, http_client, labels, projects_api]
+      tier: 4
+      ports:
+        list_tasks:
+          signature: "GET /projects/{project_id}/tasks -> Task[]"
+          kind: call
+          direction: out
+        create_task:
+          signature: "POST /projects/{project_id}/tasks (title; optional description, status, priority, assignee_id, due_date, milestone_id, tags) -> Task"
+          kind: call
+          direction: out
+        update_task:
+          signature: "PATCH /projects/{project_id}/tasks/{id} (any of title, description, status, priority, assignee_id, due_date, milestone_id, tags) -> Task"
+          kind: call
+          direction: out
+        delete_task:
+          signature: "DELETE /projects/{project_id}/tasks/{id} -> void"
+          kind: call
+          direction: out
+        list_my_tasks:
+          signature: "GET /tasks (assigned_to_me, status, project_id, personal, q, tag) -> MyTask[]"
+          kind: call
+          direction: out
+      spec:
+        interface: |
+          import type { TaskStatus } from './tasksApi'
+          export type ProjectTaskInput = { title: string; description: string; status: TaskStatus; priority: number;
+            due_date: string | null; assignee_id: number | null; milestone_id: number | null; tags: string[] }
+          export type ProjectTask = ProjectTaskInput & { id: number; project_id: number | null; assignee_email: string | null; blocked: boolean }
+          export type ProjectTaskChanges = Partial<ProjectTaskInput>
+          export function listProjectTasks(projectId: number, options?: { mine?: boolean }): Promise<ProjectTask[]>
+          export function getProjectTask(projectId: number, id: number): Promise<ProjectTask | null>
+          export function createProjectTask(projectId: number, input: ProjectTaskInput): Promise<ProjectTask>
+          export function updateProjectTask(projectId: number, id: number, changes: ProjectTaskChanges): Promise<ProjectTask>
+          export function deleteProjectTask(projectId: number, id: number): Promise<void>
+        contract: |
+          - listProjectTasks GETs /projects/<projectId>/tasks; with options.mine true it GETs
+            /tasks?assigned_to_me=true&project_id=<projectId> instead (the tasks assigned to the signed-in user); unfinished
+            tasks come first, keeping the server's order within each group
+          - getProjectTask lists with no options and returns the task with that id, or null when there is none
+          - createProjectTask POSTs the input as JSON to /projects/<projectId>/tasks
+          - updateProjectTask PATCHes /projects/<projectId>/tasks/<id> with exactly the given changes as JSON (an
+            assignee_id, milestone_id or due_date of null is sent as null, which clears it) and returns the saved task
+          - deleteProjectTask DELETEs /projects/<projectId>/tasks/<id>
+          - the only import from tasksApi is the type TaskStatus (type-only); every call goes through http_client's
+            request, so errors (ApiError with status and detail) and the 401 hook are its
+
+    project_task_fields:
+      kind: component
+      file: src/components/ProjectTaskFields.tsx
+      defines: "The fields of a project task: the core fields plus assignee, milestone and tags"
+      composed_of: [react_native, task_core_fields, team_api]
+      tier: 6
+      spec:
+        interface: |
+          import type { CoreValue } from './TaskCoreFields'
+          import type { Member, Milestone } from '../teamApi'
+          export type ProjectTaskValue = CoreValue & { assignee_id: number | null; milestone_id: number | null; tags: string }
+          export function ProjectTaskFields(props: { value: ProjectTaskValue; onChange: (next: ProjectTaskValue) => void;
+            members: Member[]; milestones: Milestone[]; readOnly?: boolean }): JSX.Element
+        contract: |
+          - the file is src/components/ProjectTaskFields.tsx, so its imports reach src/ with '../' and its sibling block
+            with './' (for example './TaskCoreFields', '../teamApi'); only types are imported from the blocks and teamApi
+          - first a TaskCoreFields with the core part of value (title, description, status, priority, due_date); its
+            onChange merges the new core part into value and calls onChange with the whole value
+          - assignee: one Pressable with accessibilityRole 'radio', accessibilityLabel 'Assignee: nobody' and the text
+            'Nobody' (selected when assignee_id is null), then one per member with accessibilityRole 'radio',
+            accessibilityLabel 'Assignee <email>' and the email as text, accessibilityState {selected: it is the
+            assignee}; pressing one calls onChange with assignee_id replaced
+          - milestone: the same, 'Milestone: none' with the text 'None', then one 'Milestone <name>' per milestone with the
+            name as text
+          - tags: a TextInput with placeholder 'Tags, separated by commas' and accessibilityLabel 'Tags' holding value.tags
+            as typed; typing calls onChange with tags replaced (no parsing here)
+          - when readOnly is true the assignee, milestone and tags controls change nothing (the tags input is not
+            editable) and the core fields are read only
+          - controlled and presentational: no state of its own, no fetch calls, no router
+
+    project_tasks_screen:
+      kind: component
+      file: src/app/project/[id]/tasks.tsx
+      defines: "One project's tasks: list, filter, add, tick, delete, by role"
+      composed_of: [react_native, expo_router, http_client, projects_api, team_api, project_tasks_api, labels, task_row, task_filters]
+      tier: 7
+      spec:
+        interface: |
+          export default function ProjectTasks(): JSX.Element
+        contract: |
+          - the file is src/app/project/[id]/tasks.tsx, so its imports reach src/ with '../../../' (for example
+            '../../../projectTasksApi', '../../../components/TaskRow')
+          - the id comes from useLocalSearchParams; when the screen opens and whenever it regains focus (useFocusEffect)
+            it loads getProject (for the role), listMilestones (names for the rows) and listProjectTasks({mine: the
+            'Assigned to me' choice}); a failure of listMilestones is ignored; a 404 from getProject shows the text
+            'Project not found.'; any other failure shows the error's full message as text
+          - a Pressable with accessibilityRole 'button', accessibilityLabel 'Back' and the text 'Back' that calls
+            router.back(); a Text with accessibilityRole 'header' and the exact text 'Project tasks'; under it the project's
+            name as text
+          - when the role is owner, manager or member: a Pressable with accessibilityRole 'button', accessibilityLabel and
+            text 'Add task' that navigates to the route 'project/<id>/task/new'; for a viewer it is not rendered
+          - filters: a TaskFilters (All selected and Show done off at first) with, as its children, a Pressable with
+            accessibilityRole 'checkbox', accessibilityLabel 'Assigned to me', accessibilityState {checked} and the text
+            'Assigned to me', off at first; turning it on or off requests the list again with {mine}; done tasks are left
+            out unless 'Show done tasks' is on or the status filter is 'Done'
+          - a FlatList with testID 'project-task-list' of the tasks, keyed by id, with pull to refresh; each row is a
+            TaskRow (readOnly for a viewer) with, as extra, the texts 'Assigned to <assignee_email>' when assigned,
+            'Milestone <name>' when it has a milestone whose name is known, 'Tags: <tags joined by ", ">' when it has tags
+            and 'Blocked' when blocked is true; onOpen navigates to the route 'project/<id>/task/<task id>'; onToggle
+            changes the status to 'done' or back to 'backlog' with updateProjectTask; onDelete calls deleteProjectTask
+          - the list changes only after the server accepted the change; a 404 removes the task from the list without an
+            error; a 403 shows its detail as text and reloads the list and the role; any other failure shows the error's
+            full message as text above the list and leaves the list as it was
+          - when no task is shown and nothing failed: if a filter is applied, the text 'Nothing matches.' and a Pressable
+            with accessibilityRole 'button', accessibilityLabel 'Clear filters' and the text 'Clear filters' resetting the
+            status to All, Show done off and Assigned to me off; else the text 'No tasks in this project yet.'
+
+    project_task_screen:
+      kind: component
+      file: src/app/project/[id]/task/[taskId].tsx
+      defines: "Edit one project task, read only for a viewer"
+      composed_of: [react_native, expo_router, http_client, projects_api, team_api, project_tasks_api, project_task_fields]
+      tier: 7
+      spec:
+        interface: |
+          export default function EditProjectTask(): JSX.Element
+        contract: |
+          - the file is src/app/project/[id]/task/[taskId].tsx, so its imports reach src/ with '../../../../' (for example
+            '../../../../projectTasksApi')
+          - id and taskId come from useLocalSearchParams; when the screen opens it loads getProject (role), listMembers and
+            listMilestones (a failure of either of these two is ignored: the pickers are then empty) and getProjectTask;
+            while loading nothing but the heading is shown; a null task (deleted elsewhere) calls router.back() without an
+            error; a load failure shows the error as text
+          - a heading with the exact text 'Edit project task'
+          - the fields are one ProjectTaskFields holding the whole value in the screen's state (tags as text, the
+            task's tags joined by ', '), starting from the loaded task, readOnly when the role is viewer
+          - for owner, manager and member: a Pressable with accessibilityRole 'button', accessibilityLabel 'Save' and the
+            text 'Save'; for a viewer it is not rendered; every role has one with accessibilityLabel 'Cancel' and the text
+            'Cancel' that calls router.back() and sends nothing
+          - Save with a blank title sends nothing and shows 'A title is needed.'; otherwise it calls
+            updateProjectTask(id, taskId, changes) with only the fields that differ from the loaded task (the title and
+            description trimmed; tags split on commas, trimmed, blanks dropped, compared as lists; a cleared assignee,
+            milestone or date as null); when nothing differs it sends nothing and calls router.back(); after the server accepts a change, router.back()
+          - a 404 from Save calls router.back() without an error; a 403 shows its detail as text and reloads the role; any
+            other failure shows the ApiError's detail when it has a status, else its full message, as text and keeps what
+            the user typed
+
+    project_task_new_screen:
+      kind: component
+      file: src/app/project/[id]/task/new.tsx
+      defines: "Add a task to a project"
+      composed_of: [react_native, expo_router, http_client, projects_api, team_api, project_tasks_api, project_task_fields]
+      tier: 7
+      spec:
+        interface: |
+          export default function NewProjectTask(): JSX.Element
+        contract: |
+          - the file is src/app/project/[id]/task/new.tsx, so its imports reach src/ with '../../../../'
+          - the id comes from useLocalSearchParams; when the screen opens it loads listMembers and listMilestones (a failure
+            of either is ignored)
+          - a heading with the exact text 'New project task' and a ProjectTaskFields starting from an empty title and
+            description, status 'backlog', priority 2, no date, no assignee, no milestone and empty tags
+          - a Pressable with accessibilityRole 'button', accessibilityLabel 'Create task' and the text 'Create task', and
+            one with accessibilityLabel 'Cancel' and the text 'Cancel' that calls router.back() and sends nothing
+          - Create with a blank title sends nothing and shows 'A title is needed.'; otherwise it calls
+            createProjectTask(id, input) with the title and description trimmed and the tags split on commas, trimmed, blanks
+            dropped; after the server accepts, router.back()
+          - a failure shows the ApiError's detail when it has a status, else its full message, as text and keeps what the
+            user typed
+
+verification:
+  - node: project_tasks_api
+    backend: jest
+    tests: tests/projectTasksApi.test.ts
+  - node: project_task_fields
+    backend: jest
+    tests: tests/projectTaskFields.test.tsx
+  - node: project_tasks_screen
+    backend: jest
+    tests: tests/projectTasks.test.tsx
+  - node: project_task_screen
+    backend: jest
+    tests: tests/projectTaskEdit.test.tsx
+  - node: project_task_new_screen
+    backend: jest
+    tests: tests/projectTaskNew.test.tsx

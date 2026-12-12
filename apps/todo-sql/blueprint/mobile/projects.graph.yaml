@@ -187,6 +187,8 @@ form:
             'cancel'), Delete (style 'destructive')]); only Delete calls deleteProject(id), then router.replace('/projects');
             a 404 from the delete also does router.replace('/projects'); another failure shows the error's full message
           - for member and viewer no Edit project and no Delete project control is rendered
+          - a Pressable with accessibilityRole 'button', accessibilityLabel and text 'Tasks' (every role) that navigates to
+            the route 'project/<id>/tasks'; it is not shown while the edit form is shown
           - below the fields (and not while the edit form is shown) it renders MemberList and MilestoneList, each with
             projectId the project's id and role the project's role; they load and fail on their own, so a failure in one
             does not hide the fields

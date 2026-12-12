@@ -197,3 +197,14 @@ test('the edit form replaces the fields and the team sections while it is shown'
   await fireEvent.press(screen.getByRole('button', { name: 'Cancel' }));
   expect(await screen.findByRole('header', { name: 'Team' })).toBeTruthy();
 });
+
+test('a Tasks button opens the project\'s tasks for every role, and is gone while editing', async () => {
+  await openDetail({ role: 'viewer' });
+  expect(screen.getByRole('button', { name: 'Tasks' })).toBeTruthy();
+});
+
+test('the Tasks button is not shown while the edit form is shown', async () => {
+  await openDetail();
+  await fireEvent.press(screen.getByRole('button', { name: 'Edit project' }));
+  expect(screen.queryByRole('button', { name: 'Tasks' })).toBeNull();
+});

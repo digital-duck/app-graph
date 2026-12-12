@@ -4,9 +4,7 @@ import { AuthProvider, useAuth } from '../auth';
 function RootStack() {
   const { status } = useAuth();
 
-  if (status === 'loading') {
-    return null;
-  }
+  if (status === 'loading') return null;
 
   return (
     <Stack screenOptions={{ headerShown: false }}>
@@ -15,6 +13,9 @@ function RootStack() {
         <Stack.Screen name="task/[id]" />
         <Stack.Screen name="project/[id]" />
         <Stack.Screen name="project/new" />
+        <Stack.Screen name="project/[id]/tasks" />
+        <Stack.Screen name="project/[id]/task/[taskId]" />
+        <Stack.Screen name="project/[id]/task/new" />
       </Stack.Protected>
       <Stack.Protected guard={status !== 'signedIn'}>
         <Stack.Screen name="sign-in" />

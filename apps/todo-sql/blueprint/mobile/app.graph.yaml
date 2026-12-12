@@ -4,6 +4,7 @@
 #   auth.graph.yaml   auth API, sign-in screen
 #   tasks.graph.yaml  tasks API, personal task screens
 #   task_blocks.graph.yaml  the row, fields form and filters personal and project tasks share
+#   project_tasks.graph.yaml  a project's tasks (formal, team): list, add, edit, delete
 #   projects.graph.yaml  projects API, project list, detail and create screens
 #   team.graph.yaml  members and milestones of a project
 # Later slices add projects, notes and contacts parts without touching these.
@@ -35,6 +36,7 @@ parts:
   - ./auth.graph.yaml
   - ./tasks.graph.yaml
   - ./task_blocks.graph.yaml
+  - ./project_tasks.graph.yaml
   - ./projects.graph.yaml
   - ./team.graph.yaml
 
@@ -178,3 +180,33 @@ function:
       contract:
         consumer_requires: "DELETE /projects/{project_id}/milestones/{id} -> void"
         provider_guarantees: "DELETE /projects/{project_id}/milestones/{id} -> void"
+    - id: project_tasks_api_calls_backend_list_tasks
+      from: project_tasks_api.list_tasks
+      to: backend.list_tasks
+      contract:
+        consumer_requires: "GET /projects/{project_id}/tasks -> Task[]"
+        provider_guarantees: "GET /projects/{project_id}/tasks -> Task[]"
+    - id: project_tasks_api_calls_backend_create_task
+      from: project_tasks_api.create_task
+      to: backend.create_task
+      contract:
+        consumer_requires: "POST /projects/{project_id}/tasks (title; optional description, status, priority, assignee_id, due_date, milestone_id, tags) -> Task"
+        provider_guarantees: "POST /projects/{project_id}/tasks (title; optional description, status, priority, assignee_id, due_date, milestone_id, tags) -> Task"
+    - id: project_tasks_api_calls_backend_update_task
+      from: project_tasks_api.update_task
+      to: backend.update_task
+      contract:
+        consumer_requires: "PATCH /projects/{project_id}/tasks/{id} (any of title, description, status, priority, assignee_id, due_date, milestone_id, tags) -> Task"
+        provider_guarantees: "PATCH /projects/{project_id}/tasks/{id} (any of title, description, status, priority, assignee_id, due_date, milestone_id, tags) -> Task"
+    - id: project_tasks_api_calls_backend_delete_task
+      from: project_tasks_api.delete_task
+      to: backend.delete_task
+      contract:
+        consumer_requires: "DELETE /projects/{project_id}/tasks/{id} -> void"
+        provider_guarantees: "DELETE /projects/{project_id}/tasks/{id} -> void"
+    - id: project_tasks_api_calls_backend_list_my_tasks
+      from: project_tasks_api.list_my_tasks
+      to: backend.list_my_tasks
+      contract:
+        consumer_requires: "GET /tasks (assigned_to_me, status, project_id, personal, q, tag) -> MyTask[]"
+        provider_guarantees: "GET /tasks (assigned_to_me, status, project_id, personal, q, tag) -> MyTask[]"

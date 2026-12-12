@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { useLocalSearchParams, useRouter } from 'expo-router'
@@ -10,14 +10,12 @@ import {
   getProject,
   listProjectProgress,
   updateProject,
-  type Project,
-  type ProjectInput,
-  type ProjectProgress,
 } from '../../projectsApi'
-import { MemberList } from '../../components/MemberList'
-import { MilestoneList } from '../../components/MilestoneList'
+import type { Project, ProjectInput, ProjectProgress } from '../../projectsApi'
 import { ProgressBar } from '../../components/ProgressBar'
 import { ProjectForm } from '../../components/ProjectForm'
+import { MemberList } from '../../components/MemberList'
+import { MilestoneList } from '../../components/MilestoneList'
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
@@ -29,21 +27,18 @@ export default function ProjectDetail() {
   const id = Number(params.id)
 
   const [project, setProject] = useState<Project | null>(null)
-  const [progress, setProgress] = useState<ProjectProgress | null>(null)
+  const [progress, setProgress] = useState<ProjectProgress[]>([])
   const [loadError, setLoadError] = useState<string | null>(null)
   const [editing, setEditing] = useState(false)
-  const [notice, setNotice] = useState<string | null>(null)
   const [formError, setFormError] = useState<string | null>(null)
+  const [noticeError, setNoticeError] = useState<string | null>(null)
   const [deleteError, setDeleteError] = useState<string | null>(null)
 
   useEffect(() => {
     let cancelled = false
     getProject(id)
       .then((loaded) => {
-        if (!cancelled) {
-          setProject(loaded)
-          setLoadError(null)
-        }
+        if (!cancelled) setProject(loaded)
       })
       .catch((error: unknown) => {
         if (cancelled) return
@@ -54,8 +49,8 @@ export default function ProjectDetail() {
         }
       })
     listProjectProgress()
-      .then((all) => {
-        if (!cancelled) setProgress(all.find((item) => item.project_id === id) ?? null)
+      .then((list) => {
+        if (!cancelled) setProgress(list)
       })
       .catch(() => {})
     return () => {
@@ -63,135 +58,167 @@ export default function ProjectDetail() {
     }
   }, [id])
 
-  const save = async (input: ProjectInput) => {
-    try {
-      const saved = await updateProject(id, input)
-      setProject(saved)
-      setEditing(false)
-      setNotice(null)
-      setFormError(null)
-    } catch (error) {
-      if (error instanceof ApiError && (error.status === 403 || error.status === 404)) {
-        setNotice(error.detail)
+  const save = useCallback(
+    async (input: ProjectInput) => {
+      try {
+        const saved = await updateProject(id, input)
+        setProject(saved)
+        setEditing(false)
         setFormError(null)
-        try {
-          setProject(await getProject(id))
-        } catch {
-          // the notice already explains the failure
+        setNoticeError(null)
+      } catch (error) {
+        if (error instanceof ApiError && (error.status === 403 || error.status === 404)) {
+          setNoticeError(error.detail)
+          setFormError(null)
+          try {
+            setProject(await getProject(id))
+          } catch {
+            // the notice already explains the failure; keep the last known project
+          }
+        } else if (error instanceof ApiError && error.status !== undefined) {
+          setFormError(error.detail)
+        } else {
+          setFormError(messageOf(error))
         }
-      } else if (error instanceof ApiError && error.status !== undefined) {
-        setFormError(error.detail)
+      }
+    },
+    [id],
+  )
+
+  const performDelete = useCallback(async () => {
+    try {
+      await deleteProject(id)
+      router.replace('/projects')
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 404) {
+        router.replace('/projects')
       } else {
-        setFormError(messageOf(error))
+        setDeleteError(messageOf(error))
       }
     }
-  }
+  }, [id, router])
 
-  const confirmDelete = () => {
-    if (!project) return
-    Alert.alert('Delete project', `Delete "${project.name}" and all its tasks?`, [
+  const confirmDelete = (name: string) => {
+    Alert.alert('Delete project', `Delete "${name}" and all its tasks?`, [
       { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Delete',
-        style: 'destructive',
-        onPress: async () => {
-          try {
-            await deleteProject(id)
-            router.replace('/projects')
-          } catch (error) {
-            if (error instanceof ApiError && error.status === 404) {
-              router.replace('/projects')
-            } else {
-              setDeleteError(messageOf(error))
-            }
-          }
-        },
-      },
+      { text: 'Delete', style: 'destructive', onPress: () => void performDelete() },
     ])
   }
 
-  const canEdit = project?.role === 'owner' || project?.role === 'manager'
-  const isOwner = project?.role === 'owner'
+  const backButton = (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="Back"
+      onPress={() => router.back()}
+      style={styles.button}
+    >
+      <Text>Back</Text>
+    </Pressable>
+  )
+
+  if (loadError !== null) {
+    return (
+      <SafeAreaView style={styles.safe}>
+        <View style={styles.container}>
+          {backButton}
+          <Text style={styles.error}>{loadError}</Text>
+        </View>
+      </SafeAreaView>
+    )
+  }
+
+  if (project === null) {
+    return (
+      <SafeAreaView style={styles.safe}>
+        <View style={styles.container}>{backButton}</View>
+      </SafeAreaView>
+    )
+  }
+
+  const canEdit = project.role === 'owner' || project.role === 'manager'
+  const isOwner = project.role === 'owner'
+  const projectProgress = progress.find((entry) => entry.project_id === project.id)
 
   return (
     <SafeAreaView style={styles.safe}>
-      <ScrollView contentContainerStyle={styles.content}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Back"
-          onPress={() => router.back()}
-          style={styles.back}
-        >
-          <Text>Back</Text>
-        </Pressable>
-        {loadError !== null && <Text style={styles.error}>{loadError}</Text>}
-        {project !== null && (
-          <>
-            {notice !== null && <Text style={styles.error}>{notice}</Text>}
-            {editing ? (
-              <ProjectForm
-                initial={project}
-                submitLabel="Save"
-                error={formError}
-                onSave={save}
-                onCancel={() => {
-                  setEditing(false)
-                  setFormError(null)
-                }}
-              />
-            ) : (
-              <View style={styles.fields}>
-                <Text accessibilityRole="header" style={styles.title}>
-                  {project.name}
-                </Text>
-                <Text>{PROJECT_STATUS_NAMES[project.status]}</Text>
-                {project.description !== '' && <Text>{project.description}</Text>}
-                {project.start_date !== null && <Text>{`Starts ${project.start_date}`}</Text>}
-                {project.due_date !== null && <Text>{`Due ${project.due_date}`}</Text>}
-                <Text>{`Your role: ${ROLE_NAMES[project.role]}`}</Text>
-                {progress !== null && (
-                  <>
-                    <ProgressBar
-                      percent={progress.percent_done}
-                      label={`${progress.name}: ${progress.percent_done}% done`}
-                    />
-                    <Text>{`${progress.done} of ${progress.total} done`}</Text>
-                  </>
-                )}
-                {canEdit && (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="Edit project"
-                    onPress={() => {
-                      setNotice(null)
-                      setFormError(null)
-                      setEditing(true)
-                    }}
-                    style={styles.button}
-                  >
-                    <Text>Edit project</Text>
-                  </Pressable>
-                )}
-                {isOwner && (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="Delete project"
-                    onPress={confirmDelete}
-                    style={styles.button}
-                  >
-                    <Text>Delete project</Text>
-                  </Pressable>
-                )}
-                {deleteError !== null && <Text style={styles.error}>{deleteError}</Text>}
+      <ScrollView contentContainerStyle={styles.container}>
+        {backButton}
+        {editing ? (
+          <View>
+            {noticeError !== null && <Text style={styles.error}>{noticeError}</Text>}
+            <ProjectForm
+              initial={{
+                name: project.name,
+                description: project.description,
+                status: project.status,
+                start_date: project.start_date,
+                due_date: project.due_date,
+              }}
+              submitLabel="Save"
+              error={formError}
+              onSave={(input) => void save(input)}
+              onCancel={() => {
+                setEditing(false)
+                setFormError(null)
+              }}
+            />
+          </View>
+        ) : (
+          <View style={styles.fields}>
+            {noticeError !== null && <Text style={styles.error}>{noticeError}</Text>}
+            <Text accessibilityRole="header" style={styles.title}>
+              {project.name}
+            </Text>
+            <Text>{PROJECT_STATUS_NAMES[project.status]}</Text>
+            {project.description !== '' && <Text>{project.description}</Text>}
+            {project.start_date !== null && <Text>{`Starts ${project.start_date}`}</Text>}
+            {project.due_date !== null && <Text>{`Due ${project.due_date}`}</Text>}
+            <Text>{`Your role: ${ROLE_NAMES[project.role]}`}</Text>
+            {projectProgress !== undefined && (
+              <View style={styles.progress}>
+                <ProgressBar
+                  percent={projectProgress.percent_done}
+                  label={`${projectProgress.name}: ${projectProgress.percent_done}% done`}
+                />
+                <Text>{`${projectProgress.done} of ${projectProgress.total} done`}</Text>
               </View>
             )}
-            {!editing && (
-              <>
-                <MemberList projectId={project.id} role={project.role} />
-                <MilestoneList projectId={project.id} role={project.role} />
-              </>
+            {canEdit && (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Edit project"
+                onPress={() => {
+                  setNoticeError(null)
+                  setFormError(null)
+                  setEditing(true)
+                }}
+                style={styles.button}
+              >
+                <Text>Edit project</Text>
+              </Pressable>
             )}
-          </>
+            {isOwner && (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Delete project"
+                onPress={() => confirmDelete(project.name)}
+                style={styles.button}
+              >
+                <Text>Delete project</Text>
+              </Pressable>
+            )}
+            {deleteError !== null && <Text style={styles.error}>{deleteError}</Text>}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Tasks"
+              onPress={() => router.push(`/project/${project.id}/tasks`)}
+              style={styles.button}
+            >
+              <Text>Tasks</Text>
+            </Pressable>
+            <MemberList projectId={project.id} role={project.role} />
+            <MilestoneList projectId={project.id} role={project.role} />
+          </View>
         )}
       </ScrollView>
     </SafeAreaView>
@@ -202,23 +229,19 @@ const styles = StyleSheet.create({
   safe: {
     flex: 1,
   },
-  content: {
+  container: {
     padding: 16,
-    gap: 16,
-  },
-  back: {
-    alignSelf: 'flex-start',
-    paddingVertical: 8,
-    paddingHorizontal: 12,
-    borderRadius: 6,
-    backgroundColor: '#e5e7eb',
+    gap: 12,
   },
   fields: {
-    gap: 8,
+    gap: 12,
   },
   title: {
     fontSize: 24,
     fontWeight: '700',
+  },
+  progress: {
+    gap: 6,
   },
   button: {
     alignSelf: 'flex-start',
