@@ -6,11 +6,9 @@ function RootStack() {
 
   if (status === 'loading') return null;
 
-  const signedIn = status === 'signedIn';
-
   return (
     <Stack screenOptions={{ headerShown: false }}>
-      <Stack.Protected guard={signedIn}>
+      <Stack.Protected guard={status === 'signedIn'}>
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="task/[id]" />
         <Stack.Screen name="project/[id]" />
@@ -20,8 +18,10 @@ function RootStack() {
         <Stack.Screen name="project/[id]/task/new" />
         <Stack.Screen name="note/[id]" />
         <Stack.Screen name="note/new" />
+        <Stack.Screen name="contact/[id]" />
+        <Stack.Screen name="contact/new" />
       </Stack.Protected>
-      <Stack.Protected guard={!signedIn}>
+      <Stack.Protected guard={status !== 'signedIn'}>
         <Stack.Screen name="sign-in" />
       </Stack.Protected>
     </Stack>

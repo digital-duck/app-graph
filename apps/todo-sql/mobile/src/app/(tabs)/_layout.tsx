@@ -15,6 +15,10 @@ export default function TabsLayout() {
         name="notes"
         options={{ title: 'Notes', tabBarAccessibilityLabel: 'Notes tab' }}
       />
+      <Tabs.Screen
+        name="contacts"
+        options={{ title: 'Contacts', tabBarAccessibilityLabel: 'Contacts tab' }}
+      />
     </Tabs>
   );
 }

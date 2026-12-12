@@ -1,0 +1,258 @@
+# ── Mobile / contacts: people and organisations ──────────────────────────────
+# The Contacts tab: list with search and filters, read a contact and use its details (dial, mail, browse), add, edit,
+# delete. One set of screens serves personal and project contacts: the server decides who may change one (can_edit).
+domain: software/mobile/expo
+tech_profile: react_native_expo
+
+blueprint:
+  id: todo_sql_mobile_contacts
+  schema_version: "2.2"
+  graph_schema_version: "2.1"
+  domain_type: software
+  provenance: authored
+  parent_blueprint: null
+  lineage: []
+
+parts:
+  - ./app.graph.yaml
+
+form:
+  nodes:
+    contacts_api:
+      kind: module
+      file: src/contactsApi.ts
+      defines: "The backend's contact calls"
+      composed_of: [typescript, http_client]
+      tier: 3
+      ports:
+        list_contacts:
+          signature: "GET /contacts (q, kind, tag, organisation, project_id, personal, limit, offset) -> ContactPage"
+          kind: call
+          direction: out
+        list_contact_tags:
+          signature: "GET /contacts/tags -> string[]"
+          kind: call
+          direction: out
+        create_contact:
+          signature: "POST /contacts (ContactCreate) -> Contact"
+          kind: call
+          direction: out
+        update_contact:
+          signature: "PATCH /contacts/{id} (ContactUpdate) -> Contact"
+          kind: call
+          direction: out
+        delete_contact:
+          signature: "DELETE /contacts/{id} -> 204"
+          kind: call
+          direction: out
+      spec:
+        interface: |
+          export type ContactKind = 'person' | 'organisation'
+          export const CONTACT_KINDS: ContactKind[]
+          export type DetailKind = 'email' | 'phone' | 'address' | 'url'
+          export const DETAIL_KINDS: DetailKind[]
+          export type Detail = { kind: DetailKind; label: string; value: string }
+          export type ContactInput = { name: string; kind: ContactKind; organisation: string; job_title: string; notes: string;
+            details: Detail[]; tags: string[]; project_id: number | null }
+          export type ContactChanges = Partial<Omit<ContactInput, 'project_id'>>
+          export type Contact = Omit<ContactInput, 'project_id'> & { id: number; owner_id: number; project_id: number | null;
+            project_name: string | null; tasks: { id: number; project_id: number; title: string }[];
+            linked_notes: { id: number; title: string }[]; created_at: string; updated_at: string; can_edit: boolean }
+          export type ContactPage = { total: number; items: Contact[] }
+          export type ContactQuery = { q?: string; kind?: ContactKind; tag?: string; project_id?: number; personal?: boolean;
+            limit?: number; offset?: number }
+          export function listContacts(query?: ContactQuery): Promise<ContactPage>
+          export function listContactTags(): Promise<string[]>
+          export function getContact(id: number): Promise<Contact>
+          export function createContact(input: ContactInput): Promise<Contact>
+          export function updateContact(id: number, changes: ContactChanges): Promise<Contact>
+          export function deleteContact(id: number): Promise<void>
+        contract: |
+          - CONTACT_KINDS is exactly ['person', 'organisation']; DETAIL_KINDS is exactly ['email', 'phone', 'address', 'url']
+          - listContacts GETs /contacts with only the query fields that are set as the query string: q only when non-blank
+            (trimmed), kind, tag, project_id, personal only when true (sent as personal=true), limit and offset; it
+            returns the parsed ContactPage
+          - listContactTags GETs /contacts/tags; getContact GETs /contacts/<id>
+          - createContact POSTs the input as JSON to /contacts
+          - updateContact PATCHes /contacts/<id> with exactly the given changes as JSON and returns the saved contact
+          - deleteContact DELETEs /contacts/<id>
+          - every call goes through http_client's request, so errors (ApiError with status and detail) and the 401 hook
+            are its
+
+    contact_row:
+      kind: component
+      file: src/components/ContactRow.tsx
+      defines: "One contact's line in a list"
+      composed_of: [react_native]
+      tier: 4
+      spec:
+        interface: |
+          import type { Contact } from '../contactsApi'
+          export function ContactRow(props: { contact: Contact; onOpen: () => void }): JSX.Element
+        contract: |
+          - the file is src/components/ContactRow.tsx, so it imports from '../contactsApi' (type only)
+          - one Pressable with accessibilityRole 'button' and accessibilityLabel 'Open <name>' that calls onOpen
+          - inside: the name as text; 'Kind: <kind>'; the project_name or 'Personal' when project_name is null; the
+            organisation as text when not blank; the job_title as text when not blank; 'Tags: <tags joined by ", ">' when
+            tags is not empty
+          - presentational: no state, no fetch calls, no router
+
+    contact_fields:
+      kind: component
+      file: src/components/ContactFields.tsx
+      defines: "The fields of a contact, including its list of details"
+      composed_of: [react_native, contacts_api]
+      tier: 4
+      spec:
+        interface: |
+          import type { ContactKind, Detail } from '../contactsApi'
+          export type ContactValue = { kind: ContactKind; name: string; organisation: string; job_title: string; notes: string;
+            tags: string; details: Detail[] }
+          export function ContactFields(props: { value: ContactValue; onChange: (next: ContactValue) => void }): JSX.Element
+        contract: |
+          - the file is src/components/ContactFields.tsx, so it imports from '../contactsApi'
+          - kind: one Pressable per CONTACT_KINDS with accessibilityRole 'radio', accessibilityLabel 'Kind <kind>' and the
+            kind as text, accessibilityState {selected: it is value.kind}; pressing one calls onChange with kind replaced
+          - TextInputs, each controlled by value and calling onChange with only its field replaced: name (placeholder
+            'Name', accessibilityLabel 'Name'), organisation (placeholder 'Organisation', accessibilityLabel
+            'Organisation'), job title (placeholder 'Job title', accessibilityLabel 'Job title'), notes (placeholder
+            'Notes', accessibilityLabel 'Notes', multiline), tags (placeholder 'Tags, separated by commas',
+            accessibilityLabel 'Tags')
+          - details: for each detail, numbered from 1 (n): Pressables for DETAIL_KINDS with accessibilityRole 'radio',
+            accessibilityLabel 'Detail <n> kind <kind>', the kind as text and accessibilityState {selected}; a TextInput
+            with accessibilityLabel 'Detail <n> label' and placeholder 'Label'; a TextInput with accessibilityLabel
+            'Detail <n> value' and placeholder 'Value', autoCapitalize 'none'; a Pressable with accessibilityRole
+            'button', accessibilityLabel 'Remove detail <n>' and the text 'Remove' that calls onChange with that detail
+            removed; each change calls onChange with only that detail replaced in the list
+          - a Pressable with accessibilityRole 'button', accessibilityLabel and text 'Add detail' that calls onChange with
+            a detail {kind: 'email', label: '', value: ''} appended
+          - controlled and presentational: no state of its own, no fetch calls, no router
+
+    contacts_screen:
+      kind: component
+      file: src/app/(tabs)/contacts.tsx
+      defines: "The Contacts tab: list, search, filter by kind, tag and scope, load more"
+      composed_of: [react_native, expo_router, http_client, projects_api, contacts_api, contact_row, list_filters, screen_header]
+      tier: 7
+      spec:
+        interface: |
+          export default function Contacts(): JSX.Element
+        contract: |
+          - the file is src/app/(tabs)/contacts.tsx, so its imports reach src/ with '../../' (for example
+            '../../contactsApi', '../../components/ContactRow', '../../components/ListFilters')
+          - a ScreenHeader with title 'Contacts'
+          - no visible text, accessibilityLabel or accessibilityHint other than those named in this contract (no dates)
+          - loading: on first show and whenever the screen regains focus (useFocusEffect) call listContacts with the current
+            search, kind, tag and scope (scopeQuery), limit 20 and offset 0, and listProjects (scope choices) and
+            listContactTags (tag choices); a failure of listProjects or listContactTags is ignored; a failure of
+            listContacts shows the error's full message as text; pulling the list down reloads
+          - search: a TextInput with placeholder 'Search contacts' and accessibilityLabel 'Search contacts'; typing requests
+            the first page again with q set
+          - kind filter: a Pressable with accessibilityRole 'radio', accessibilityLabel 'Kind: all' and the text 'All
+            kinds' (selected at first), then one per CONTACT_KINDS with accessibilityRole 'radio', accessibilityLabel
+            'Kind: <kind>' and the kind as text; accessibilityState {selected}; pressing one requests the first page again
+          - a TagFilter and a ScopeFilter (from list_filters; All selected at first) whose changes request the first page
+            again
+          - a Pressable with accessibilityRole 'button', accessibilityLabel and text 'Add contact' that navigates to the
+            route 'contact/new'
+          - a Text whose whole content is exactly 'Contacts: <total>' (nothing added to it, and no accessibilityLabel or accessibilityHint); a FlatList with testID 'contact-list' of the contacts keyed by id, each a
+            ContactRow whose onOpen navigates to the route 'contact/<id>'
+          - while fewer contacts are shown than the total, a Pressable with accessibilityRole 'button', accessibilityLabel
+            and text 'Load more' that requests the next page (offset = contacts shown) and appends it; when it fails the
+            error's full message is shown as text and the list stays
+          - when no contact is shown and nothing failed: if a search, kind, tag or scope is applied the text 'Nothing
+            matches.'; else the text 'No contacts yet.'
+
+    contact_screen:
+      kind: component
+      file: src/app/contact/[id].tsx
+      defines: "Read one contact, use its details, edit or delete it when the server allows"
+      composed_of: [react_native, expo_router, http_client, contacts_api, contact_fields]
+      tier: 7
+      spec:
+        interface: |
+          export default function ContactDetail(): JSX.Element
+        contract: |
+          - the file is src/app/contact/[id].tsx, so its imports reach src/ with '../../' (for example '../../contactsApi',
+            '../../components/ContactFields')
+          - the id comes from useLocalSearchParams; when the screen opens it calls getContact; a 404 shows the text 'Contact
+            not found.'; any other failure shows the error's full message as text; while loading only the Back button shows
+          - a Pressable with accessibilityRole 'button', accessibilityLabel 'Back' and the text 'Back' that calls
+            router.back()
+          - reading: a Text with accessibilityRole 'header' and the contact's name; the texts 'Kind: <kind>', the
+            project_name or 'Personal', the organisation and the job_title when not blank, 'Tags: <tags joined by ", ">' when
+            it has tags, and the notes as text when not blank; the whole content is in a ScrollView
+          - details, one per detail in order: the text is '<label>: <value>' when the label is not blank, else the value; for
+            kind email, phone or url it is a Pressable with accessibilityRole 'link' and accessibilityLabel 'Open <kind>
+            <value>' that calls Linking.openURL (from react-native) with 'mailto:<value>' for email, 'tel:<value with spaces
+            removed>' for phone and the value itself for url (a rejection is ignored); an address is plain Text
+          - when the contact has linked tasks, the text 'Linked tasks' and for each a Pressable with accessibilityRole
+            'button', accessibilityLabel 'Open task <title>' and the title as text, navigating to the route
+            'project/<project_id>/task/<id>'; when it has linked notes, the text 'Linked notes' and for each a Pressable
+            with accessibilityRole 'button', accessibilityLabel 'Open note <title>' and the title as text, navigating to the
+            route 'note/<id>'
+          - when can_edit is true and the screen is not editing: a Pressable with accessibilityRole 'button',
+            accessibilityLabel and text 'Edit', and one with accessibilityLabel and text 'Delete contact'; when can_edit is
+            false neither is rendered
+          - 'Edit' switches to editing: a ContactFields holding the whole value in the screen's state (tags as text, the
+            contact's tags joined by ', ', its details copied), a heading with the exact text 'Edit contact', a Pressable
+            'Save' and one 'Cancel' (accessibilityRole 'button', accessibilityLabel and text as named); Cancel returns to
+            reading with the loaded contact and sends nothing
+          - Save with a blank name (trimmed) sends nothing and shows 'A name is needed.'; otherwise it calls
+            updateContact(id, changes) with only the fields that differ from the loaded contact (name, organisation,
+            job_title and notes trimmed; tags split on commas, trimmed, blanks dropped, compared as lists; details with the
+            rows whose value is blank dropped and label and value trimmed, compared as lists of {kind, label, value}, sent
+            whole); when nothing differs it sends nothing and returns to reading; after the server accepts, the screen shows
+            the saved contact in reading mode
+          - 'Delete contact' calls Alert.alert('Delete contact', 'Delete "<name>"?', [Cancel (style 'cancel'), Delete
+            (style 'destructive')]); only Delete calls deleteContact(id), then router.back(); a 404 from the delete also
+            calls router.back()
+          - a 403 or 404 from Save shows its detail as text and reloads the contact (a 404 on reload shows 'Contact not
+            found.'); any other failure shows the ApiError's detail when it has a status, else its full message, as text and
+            keeps what the user typed
+
+    contact_new_screen:
+      kind: component
+      file: src/app/contact/new.tsx
+      defines: "Add a contact, personal or into a project"
+      composed_of: [react_native, expo_router, http_client, projects_api, contacts_api, contact_fields]
+      tier: 7
+      spec:
+        interface: |
+          export default function NewContact(): JSX.Element
+        contract: |
+          - the file is src/app/contact/new.tsx, so its imports reach src/ with '../../'
+          - when the screen opens it calls listProjects (a failure is ignored) and offers only the projects whose role is
+            owner, manager or member
+          - a heading with the exact text 'New contact' and a ContactFields starting from kind 'person', empty fields and no
+            details
+          - where the contact goes: accessibilityRole 'radio' Pressables 'Where: Personal' (text 'Personal', selected at
+            first) and one per offered project with accessibilityLabel 'Where: <name>' and the name as text
+          - a Pressable with accessibilityRole 'button', accessibilityLabel 'Create contact' and the text 'Create contact',
+            and one with accessibilityLabel 'Cancel' and the text 'Cancel' that calls router.back() and sends nothing
+          - Create with a blank name (trimmed) sends nothing and shows 'A name is needed.'; otherwise it calls
+            createContact(input) with the name, organisation, job title and notes trimmed, the tags split on commas, trimmed,
+            blanks dropped, the details with blank-value rows dropped and label and value trimmed, and project_id the
+            chosen project's id or null for Personal; after the server accepts, router.back()
+          - a failure shows the ApiError's detail when it has a status, else its full message, as text and keeps what the
+            user typed
+
+verification:
+  - node: contacts_api
+    backend: jest
+    tests: tests/contactsApi.test.ts
+  - node: contact_row
+    backend: jest
+    tests: tests/contactBlocks.test.tsx
+  - node: contact_fields
+    backend: jest
+    tests: tests/contactBlocks.test.tsx
+  - node: contacts_screen
+    backend: jest
+    tests: tests/contacts.test.tsx
+  - node: contact_screen
+    backend: jest
+    tests: tests/contactDetail.test.tsx
+  - node: contact_new_screen
+    backend: jest
+    tests: tests/contactNew.test.tsx

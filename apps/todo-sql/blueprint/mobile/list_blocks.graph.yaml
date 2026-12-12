@@ -1,0 +1,47 @@
+# ── Mobile / list blocks: filters that Notes and Contacts share ──────────────
+domain: software/mobile/expo
+tech_profile: react_native_expo
+
+blueprint:
+  id: todo_sql_mobile_list_blocks
+  schema_version: "2.2"
+  graph_schema_version: "2.1"
+  domain_type: software
+  provenance: authored
+  parent_blueprint: null
+  lineage: []
+
+parts:
+  - ./app.graph.yaml
+
+form:
+  nodes:
+    list_filters:
+      kind: component
+      file: src/components/ListFilters.tsx
+      defines: "The scope choice (All, Personal, a project) and the tag choice of a list"
+      composed_of: [react_native]
+      tier: 3
+      spec:
+        interface: |
+          export type Scope = { type: 'all' } | { type: 'personal' } | { type: 'project'; id: number }
+          export function scopeQuery(scope: Scope): { personal?: true; project_id?: number }
+          export function ScopeFilter(props: { projects: { id: number; name: string }[]; value: Scope;
+            onChange: (next: Scope) => void }): JSX.Element
+          export function TagFilter(props: { tags: string[]; value: string | null; onChange: (next: string | null) => void }): JSX.Element | null
+        contract: |
+          - the file is src/components/ListFilters.tsx
+          - scopeQuery returns {} for all, {personal: true} for personal and {project_id: id} for a project
+          - ScopeFilter: Pressables with accessibilityRole 'radio' and accessibilityState {selected}: 'Scope: All' (text
+            'All'), 'Scope: Personal' (text 'Personal') and one per project with accessibilityLabel 'Scope: <name>' and the
+            name as text; the one equal to value is selected; pressing one calls onChange with its scope
+          - TagFilter: renders null when tags is empty; otherwise Pressables with accessibilityRole 'radio' and
+            accessibilityState {selected}: 'Tag: all' (text 'All tags', selected when value is null) and one per tag with
+            accessibilityLabel 'Tag: <tag>' and the tag as text (selected when value equals it); pressing one calls
+            onChange with null or the tag
+          - controlled and presentational: no state of its own, no fetch calls, no router
+
+verification:
+  - node: list_filters
+    backend: jest
+    tests: tests/listFilters.test.tsx

@@ -7,7 +7,9 @@
 #   project_tasks.graph.yaml  a project's tasks (formal, team): list, add, edit, delete
 #   projects.graph.yaml  projects API, project list, detail and create screens
 #   team.graph.yaml  members and milestones of a project
+#   list_blocks.graph.yaml  scope and tag filters Notes and Contacts share
 #   notes.graph.yaml  the Notes tab: list, read, add, edit, delete
+#   contacts.graph.yaml  the Contacts tab: the same, with details to dial, mail or browse
 # Later slices add projects, notes and contacts parts without touching these.
 # Build this file to build the whole app into apps/todo-sql/mobile/. Graph-store change history:
 # app-graph__add-todo-sql-mobile (sign-in, personal tasks), app-graph__add-todo-sql-mobile-task-edit.
@@ -40,7 +42,9 @@ parts:
   - ./project_tasks.graph.yaml
   - ./projects.graph.yaml
   - ./team.graph.yaml
+  - ./list_blocks.graph.yaml
   - ./notes.graph.yaml
+  - ./contacts.graph.yaml
 
 form:
   primitives:
@@ -242,3 +246,33 @@ function:
       contract:
         consumer_requires: "DELETE /notes/{id} -> 204"
         provider_guarantees: "DELETE /notes/{id} -> 204"
+    - id: contacts_api_calls_backend_list_contacts
+      from: contacts_api.list_contacts
+      to: backend.list_contacts
+      contract:
+        consumer_requires: "GET /contacts (q, kind, tag, organisation, project_id, personal, limit, offset) -> ContactPage"
+        provider_guarantees: "GET /contacts (q, kind, tag, organisation, project_id, personal, limit, offset) -> ContactPage"
+    - id: contacts_api_calls_backend_list_contact_tags
+      from: contacts_api.list_contact_tags
+      to: backend.list_contact_tags
+      contract:
+        consumer_requires: "GET /contacts/tags -> string[]"
+        provider_guarantees: "GET /contacts/tags -> string[]"
+    - id: contacts_api_calls_backend_create_contact
+      from: contacts_api.create_contact
+      to: backend.create_contact
+      contract:
+        consumer_requires: "POST /contacts (ContactCreate) -> Contact"
+        provider_guarantees: "POST /contacts (ContactCreate) -> Contact"
+    - id: contacts_api_calls_backend_update_contact
+      from: contacts_api.update_contact
+      to: backend.update_contact
+      contract:
+        consumer_requires: "PATCH /contacts/{id} (ContactUpdate) -> Contact"
+        provider_guarantees: "PATCH /contacts/{id} (ContactUpdate) -> Contact"
+    - id: contacts_api_calls_backend_delete_contact
+      from: contacts_api.delete_contact
+      to: backend.delete_contact
+      contract:
+        consumer_requires: "DELETE /contacts/{id} -> 204"
+        provider_guarantees: "DELETE /contacts/{id} -> 204"

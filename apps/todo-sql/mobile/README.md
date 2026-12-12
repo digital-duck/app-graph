@@ -2,9 +2,9 @@
 
 An Android app (Expo SDK 58, React Native, TypeScript) on the [`todo-sql`](../README.md) backend. A bottom tab bar has
 **Tasks** (the signed-in user's personal tasks: list, add, edit, tick, delete, search, filter) and **Projects** (the
-user's projects with progress, members, milestones and their tasks, by role) and **Notes** (note, article, video, book,
-link: search, filter, read, add, edit, delete). Contacts come in a later change (graph-store changes `app-graph__add-todo-sql-mobile`,
-`app-graph__add-todo-sql-mobile-task-edit`, `-projects`, `-project-team`, `-project-tasks`, `-notes`).
+user's projects with progress, members, milestones and their tasks, by role) **Notes** (note, article, video, book,
+link: search, filter, read, add, edit, delete) and **Contacts** (people and organisations with emails, phones, addresses and urls). Comments and links on tasks and notes come in a later change (graph-store changes `app-graph__add-todo-sql-mobile`,
+`app-graph__add-todo-sql-mobile-task-edit`, `-projects`, `-project-team`, `-project-tasks`, `-notes`, `-contacts`).
 
 **The code is generated.** Everything in `src/` is written by `appgraph build` from the blueprint in
 [`../blueprint/mobile/`](../blueprint/mobile/); the tests in `tests/` are the hand-written acceptance suite. To change
@@ -122,6 +122,16 @@ bundle downloads. Keep both terminals running while you test (terminal 2 is need
 | 50 | **Edit**, change the title and tags, **Save**; then **Edit** and **Cancel** | The saved note is shown; Cancel changes nothing |
 | 51 | **Delete note**, **Cancel**, then again and **Delete** | Nothing happens on Cancel; the note is gone and you are back on the list |
 | 52 | Open a project note written by someone else, as a member (not manager) | You can read it but there is no Edit or Delete note |
+| 53 | Open the **Contacts** tab | "Contacts: N", a search box, filters for kind, tag and scope (the same scope and tag choices as Notes), and the contacts (kind, organisation, job title, project or "Personal", tags) |
+| 54 | **Add contact**: a person with a name, job title, tags, and with **Add detail** an email (label "work"), a phone and an address; **Create contact** | Back on the list; the contact shows as Personal |
+| 55 | Add a contact of kind **organisation** into a project (under "Where") | It shows with the project's name; a blank name shows "A name is needed." |
+| 56 | Open a contact, tap its email, then its phone, then a web address | The mail app, the dialler and the browser open with that value; an address is plain text |
+| 57 | **Edit**: change the name, change a phone number, remove one detail, **Add detail**, **Save**; then **Edit**, **Cancel** | The saved contact shows the new details; Cancel changes nothing; a bad email shows the server's message and keeps what you typed |
+| 58 | Search, then pick a kind, a tag, **Personal**, a project; with more than 20 contacts tap **Load more** | The list narrows each time ("Nothing matches." when empty); the next contacts are appended |
+| 59 | **Delete contact**, **Cancel**, then again and **Delete** | Nothing on Cancel; the contact is gone and you are back on the list |
+| 60 | In the web app link a task and a note to a contact; open the contact on the phone and tap each linked item | "Linked tasks" and "Linked notes" show; each opens its task or note |
+| 61 | As a member (not manager) open a contact written by someone else in a project | You can read it, tap its details, but there is no Edit or Delete contact |
+| 62 | Open **Notes** again and use the scope and tag choices | They look and work as before (they now come from the shared filters) |
 
 Tasks you add or change should also appear in the web app under the same account.
 
@@ -155,7 +165,7 @@ then restart Expo. A **release build refuses `http://`**; use an `https://` addr
 
 The blueprint is split like the web frontend's: `app.graph.yaml` (entry) with the parts `shell.graph.yaml` (HTTP client,
 token storage, auth state, root layout, tab bar, screen header), `auth.graph.yaml`, `tasks.graph.yaml` and
-`projects.graph.yaml`, `team.graph.yaml`, `task_blocks.graph.yaml` (the pieces personal and project tasks share) and `project_tasks.graph.yaml` (a project's tasks: the formal, team side; personal tasks are the informal quick list) and `notes.graph.yaml` (the Notes tab). Each node names its file, its
+`projects.graph.yaml`, `team.graph.yaml`, `task_blocks.graph.yaml` (the pieces personal and project tasks share) and `project_tasks.graph.yaml` (a project's tasks: the formal, team side; personal tasks are the informal quick list) and `notes.graph.yaml` (the Notes tab), `list_blocks.graph.yaml` (scope and tag filters Notes and Contacts share) and `contacts.graph.yaml` (the Contacts tab). Each node names its file, its
 interface and a contract; a contract must state every visible text, role, label and route the tests check.
 
 ```bash
@@ -187,12 +197,12 @@ npm run build   # type check
 
 | Path | What it is |
 |---|---|
-| `src/app/` | Expo Router routes: `sign-in.tsx`, `_layout.tsx` (auth guard), `(tabs)/` (`_layout.tsx` tab bar, `index.tsx` personal tasks, `projects.tsx` projects, `notes.tsx` notes), `note/[id].tsx` (read, edit a note), `note/new.tsx` (add), `task/[id].tsx` (edit a task), `project/[id].tsx` (a project), `project/new.tsx` (create), `project/[id]/tasks.tsx` (its tasks), `project/[id]/task/[taskId].tsx` and `new.tsx` (edit, add a project task) |
+| `src/app/` | Expo Router routes: `sign-in.tsx`, `_layout.tsx` (auth guard), `(tabs)/` (`_layout.tsx` tab bar, `index.tsx` personal tasks, `projects.tsx` projects, `notes.tsx` notes), `note/[id].tsx` (read, edit a note), `note/new.tsx` (add), `contacts.tsx` (tab), `contact/[id].tsx` (read, edit a contact), `contact/new.tsx` (add), `task/[id].tsx` (edit a task), `project/[id].tsx` (a project), `project/new.tsx` (create), `project/[id]/tasks.tsx` (its tasks), `project/[id]/task/[taskId].tsx` and `new.tsx` (edit, add a project task) |
 | `src/projectsApi.ts` | The project and progress calls, and the names of statuses and roles |
-| `src/notesApi.ts` | The note calls |
+| `src/notesApi.ts`, `src/contactsApi.ts` | The note and contact calls |
 | `src/teamApi.ts` | The member and milestone calls of a project |
 | `src/projectTasksApi.ts` | The task calls of one project |
-| `src/components/` | `TaskRow`, `TaskCoreFields`, `TaskFilters` (shared by personal and project tasks), `DueDateField`, `MemberList`, `MilestoneList`, `ProgressBar`, `ProjectForm`, `ProjectTaskFields`, `ScreenHeader`, `NoteRow`, `NoteFields` |
+| `src/components/` | `TaskRow`, `TaskCoreFields`, `TaskFilters` (shared by personal and project tasks), `DueDateField`, `MemberList`, `MilestoneList`, `ProgressBar`, `ProjectForm`, `ProjectTaskFields`, `ScreenHeader`, `NoteRow`, `NoteFields`, `ContactRow`, `ContactFields`, `ListFilters` (scope and tag choices) |
 | `src/http.ts` | The HTTP client: bearer token, errors, 401 hook, the https rule |
 | `src/authApi.ts`, `src/tasksApi.ts` | The auth and task calls to the backend |
 | `src/labels.ts` | Status and priority names, the overdue rule |

@@ -51,12 +51,13 @@ const openProjects = async () => {
   await heading('Projects');
 };
 
-test('signed in, the app opens on the Tasks tab and offers Tasks, Projects and Notes tabs', async () => {
+test('signed in, the app opens on the Tasks tab and offers Tasks, Projects, Notes and Contacts tabs', async () => {
   await renderRouter('./src/app');
   expect(await screen.findByText('My tasks')).toBeTruthy();
   expect(screen.getByLabelText('Tasks tab')).toBeTruthy();
   expect(screen.getByLabelText('Projects tab')).toBeTruthy();
   expect(screen.getByLabelText('Notes tab')).toBeTruthy();
+  expect(screen.getByLabelText('Contacts tab')).toBeTruthy();
 });
 
 test('tapping Projects shows the projects list', async () => {
