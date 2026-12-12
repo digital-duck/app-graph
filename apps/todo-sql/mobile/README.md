@@ -1,9 +1,10 @@
 # Project Manager (mobile)
 
-An Android app (Expo SDK 58, React Native, TypeScript) on the [`todo-sql`](../README.md) backend. This first slice
-signs in and manages the signed-in user's personal tasks: list, add, edit (title, description, status, priority, due
-date), tick, delete, search and filter. Projects, notes and contacts come in later changes (graph-store changes
-`app-graph__add-todo-sql-mobile` and `app-graph__add-todo-sql-mobile-task-edit`).
+An Android app (Expo SDK 58, React Native, TypeScript) on the [`todo-sql`](../README.md) backend. A bottom tab bar has
+**Tasks** (the signed-in user's personal tasks: list, add, edit, tick, delete, search, filter) and **Projects** (the
+user's projects with progress: find, view, create, edit, delete, by role). Project tasks, members, milestones, notes
+and contacts come in later changes (graph-store changes `app-graph__add-todo-sql-mobile`,
+`app-graph__add-todo-sql-mobile-task-edit`, `app-graph__add-todo-sql-mobile-projects`).
 
 **The code is generated.** Everything in `src/` is written by `appgraph build` from the blueprint in
 [`../blueprint/mobile/`](../blueprint/mobile/); the tests in `tests/` are the hand-written acceptance suite. To change
@@ -87,6 +88,16 @@ bundle downloads. Keep both terminals running while you test (terminal 2 is need
 | 15 | Delete a task in the web app, then Save an edit of it on the phone | The screen closes and the task is gone, with no error |
 | 16 | Edit a task, change a field, tap Cancel | Back on the list, nothing changed |
 
+| 17 | Look at the bottom of the screen | A tab bar with **Tasks** and **Projects**; Tasks is selected |
+| 18 | Tap Projects | The list: name, status, your role, "<n> open of <m> tasks", due date, a progress bar and "<done> of <total> done" |
+| 19 | Type words in "Search projects", pick a status and a role, turn on Overdue only | The list narrows as you go; with no match it says "Nothing matches." and **Clear filters** resets it |
+| 20 | Tap New project, leave the name empty, tap Create project | "A name is needed." and nothing is sent |
+| 21 | Fill in a name, pick a status and a start and a due date, tap Create project | The new project's screen opens, and you are its Owner |
+| 22 | Tap Edit project, change the name, tap Save | The screen shows the new name; the web app shows it too |
+| 23 | Open a project where you are a **member or viewer** (add yourself that role in the web app) | No Edit project and no Delete project buttons; as a **manager**: Edit but no Delete |
+| 24 | On a project you own, tap Delete project | It asks, naming the tasks that go with it; Cancel changes nothing; Delete returns to the Projects tab without it |
+| 25 | Tap Back from a project; tap Sign out on the Projects tab | Back returns to the Projects tab; Sign out shows the sign-in screen |
+
 Tasks you add or change should also appear in the web app under the same account.
 
 ### If something goes wrong
@@ -111,7 +122,8 @@ then restart Expo. A **release build refuses `http://`**; use an `https://` addr
 ## Changing the app
 
 The blueprint is split like the web frontend's: `app.graph.yaml` (entry) with the parts `shell.graph.yaml` (HTTP client,
-token storage, auth state, root layout), `auth.graph.yaml` and `tasks.graph.yaml`. Each node names its file, its
+token storage, auth state, root layout, tab bar, screen header), `auth.graph.yaml`, `tasks.graph.yaml` and
+`projects.graph.yaml`. Each node names its file, its
 interface and a contract; a contract must state every visible text, role, label and route the tests check.
 
 ```bash
@@ -135,7 +147,7 @@ without network, and repairs failures a few times. Then check in place with `npm
 ## Tests
 
 ```bash
-npm test        # Jest, network and secure storage mocked: 72 tests
+npm test        # Jest, network and secure storage mocked
 npm run build   # type check
 ```
 
@@ -143,7 +155,9 @@ npm run build   # type check
 
 | Path | What it is |
 |---|---|
-| `src/app/` | Expo Router routes: `sign-in.tsx`, `index.tsx` (personal tasks), `task/[id].tsx` (edit a task), `_layout.tsx` (auth guard) |
+| `src/app/` | Expo Router routes: `sign-in.tsx`, `_layout.tsx` (auth guard), `(tabs)/` (`_layout.tsx` tab bar, `index.tsx` personal tasks, `projects.tsx` projects), `task/[id].tsx` (edit a task), `project/[id].tsx` (a project), `project/new.tsx` (create) |
+| `src/projectsApi.ts` | The project and progress calls, and the names of statuses and roles |
+| `src/components/` | `DueDateField`, `ProgressBar`, `ProjectForm`, `ScreenHeader` |
 | `src/http.ts` | The HTTP client: bearer token, errors, 401 hook, the https rule |
 | `src/authApi.ts`, `src/tasksApi.ts` | The auth and task calls to the backend |
 | `src/labels.ts` | Status and priority names, the overdue rule |

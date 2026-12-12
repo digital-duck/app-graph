@@ -90,9 +90,40 @@ form:
           export default function RootLayout(): JSX.Element
         contract: |
           - renders nothing while status is 'loading'
-          - a Stack with headerShown false, and exactly these routes: 'index' and 'task/[id]' (both inside one
-            Stack.Protected with guard status === 'signedIn') and 'sign-in' (inside Stack.Protected with guard
-            status !== 'signedIn'); declare no other route, so a signed-out user can never reach a signed-in screen
+          - a Stack with headerShown false, and exactly these routes: '(tabs)', 'task/[id]', 'project/[id]' and
+            'project/new' (all four inside one Stack.Protected with guard status === 'signedIn') and 'sign-in'
+            (inside Stack.Protected with guard status !== 'signedIn'); declare no other route, so a signed-out user
+            can never reach a signed-in screen
+
+    screen_header:
+      kind: component
+      file: src/components/ScreenHeader.tsx
+      defines: "The top of a tab screen: its title and the Sign out button"
+      composed_of: [react_native, auth_state]
+      tier: 5
+      spec:
+        interface: |
+          export function ScreenHeader(props: { title: string }): JSX.Element
+        contract: |
+          - a Text with the title and accessibilityRole 'header'
+          - beside it a Pressable with accessibilityRole 'button', accessibilityLabel 'Sign out' and the text 'Sign out'
+            that calls signOut from useAuth
+          - no navigation and no fetch calls
+
+    tabs_layout:
+      kind: component
+      file: src/app/(tabs)/_layout.tsx
+      defines: "The signed-in app's bottom tab bar"
+      composed_of: [expo_router]
+      tier: 5
+      spec:
+        interface: |
+          export default function TabsLayout(): JSX.Element
+        contract: |
+          - a Tabs navigator from expo-router with screenOptions headerShown false and exactly two screens:
+            'index' with title 'Tasks' and tabBarAccessibilityLabel 'Tasks tab', then 'projects' with title 'Projects'
+            and tabBarAccessibilityLabel 'Projects tab'; the first tab is 'index'
+          - no other screen is declared; later tabs are added by adding a route file and an entry here
 
 verification:
   - node: token_storage
@@ -104,3 +135,9 @@ verification:
   - node: auth_state
     backend: jest
     tests: tests/auth.test.tsx
+  - node: screen_header
+    backend: jest
+    tests: tests/tabs.test.tsx
+  - node: tabs_layout
+    backend: jest
+    tests: tests/tabs.test.tsx

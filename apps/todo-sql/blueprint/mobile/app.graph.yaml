@@ -3,6 +3,7 @@
 #   shell.graph.yaml  HTTP client, token storage, auth state, root layout
 #   auth.graph.yaml   auth API, sign-in screen
 #   tasks.graph.yaml  tasks API, personal task screens
+#   projects.graph.yaml  projects API, project list, detail and create screens
 # Later slices add projects, notes and contacts parts without touching these.
 # Build this file to build the whole app into apps/todo-sql/mobile/. Graph-store change history:
 # app-graph__add-todo-sql-mobile (sign-in, personal tasks), app-graph__add-todo-sql-mobile-task-edit.
@@ -31,6 +32,7 @@ parts:
   - ./shell.graph.yaml
   - ./auth.graph.yaml
   - ./tasks.graph.yaml
+  - ./projects.graph.yaml
 
 form:
   primitives:
@@ -88,3 +90,39 @@ function:
       contract:
         consumer_requires: "DELETE /tasks/{id} -> void"
         provider_guarantees: "DELETE /tasks/{id} -> void"
+    - id: projects_api_calls_backend_list_projects
+      from: projects_api.list_projects
+      to: backend.list_projects
+      contract:
+        consumer_requires: "GET /projects -> Project[]"
+        provider_guarantees: "GET /projects -> Project[]"
+    - id: projects_api_calls_backend_create_project
+      from: projects_api.create_project
+      to: backend.create_project
+      contract:
+        consumer_requires: "POST /projects (name, description, status, start_date, due_date) -> Project"
+        provider_guarantees: "POST /projects (name, description, status, start_date, due_date) -> Project"
+    - id: projects_api_calls_backend_get_project
+      from: projects_api.get_project
+      to: backend.get_project
+      contract:
+        consumer_requires: "GET /projects/{project_id} -> Project"
+        provider_guarantees: "GET /projects/{project_id} -> Project"
+    - id: projects_api_calls_backend_update_project
+      from: projects_api.update_project
+      to: backend.update_project
+      contract:
+        consumer_requires: "PUT /projects/{project_id} (name, description, status, start_date, due_date) -> Project"
+        provider_guarantees: "PUT /projects/{project_id} (name, description, status, start_date, due_date) -> Project"
+    - id: projects_api_calls_backend_delete_project
+      from: projects_api.delete_project
+      to: backend.delete_project
+      contract:
+        consumer_requires: "DELETE /projects/{project_id} -> void"
+        provider_guarantees: "DELETE /projects/{project_id} -> void"
+    - id: projects_api_calls_backend_projects_progress
+      from: projects_api.projects_progress
+      to: backend.projects_progress
+      contract:
+        consumer_requires: "GET /reports/projects (today: date) -> ProjectProgress[]"
+        provider_guarantees: "GET /reports/projects (today: date) -> ProjectProgress[]"

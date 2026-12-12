@@ -1,0 +1,226 @@
+# ── Mobile / projects: projects API and the project screens ──────────────────
+# The user's projects: list with progress, find, view, create, edit (owner or manager), delete (owner).
+# Members, milestones and the report panel are a later slice.
+domain: software/mobile/expo
+tech_profile: react_native_expo
+
+blueprint:
+  id: todo_sql_mobile_projects
+  schema_version: "2.2"
+  graph_schema_version: "2.1"
+  domain_type: software
+  provenance: authored
+  parent_blueprint: null
+  lineage: []
+
+parts:
+  - ./app.graph.yaml
+
+form:
+  nodes:
+    projects_api:
+      kind: module
+      file: src/projectsApi.ts
+      defines: "The backend's /projects calls and the progress report, with the names of statuses and roles"
+      composed_of: [typescript, http_client, labels]
+      tier: 3
+      ports:
+        list_projects:
+          signature: "GET /projects -> Project[]"
+          kind: call
+          direction: out
+        create_project:
+          signature: "POST /projects (name, description, status, start_date, due_date) -> Project"
+          kind: call
+          direction: out
+        get_project:
+          signature: "GET /projects/{project_id} -> Project"
+          kind: call
+          direction: out
+        update_project:
+          signature: "PUT /projects/{project_id} (name, description, status, start_date, due_date) -> Project"
+          kind: call
+          direction: out
+        delete_project:
+          signature: "DELETE /projects/{project_id} -> void"
+          kind: call
+          direction: out
+        projects_progress:
+          signature: "GET /reports/projects (today: date) -> ProjectProgress[]"
+          kind: call
+          direction: out
+      spec:
+        interface: |
+          export type ProjectStatus = 'planned' | 'active' | 'on_hold' | 'done' | 'archived'
+          export type Role = 'owner' | 'manager' | 'member' | 'viewer'
+          export const PROJECT_STATUSES: ProjectStatus[]
+          export const PROJECT_STATUS_NAMES: Record<ProjectStatus, string>
+          export const ROLES: Role[]
+          export const ROLE_NAMES: Record<Role, string>
+          export type ProjectInput = { name: string; description: string; status: ProjectStatus; start_date: string | null; due_date: string | null }
+          export type Project = ProjectInput & { id: number; role: Role; task_count: number; open_task_count: number }
+          export type ProjectProgress = { project_id: number; name: string; status: string; total: number; done: number; overdue: number; percent_done: number }
+          export function listProjects(): Promise<Project[]>
+          export function getProject(id: number): Promise<Project>
+          export function createProject(input: ProjectInput): Promise<Project>
+          export function updateProject(id: number, input: ProjectInput): Promise<Project>
+          export function deleteProject(id: number): Promise<void>
+          export function listProjectProgress(): Promise<ProjectProgress[]>
+        contract: |
+          - PROJECT_STATUSES is ['planned', 'active', 'on_hold', 'done', 'archived'] and PROJECT_STATUS_NAMES maps them
+            to 'Planned', 'Active', 'On hold', 'Done', 'Archived'
+          - ROLES is ['owner', 'manager', 'member', 'viewer'] and ROLE_NAMES maps them to 'Owner', 'Manager', 'Member',
+            'Viewer'
+          - listProjects GETs /projects; getProject GETs /projects/<id>; createProject POSTs the input as JSON to
+            /projects; updateProject PUTs the whole input as JSON to /projects/<id>; deleteProject DELETEs
+            /projects/<id>; listProjectProgress GETs /reports/projects?today=<today() from the labels module>
+          - every call goes through http_client's request, so errors (ApiError with status and detail) and the 401 hook
+            are its
+
+    progress_bar:
+      kind: component
+      file: src/components/ProgressBar.tsx
+      defines: "A horizontal bar showing how far something is, 0 to 100 percent"
+      composed_of: [react_native, typescript]
+      tier: 4
+      spec:
+        interface: |
+          export function ProgressBar(props: { percent: number; label: string }): JSX.Element
+        contract: |
+          - a View with accessible set to true, accessibilityRole 'progressbar', accessibilityLabel equal to label and
+            accessibilityValue {min: 0, max: 100, now: percent rounded and limited to 0..100}
+          - inside it a filled View whose width is that same number as a percentage string
+          - presentational: no fetch calls, no router
+
+    project_form:
+      kind: component
+      file: src/components/ProjectForm.tsx
+      defines: "The fields of a project, for creating and for editing"
+      composed_of: [react_native, typescript, projects_api, due_date_field]
+      tier: 5
+      spec:
+        interface: |
+          export function ProjectForm(props: { initial?: ProjectInput; submitLabel: string; error?: string | null;
+            onSave: (input: ProjectInput) => void; onCancel: () => void }): JSX.Element
+        contract: |
+          - a TextInput with placeholder 'Name' and accessibilityLabel 'Name'; a multiline TextInput with placeholder
+            'Description' and accessibilityLabel 'Description'; both start from initial (empty when there is none)
+          - status: one Pressable per PROJECT_STATUSES entry with accessibilityRole 'radio', accessibilityLabel the
+            PROJECT_STATUS_NAMES name and accessibilityState {selected: it is the current choice}; the initial choice is
+            initial's status, else 'active'
+          - two DueDateField controls: one with label 'start date' for start_date, one with label 'due date' for due_date
+          - a Pressable with accessibilityRole 'button', accessibilityLabel and text equal to submitLabel, and one with
+            accessibilityLabel 'Cancel' and the text 'Cancel' that calls onCancel
+          - pressing the submit button with a blank (empty or spaces) name calls nothing and shows the text
+            'A name is needed.'; otherwise it calls onSave once with {name and description trimmed, status, start_date,
+            due_date}
+          - shows the error prop as text when it is given; it never clears what the user typed
+          - presentational: no fetch calls, no router
+
+    projects_screen:
+      kind: component
+      file: src/app/(tabs)/projects.tsx
+      defines: "The Projects tab: the user's projects with progress, search and filters"
+      composed_of: [react_native, expo_router, screen_header, projects_api, progress_bar, http_client]
+      tier: 6
+      spec:
+        interface: |
+          export default function Projects(): JSX.Element
+        contract: |
+          - the file is src/app/(tabs)/projects.tsx, so its imports reach src/ with '../../' (for example
+            '../../components/ScreenHeader', '../../projectsApi', '../../components/ProgressBar')
+          - starts with a ScreenHeader whose title is the exact text 'Projects'
+          - a Pressable with accessibilityRole 'button', accessibilityLabel 'New project' and the text 'New project'
+            that navigates to the route 'project/new'
+          - filters, applied as they change to the loaded list (no new request): a TextInput with placeholder
+            'Search projects' and accessibilityLabel 'Search projects' (a project matches when its name and description
+            together contain every word, ignoring case); status Pressables with accessibilityRole 'radio' labelled
+            'Any status' and the PROJECT_STATUS_NAMES names; role Pressables with accessibilityRole 'radio' labelled
+            'Any role' and the ROLE_NAMES names; all with accessibilityState {selected}, 'Any status' and 'Any role'
+            selected at first; a Pressable with accessibilityRole 'checkbox', accessibilityLabel 'Overdue only',
+            accessibilityState {checked} and the text 'Overdue only', off at first (it keeps projects whose progress
+            shows at least one overdue task)
+          - the text '1 project' or '<n> projects' counting the projects shown
+          - loading: on first show and whenever the screen regains focus (useFocusEffect), call listProjects, then
+            listProjectProgress; a failure of the progress call is ignored (the projects are listed without bars and no
+            error is shown); a failure of listProjects shows the error's full message as text; pulling the list down
+            (refreshing/onRefresh) loads both again
+          - a FlatList with testID 'project-list', keyed by id; each row is a Pressable with accessibilityRole 'button'
+            and accessibilityLabel 'Open <name>' that navigates to the route 'project/<id>'; it shows the name, the text
+            '<open_task_count> open of <task_count> tasks', when there is a due date the text 'Due <date>' (YYYY-MM-DD),
+            the status name and the role name as text, and, when progress for that project is known, a ProgressBar with
+            percent percent_done and label '<name>: <percent_done>% done' and the text '<done> of <total> done'
+          - when no project is shown and nothing failed: if any filter or search text is applied and the user has
+            projects, the text 'Nothing matches.' and a Pressable with accessibilityRole 'button', accessibilityLabel
+            'Clear filters' and the text 'Clear filters' that resets the search, both radios and the switch; else the
+            text 'No projects yet. Create one with New project.'
+
+    project_detail_screen:
+      kind: component
+      file: src/app/project/[id].tsx
+      defines: "One project: its fields, progress, edit for owner and manager, delete for owner"
+      composed_of: [react_native, expo_router, projects_api, progress_bar, project_form, http_client]
+      tier: 6
+      spec:
+        interface: |
+          export default function ProjectDetail(): JSX.Element
+        contract: |
+          - the id comes from useLocalSearchParams; when the screen opens it calls getProject and listProjectProgress (a
+            failure of the progress call is ignored)
+          - a Pressable with accessibilityRole 'button', accessibilityLabel 'Back' and the text 'Back' that calls
+            router.back()
+          - while it loads, nothing but Back is shown; an ApiError with status 404 shows the text 'Project not found.';
+            any other failure shows the error's full message as text
+          - shows the name as a Text with accessibilityRole 'header', the status name, the description when not empty,
+            'Starts <date>' when there is a start date, 'Due <date>' when there is a due date, 'Your role: <ROLE_NAMES
+            name>', and, when the progress for this project is known, a ProgressBar with percent percent_done and label
+            '<name>: <percent_done>% done' and the text '<done> of <total> done'
+          - when the role is owner or manager: a Pressable with accessibilityRole 'button', accessibilityLabel and text
+            'Edit project'; pressing it replaces the fields with a ProjectForm (initial: the project, submitLabel 'Save');
+            Cancel in the form returns to the fields without a request
+          - saving calls updateProject(id, input) with the whole input, then shows the saved project; an ApiError with
+            status 403 or 404 shows its detail as text above the form and reloads the project with getProject; any other
+            failure is passed to the form as its error (the ApiError's detail when it has a status, else its full
+            message), keeping what the user typed
+          - when the role is owner: a Pressable with accessibilityRole 'button', accessibilityLabel and text
+            'Delete project' that calls Alert.alert('Delete project', 'Delete "<name>" and all its tasks?', [Cancel (style
+            'cancel'), Delete (style 'destructive')]); only Delete calls deleteProject(id), then router.replace('/projects');
+            a 404 from the delete also does router.replace('/projects'); another failure shows the error's full message
+          - for member and viewer no Edit project and no Delete project control is rendered
+
+    project_new_screen:
+      kind: component
+      file: src/app/project/new.tsx
+      defines: "Create a project"
+      composed_of: [react_native, expo_router, projects_api, project_form, http_client]
+      tier: 6
+      spec:
+        interface: |
+          export default function NewProject(): JSX.Element
+        contract: |
+          - a Text with accessibilityRole 'header' and the exact text 'New project', then a ProjectForm with submitLabel
+            'Create project' and no initial
+          - saving calls createProject(input); on success it calls router.replace('/project/<new id>'); on failure the
+            ApiError's detail when it has a status, else its full message, is passed to the form as its error, keeping
+            what the user typed
+          - Cancel in the form calls router.back() and sends nothing
+
+verification:
+  - node: projects_api
+    backend: jest
+    tests: tests/projectsApi.test.ts
+  - node: progress_bar
+    backend: jest
+    tests: tests/progressBar.test.tsx
+  - node: project_form
+    backend: jest
+    tests: tests/projectForm.test.tsx
+  - node: projects_screen
+    backend: jest
+    tests: tests/projects.test.tsx
+  - node: project_detail_screen
+    backend: jest
+    tests: tests/projectDetail.test.tsx
+  - node: project_new_screen
+    backend: jest
+    tests: tests/projectNew.test.tsx

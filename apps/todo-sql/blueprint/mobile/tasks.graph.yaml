@@ -97,15 +97,16 @@ form:
       tier: 4
       spec:
         interface: |
-          export function DueDateField(props: { value: string | null; onChange: (value: string | null) => void }): JSX.Element
+          export function DueDateField(props: { value: string | null; onChange: (value: string | null) => void; label?: string }): JSX.Element
         contract: |
-          - shows the text 'No due date' when value is null, otherwise the value (YYYY-MM-DD)
-          - a Pressable with accessibilityRole 'button', accessibilityLabel 'Pick due date' and the text 'Pick date'
+          - label defaults to 'due date'; below, <label> stands for it
+          - shows the text 'No <label>' when value is null, otherwise the value (YYYY-MM-DD)
+          - a Pressable with accessibilityRole 'button', accessibilityLabel 'Pick <label>' and the text 'Pick date'
             opens DateTimePickerAndroid.open from '@react-native-community/datetimepicker' with mode 'date' and the
             current value (or today) as its starting date
           - when the dialog's onChange reports event.type 'set', call onChange with the chosen date as YYYY-MM-DD in the
             phone's local time zone; any other event type changes nothing
-          - when value is not null, a Pressable with accessibilityRole 'button', accessibilityLabel 'Clear due date' and
+          - when value is not null, a Pressable with accessibilityRole 'button', accessibilityLabel 'Clear <label>' and
             the text 'Clear' calls onChange(null); it is not shown when value is null
           - presentational: no fetch calls, no router
 
@@ -141,16 +142,18 @@ form:
 
     tasks_screen:
       kind: component
-      file: src/app/index.tsx
+      file: src/app/(tabs)/index.tsx
       defines: "The signed-in user's personal tasks: list, search, filter, add, finish and reopen, edit, delete, sign out"
-      composed_of: [react_native, expo_router, auth_state, http_client, tasks_api, labels]
+      composed_of: [react_native, expo_router, screen_header, http_client, tasks_api, labels]
       tier: 6
       spec:
         interface: |
           export default function Tasks(): JSX.Element
         contract: |
-          - the screen shows a heading with the exact text 'My tasks' and, beside it, a Pressable with
-            accessibilityRole 'button', accessibilityLabel 'Sign out' and the text 'Sign out' that signs out
+          - the file is src/app/(tabs)/index.tsx, so its imports reach src/ with '../../' (for example
+            '../../components/ScreenHeader', '../../tasksApi', '../../labels')
+          - the screen starts with a ScreenHeader whose title is the exact text 'My tasks' (it supplies the heading and the
+            Sign out button)
           - an add row: a TextInput with the placeholder 'What needs doing?' (submitting from the keyboard adds), and a
             Pressable with accessibilityRole 'button', accessibilityLabel 'Add' and the text 'Add'
           - Add sends the trimmed title and sends nothing when it is blank; a rejected add keeps the typed title; after

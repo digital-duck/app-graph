@@ -38,3 +38,13 @@ test('dismissing the dialog changes nothing', async () => {
   await fireEvent.press(screen.getByRole('button', { name: 'Pick due date' }));
   expect(onChange).not.toHaveBeenCalled();
 });
+
+test('a label changes the words and the accessibility labels', async () => {
+  const onChange = jest.fn();
+  await render(<DueDateField value="2026-01-05" onChange={onChange} label="start date" />);
+  await fireEvent.press(screen.getByRole('button', { name: 'Clear start date' }));
+  expect(onChange).toHaveBeenCalledWith(null);
+  expect(screen.getByRole('button', { name: 'Pick start date' })).toBeTruthy();
+  await render(<DueDateField value={null} onChange={onChange} label="start date" />);
+  expect(screen.getByText('No start date')).toBeTruthy();
+});

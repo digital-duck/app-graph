@@ -1,3 +1,4 @@
+// src/components/DueDateField.tsx
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { DateTimePickerAndroid } from '@react-native-community/datetimepicker'
 import { today } from '../labels'
@@ -5,6 +6,7 @@ import { today } from '../labels'
 type DueDateFieldProps = {
   value: string | null
   onChange: (value: string | null) => void
+  label?: string
 }
 
 function parseLocalDate(value: string): Date {
@@ -12,7 +14,7 @@ function parseLocalDate(value: string): Date {
   return new Date(year, month - 1, day)
 }
 
-export function DueDateField({ value, onChange }: DueDateFieldProps) {
+export function DueDateField({ value, onChange, label = 'due date' }: DueDateFieldProps) {
   const openPicker = () => {
     DateTimePickerAndroid.open({
       mode: 'date',
@@ -27,10 +29,10 @@ export function DueDateField({ value, onChange }: DueDateFieldProps) {
 
   return (
     <View style={styles.row}>
-      <Text style={styles.value}>{value ?? 'No due date'}</Text>
+      <Text style={styles.value}>{value === null ? `No ${label}` : value}</Text>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel="Pick due date"
+        accessibilityLabel={`Pick ${label}`}
         onPress={openPicker}
         style={styles.button}
       >
@@ -39,7 +41,7 @@ export function DueDateField({ value, onChange }: DueDateFieldProps) {
       {value !== null && (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Clear due date"
+          accessibilityLabel={`Clear ${label}`}
           onPress={() => onChange(null)}
           style={styles.button}
         >
