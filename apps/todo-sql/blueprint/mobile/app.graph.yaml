@@ -1,13 +1,17 @@
-# ── Mobile component: Android app (Expo, React Native) ───────────────────────
-# First slice (graph-store change app-graph__add-todo-sql-mobile): sign in, then the signed-in user's personal tasks.
-# Hand-written so far; the nodes name the files in apps/todo-sql/mobile/ and the routes they call, so
-# `appgraph validate` checks them against the backend's contracts. Projects, notes and contacts are later changes.
+# ── Mobile component: Android app (Expo, React Native), entry graph ──────────
+# One component written as several graphs (parts:), like the web frontend:
+#   shell.graph.yaml  HTTP client, token storage, auth state, root layout
+#   auth.graph.yaml   auth API, sign-in screen
+#   tasks.graph.yaml  tasks API, personal task screens
+# Later slices add projects, notes and contacts parts without touching these.
+# Build this file to build the whole app into apps/todo-sql/mobile/. Graph-store change history:
+# app-graph__add-todo-sql-mobile (sign-in, personal tasks), app-graph__add-todo-sql-mobile-task-edit.
 domain: software/mobile/expo
 target_languages: [typescript]
 comment: |
-  Project manager mobile app: sign-in with the token kept in secure storage, and a personal tasks screen
-  (list, add, finish, delete). Expo Router, two routes behind an auth guard.
-capstone: tasks_screen
+  Project manager mobile app: sign-in with the token kept in secure storage, and personal tasks
+  (list, add, edit, finish, delete, search). Expo Router, routes behind an auth guard.
+capstone: app_layout
 tech_profile: react_native_expo
 
 blueprint:
@@ -22,6 +26,11 @@ blueprint:
 imports:
   - id: backend
     graph: ../backend/app.graph.yaml
+
+parts:
+  - ./shell.graph.yaml
+  - ./auth.graph.yaml
+  - ./tasks.graph.yaml
 
 form:
   primitives:
@@ -45,180 +54,37 @@ form:
       defines: "fetch: promise-based HTTP client"
       tier: 0
       kind: config
-
-  nodes:
-    token_storage:
-      kind: module
-      file: src/storage.ts
-      defines: "The access token: kept in secure storage, mirrored in memory for the API client"
-      composed_of: [secure_store, typescript]
-      tier: 1
-      spec:
-        interface: |
-          export function loadToken(): Promise<string | null>
-          export function getToken(): string | null
-          export function saveToken(token: string): Promise<void>
-          export function clearToken(): Promise<void>
-        contract: |
-          - one secure-storage key, 'access_token'; the in-memory copy changes only after storage succeeds (save) or
-            before it is removed (clear)
-          - no imports of other app modules
-
-    api_client:
-      kind: module
-      file: src/api.ts
-      defines: "Calls to the todo-sql backend: bearer token, one error type, a hook for a rejected token"
-      composed_of: [fetch_api, typescript, token_storage]
-      tier: 2
-      ports:
-        login_user:
-          signature: "POST /auth/login (email: string, password: string) -> Token"
-          kind: call
-          direction: out
-        list_my_tasks:
-          signature: "GET /tasks (assigned_to_me, status, project_id, personal, q, tag) -> MyTask[]"
-          kind: call
-          direction: out
-        create_personal_task:
-          signature: "POST /tasks (title; optional description, status, priority, due_date) -> Task"
-          kind: call
-          direction: out
-        update_personal_task:
-          signature: "PATCH /tasks/{id} (any of title, description, status, priority, due_date, project_id) -> Task"
-          kind: call
-          direction: out
-        delete_personal_task:
-          signature: "DELETE /tasks/{id} -> void"
-          kind: call
-          direction: out
-      spec:
-        interface: |
-          export type TaskStatus = 'backlog' | 'in_progress' | 'done'
-          export type Task = { id: number; project_id: number | null; title: string; description: string; status: TaskStatus; priority: number; due_date: string | null }
-          export class ApiError extends Error { readonly detail: string; readonly status?: number }
-          export const API_URL: string
-          export function setUnauthorizedHandler(hook: (() => void) | null): void
-          export function login(email: string, password: string): Promise<string>
-          export function listPersonalTasks(): Promise<Task[]>
-          export function createPersonalTask(title: string): Promise<Task>
-          export function setTaskStatus(id: number, status: TaskStatus): Promise<Task>
-          export function deletePersonalTask(id: number): Promise<void>
-          export function sortTasks(tasks: Task[]): Task[]
-        contract: |
-          - base URL from process.env.EXPO_PUBLIC_API_URL, else the Expo host on port 8000; a release build refuses
-            a URL that is not https:// before sending anything
-          - every call except login sends 'Authorization: Bearer <token>'; a 401 to such a call runs the hook; a 401 to
-            login does not (wrong credentials)
-          - an error carries the server's own message as detail, and, when the server was unreachable, names the
-            method and address tried; neither the token nor the password appears in a message
-          - listPersonalTasks asks for personal=true and assigned_to_me=false and puts unfinished tasks first
-          - setTaskStatus PATCHes only {status}
-
-    auth_state:
-      kind: module
-      file: src/auth.tsx
-      defines: "Who is signed in: restores the stored token, signs in and out, ends the session on a rejected token"
-      composed_of: [react_native, typescript, api_client, token_storage]
-      tier: 3
-      spec:
-        interface: |
-          export const SESSION_ENDED: string
-          export function AuthProvider(props: { children: ReactNode }): JSX.Element
-          export function useAuth(): { status: 'loading' | 'signedOut' | 'signedIn'; notice: string | null;
-            signIn(email: string, password: string): Promise<void>; signOut(): Promise<void> }
-        contract: |
-          - status is 'loading' until the stored token has been read once
-          - signIn saves the token only after login succeeds
-          - signOut and a rejected token both remove the stored token; a rejected token leaves the notice SESSION_ENDED
-
-    app_layout:
-      kind: component
-      file: src/app/_layout.tsx
-      defines: "Root layout: the auth provider and the route guard"
-      composed_of: [expo_router, auth_state]
-      tier: 4
-      spec:
-        interface: |
-          export default function RootLayout(): JSX.Element
-        contract: |
-          - renders nothing while status is 'loading'
-          - routes: 'index' (tasks) only while signed in, 'sign-in' only while signed out, so a signed-out user can
-            never reach the tasks screen
-
-    sign_in_screen:
-      kind: component
-      file: src/app/sign-in.tsx
-      defines: "Sign-in screen"
-      composed_of: [react_native, expo_router, auth_state, api_client]
-      tier: 5
-      spec:
-        interface: |
-          export default function SignIn(): JSX.Element
-        contract: |
-          - email and password inputs, a Sign in button; empty email or password sends no request and says so
-          - a server answer is shown as the server put it; an unreachable server shows the address tried
-          - shows the auth notice (session ended) until another error replaces it
-
-    tasks_screen:
-      kind: component
-      file: src/app/index.tsx
-      defines: "The signed-in user's personal tasks: list, add, finish and reopen, delete, sign out"
-      composed_of: [react_native, expo_router, auth_state, api_client]
-      tier: 5
-      spec:
-        interface: |
-          export default function Tasks(): JSX.Element
-        contract: |
-          - FlatList of personal tasks, unfinished first, with title and due date; empty state; pull to refresh
-          - Add sends the trimmed title, nothing when blank; a rejected add keeps the typed title
-          - a row toggles done and not done; delete asks first
-          - the list changes only after the server accepted the change; a 404 removes the task; any other failure
-            shows the error and leaves the list as it was
-          - a Sign out control
+  nodes: {}
 
 function:
   calls:
-    - id: api_client_calls_backend_login_user
-      from: api_client.login_user
+    - id: auth_api_calls_backend_login_user
+      from: auth_api.login_user
       to: backend.login_user
       contract:
         consumer_requires: "POST /auth/login (email: string, password: string) -> Token"
         provider_guarantees: "POST /auth/login (email: string, password: string) -> Token"
-    - id: api_client_calls_backend_list_my_tasks
-      from: api_client.list_my_tasks
+    - id: tasks_api_calls_backend_list_my_tasks
+      from: tasks_api.list_my_tasks
       to: backend.list_my_tasks
       contract:
         consumer_requires: "GET /tasks (assigned_to_me, status, project_id, personal, q, tag) -> MyTask[]"
         provider_guarantees: "GET /tasks (assigned_to_me, status, project_id, personal, q, tag) -> MyTask[]"
-    - id: api_client_calls_backend_create_personal_task
-      from: api_client.create_personal_task
+    - id: tasks_api_calls_backend_create_personal_task
+      from: tasks_api.create_personal_task
       to: backend.create_personal_task
       contract:
         consumer_requires: "POST /tasks (title; optional description, status, priority, due_date) -> Task"
         provider_guarantees: "POST /tasks (title; optional description, status, priority, due_date) -> Task"
-    - id: api_client_calls_backend_update_personal_task
-      from: api_client.update_personal_task
+    - id: tasks_api_calls_backend_update_personal_task
+      from: tasks_api.update_personal_task
       to: backend.update_personal_task
       contract:
         consumer_requires: "PATCH /tasks/{id} (any of title, description, status, priority, due_date, project_id) -> Task"
         provider_guarantees: "PATCH /tasks/{id} (any of title, description, status, priority, due_date, project_id) -> Task"
-    - id: api_client_calls_backend_delete_personal_task
-      from: api_client.delete_personal_task
+    - id: tasks_api_calls_backend_delete_personal_task
+      from: tasks_api.delete_personal_task
       to: backend.delete_personal_task
       contract:
         consumer_requires: "DELETE /tasks/{id} -> void"
         provider_guarantees: "DELETE /tasks/{id} -> void"
-
-verification:
-  - node: token_storage
-    backend: jest
-    tests: tests/storage.test.ts
-  - node: api_client
-    backend: jest
-    tests: tests/api.test.ts
-  - node: auth_state
-    backend: jest
-    tests: tests/auth.test.tsx
-  - node: tasks_screen
-    backend: jest
-    tests: tests/tasks.test.tsx

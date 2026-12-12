@@ -487,7 +487,9 @@ token lasts 24 hours, there is no refresh); the list changes only after the serv
   After cloud deployment: offline use, then a release build over `https://`.
 - [ ] Later: the `react_native_expo` tech profile (`src/appgraph/build/tech_profiles.py`) still says "one screen, no router";
   update it before building the `mobile` component with `appgraph build`.
-- [ ] Later: release builds need an `https://` backend (deployment is still open, see the other candidates below).
+- [ ] Cloud deployment (decided 2026-12-12: Fly.io or Railway, one machine and a volume; all options and switch paths in
+  [todo-sql-cloud-options.md](todo-sql-cloud-options.md)). Planned as `app-graph__deploy-todo-sql-cloud` in graph-store;
+  release builds and offline mobile use follow it.
 
 The starting point was `apps/todo-mobile/`, a hand-written one-screen Expo app
 (SDK 58) on the older `apps/todo` backend, with no login and no blueprint; its review is summarised here:

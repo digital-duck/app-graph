@@ -1,23 +1,24 @@
-// The access token: kept in the device's secure storage, mirrored in memory so the API client can read it at once.
 import * as SecureStore from 'expo-secure-store';
 
-const KEY = 'access_token';
-let current: string | null = null;
+const TOKEN_KEY = 'access_token';
 
-/** Read the stored token into memory. Call once at start-up. */
+let cachedToken: string | null = null;
+
 export async function loadToken(): Promise<string | null> {
-  current = await SecureStore.getItemAsync(KEY);
-  return current;
+  cachedToken = await SecureStore.getItemAsync(TOKEN_KEY);
+  return cachedToken;
 }
 
-export const getToken = (): string | null => current;
+export function getToken(): string | null {
+  return cachedToken;
+}
 
 export async function saveToken(token: string): Promise<void> {
-  await SecureStore.setItemAsync(KEY, token);
-  current = token;
+  await SecureStore.setItemAsync(TOKEN_KEY, token);
+  cachedToken = token;
 }
 
 export async function clearToken(): Promise<void> {
-  current = null;
-  await SecureStore.deleteItemAsync(KEY);
+  cachedToken = null;
+  await SecureStore.deleteItemAsync(TOKEN_KEY);
 }

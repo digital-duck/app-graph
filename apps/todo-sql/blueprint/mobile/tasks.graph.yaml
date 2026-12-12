@@ -1,0 +1,94 @@
+# ── Mobile / tasks: tasks API and the personal task screens ──────────────────
+# The signed-in user's personal tasks (tasks that belong to no project).
+domain: software/mobile/expo
+tech_profile: react_native_expo
+
+blueprint:
+  id: todo_sql_mobile_tasks
+  schema_version: "2.2"
+  graph_schema_version: "2.1"
+  domain_type: software
+  provenance: authored
+  parent_blueprint: null
+  lineage: []
+
+parts:
+  - ./app.graph.yaml
+
+form:
+  nodes:
+    tasks_api:
+      kind: module
+      file: src/tasksApi.ts
+      defines: "The backend's /tasks calls for personal tasks"
+      composed_of: [typescript, http_client]
+      tier: 3
+      ports:
+        list_my_tasks:
+          signature: "GET /tasks (assigned_to_me, status, project_id, personal, q, tag) -> MyTask[]"
+          kind: call
+          direction: out
+        create_personal_task:
+          signature: "POST /tasks (title; optional description, status, priority, due_date) -> Task"
+          kind: call
+          direction: out
+        update_personal_task:
+          signature: "PATCH /tasks/{id} (any of title, description, status, priority, due_date, project_id) -> Task"
+          kind: call
+          direction: out
+        delete_personal_task:
+          signature: "DELETE /tasks/{id} -> void"
+          kind: call
+          direction: out
+      spec:
+        interface: |
+          export type TaskStatus = 'backlog' | 'in_progress' | 'done'
+          export type Task = { id: number; project_id: number | null; title: string; description: string; status: TaskStatus; priority: number; due_date: string | null }
+          export function sortTasks(tasks: Task[]): Task[]
+          export function listPersonalTasks(): Promise<Task[]>
+          export function createPersonalTask(title: string): Promise<Task>
+          export function setTaskStatus(id: number, status: TaskStatus): Promise<Task>
+          export function deletePersonalTask(id: number): Promise<void>
+        contract: |
+          - listPersonalTasks asks GET /tasks?personal=true&assigned_to_me=false and puts unfinished tasks first,
+            keeping the server's order within each group
+          - createPersonalTask POSTs {title}; setTaskStatus PATCHes only {status}; deletePersonalTask DELETEs /tasks/{id}
+          - every call goes through http_client's request, so errors and the 401 hook are its
+
+    tasks_screen:
+      kind: component
+      file: src/app/index.tsx
+      defines: "The signed-in user's personal tasks: list, add, finish and reopen, delete, sign out"
+      composed_of: [react_native, expo_router, auth_state, http_client, tasks_api]
+      tier: 5
+      spec:
+        interface: |
+          export default function Tasks(): JSX.Element
+        contract: |
+          - the screen shows a heading with the exact text 'My tasks' and, beside it, a Pressable with
+            accessibilityRole 'button', accessibilityLabel 'Sign out' and the text 'Sign out' that signs out
+          - an add row: a TextInput with the placeholder 'What needs doing?' (submitting from the keyboard adds), and a
+            Pressable with accessibilityRole 'button', accessibilityLabel 'Add' and the text 'Add'
+          - Add sends the trimmed title and sends nothing when it is blank; a rejected add keeps the typed title; after
+            an accepted add the field is cleared and the new task is in the list
+          - a FlatList with testID 'task-list' of personal tasks, unfinished first, keyed by id, with pull to refresh
+            (refreshing/onRefresh reload the list); the list loads once when the screen first shows
+          - when loaded without error and empty, the text 'No tasks yet. Add one above.'
+          - each row has a Pressable with accessibilityRole 'checkbox', accessibilityState {checked: status is done} and
+            accessibilityLabel equal to the task's title, showing a box character (checked or not) and the title (struck
+            through when done); it toggles done to not done (status 'backlog') and back; under the title, when the task
+            has a due date, the text 'Due ' followed by the date (YYYY-MM-DD) as the server gave it
+          - each row has a delete Pressable with accessibilityRole 'button', accessibilityLabel 'Delete <title>' and the
+            text '✕'; it calls Alert.alert('Delete task', 'Delete "<title>"?', [Cancel (style 'cancel'), Delete
+            (style 'destructive')]) and deletes only when Delete is pressed
+          - the list changes only after the server accepted the change; a 404 removes the task from the list without an
+            error; any other failure shows the error's full message (it names the method and address) as text above the
+            list and leaves the list as it was
+
+verification:
+  - node: tasks_api
+    backend: jest
+    tests: tests/tasksApi.test.ts
+  - node: tasks_screen
+    backend: jest
+    tests: tests/tasks.test.tsx

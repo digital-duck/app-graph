@@ -1,0 +1,106 @@
+# ── Mobile / shell: HTTP client, token storage, auth state, root layout ──────────────────────────────────────────────────────────────
+# The parts every feature shares: one HTTP client, the stored token, who is signed in, and the route guard.
+domain: software/mobile/expo
+tech_profile: react_native_expo
+
+blueprint:
+  id: todo_sql_mobile_shell
+  schema_version: "2.2"
+  graph_schema_version: "2.1"
+  domain_type: software
+  provenance: authored
+  parent_blueprint: null
+  lineage: []
+
+parts:
+  - ./app.graph.yaml
+
+form:
+  nodes:
+    token_storage:
+      kind: module
+      file: src/storage.ts
+      defines: "The access token: kept in secure storage, mirrored in memory for the HTTP client"
+      composed_of: [secure_store, typescript]
+      tier: 1
+      spec:
+        interface: |
+          export function loadToken(): Promise<string | null>
+          export function getToken(): string | null
+          export function saveToken(token: string): Promise<void>
+          export function clearToken(): Promise<void>
+        contract: |
+          - one secure-storage key, 'access_token'; the in-memory copy changes only after storage succeeds (save) or
+            before it is removed (clear)
+          - no imports of other app modules
+
+    http_client:
+      kind: module
+      file: src/http.ts
+      defines: "Shared fetch wrapper: base URL, bearer token, one error type, a hook for a rejected token"
+      composed_of: [fetch_api, typescript, token_storage]
+      tier: 2
+      spec:
+        interface: |
+          export type RequestOptions = { method?: string; body?: unknown; signedIn?: boolean }
+          export class ApiError extends Error { constructor(message: string, detail: string, status?: number); readonly detail: string; readonly status?: number }
+          export const API_URL: string
+          export const HTTPS_REQUIRED: string
+          export function setUnauthorizedHandler(hook: (() => void) | null): void
+          export function request(path: string, options?: RequestOptions): Promise<Response>
+        contract: |
+          - base URL from process.env.EXPO_PUBLIC_API_URL, else the Expo host (Constants.expoConfig?.hostUri) on
+            port 8000, else localhost; trailing slashes removed; a release build (!__DEV__) refuses a URL that is not
+            https:// by throwing ApiError(HTTPS_REQUIRED) before sending anything
+          - a body is sent as JSON with Content-Type application/json; every call with signedIn not false (the default)
+            sends 'Authorization: Bearer <token>' when a token is stored
+          - gives up after 8 seconds (AbortController); a non-2xx answer throws ApiError whose detail is the server's
+            own message ({"detail": text}, or a list of {"msg"} joined with '; ', else 'Server returned <status>')
+          - a failure to reach the server throws ApiError with status undefined and the message
+            '<METHOD> <API_URL><path> failed: <reason>'; a server error's message is the same with the detail
+          - a 401 to a signed-in call runs the unauthorized hook and still throws; a 401 with signedIn false does not
+          - neither the token nor a password appears in any message
+
+    auth_state:
+      kind: module
+      file: src/auth.tsx
+      defines: "Who is signed in: restores the stored token, signs in and out, ends the session on a rejected token"
+      composed_of: [react_native, typescript, http_client, token_storage, auth_api]
+      tier: 4
+      spec:
+        interface: |
+          export const SESSION_ENDED: string
+          export function AuthProvider(props: { children: ReactNode }): JSX.Element
+          export function useAuth(): { status: 'loading' | 'signedOut' | 'signedIn'; notice: string | null;
+            signIn(email: string, password: string): Promise<void>; signOut(): Promise<void> }
+        contract: |
+          - status is 'loading' until the stored token has been read once
+          - signIn calls login from authApi and saves the token only after it succeeds
+          - signOut and a rejected token (the http_client hook, set by the provider) both remove the stored token; a
+            rejected token leaves the notice SESSION_ENDED
+
+    app_layout:
+      kind: component
+      file: src/app/_layout.tsx
+      defines: "Root layout: the auth provider and the route guard"
+      composed_of: [expo_router, auth_state]
+      tier: 5
+      spec:
+        interface: |
+          export default function RootLayout(): JSX.Element
+        contract: |
+          - renders nothing while status is 'loading'
+          - a Stack with headerShown false, and exactly these routes: 'index' (inside Stack.Protected with guard
+            status === 'signedIn') and 'sign-in' (inside Stack.Protected with guard status !== 'signedIn'); declare no
+            other route, so a signed-out user can never reach a signed-in screen
+
+verification:
+  - node: token_storage
+    backend: jest
+    tests: tests/storage.test.ts
+  - node: http_client
+    backend: jest
+    tests: tests/http.test.ts
+  - node: auth_state
+    backend: jest
+    tests: tests/auth.test.tsx

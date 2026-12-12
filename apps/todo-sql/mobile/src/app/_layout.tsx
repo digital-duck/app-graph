@@ -1,17 +1,19 @@
 import { Stack } from 'expo-router';
-
 import { AuthProvider, useAuth } from '../auth';
 
-function Routes() {
+function RootNavigator() {
   const { status } = useAuth();
-  if (status === 'loading') return null;
-  const signedIn = status === 'signedIn';
+
+  if (status === 'loading') {
+    return null;
+  }
+
   return (
     <Stack screenOptions={{ headerShown: false }}>
-      <Stack.Protected guard={signedIn}>
+      <Stack.Protected guard={status === 'signedIn'}>
         <Stack.Screen name="index" />
       </Stack.Protected>
-      <Stack.Protected guard={!signedIn}>
+      <Stack.Protected guard={status !== 'signedIn'}>
         <Stack.Screen name="sign-in" />
       </Stack.Protected>
     </Stack>
@@ -21,7 +23,7 @@ function Routes() {
 export default function RootLayout() {
   return (
     <AuthProvider>
-      <Routes />
+      <RootNavigator />
     </AuthProvider>
   );
 }

@@ -2,12 +2,13 @@ import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import { renderRouter } from 'expo-router/testing-library';
 import { Alert } from 'react-native';
 
-import * as api from '../src/api';
+import { ApiError } from '../src/http';
+import * as api from '../src/tasksApi';
 import * as storage from '../src/storage';
 
 jest.mock('../src/storage');
-jest.mock('../src/api', () => ({
-  ...jest.requireActual('../src/api'),
+jest.mock('../src/tasksApi', () => ({
+  ...jest.requireActual('../src/tasksApi'),
   listPersonalTasks: jest.fn(),
   createPersonalTask: jest.fn(),
   setTaskStatus: jest.fn(),
@@ -85,7 +86,7 @@ test('a blank title sends no request', async () => {
 });
 
 test('a rejected task shows the server message and keeps the typed title', async () => {
-  mocked.createPersonalTask.mockRejectedValue(new api.ApiError('POST /tasks failed: title too long', 'title too long', 422));
+  mocked.createPersonalTask.mockRejectedValue(new ApiError('POST /tasks failed: title too long', 'title too long', 422));
   await open();
   await fireEvent.changeText(await screen.findByPlaceholderText('What needs doing?'), 'x');
   await fireEvent.press(screen.getByRole('button', { name: 'Add' }));
@@ -131,7 +132,7 @@ test('cancelling the confirmation changes nothing', async () => {
 });
 
 test('a task already deleted elsewhere (404) leaves the list', async () => {
-  mocked.setTaskStatus.mockRejectedValue(new api.ApiError('PATCH /tasks/1 failed: Task not found', 'Task not found', 404));
+  mocked.setTaskStatus.mockRejectedValue(new ApiError('PATCH /tasks/1 failed: Task not found', 'Task not found', 404));
   await open();
   await fireEvent.press(await screen.findByRole('checkbox', { name: 'Buy milk' }));
   await waitFor(() => expect(screen.queryByText('Buy milk')).toBeNull());

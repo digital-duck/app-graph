@@ -1,15 +1,17 @@
 import { act, fireEvent, screen } from '@testing-library/react-native';
 import { renderRouter } from 'expo-router/testing-library';
 
-import * as api from '../src/api';
+import * as authApi from '../src/authApi';
+import { ApiError } from '../src/http';
+import { listPersonalTasks } from '../src/tasksApi';
 import { SESSION_ENDED } from '../src/auth';
 import * as storage from '../src/storage';
 
 jest.mock('../src/storage');
-jest.mock('../src/api', () => ({ ...jest.requireActual('../src/api'), login: jest.fn() }));
+jest.mock('../src/authApi', () => ({ login: jest.fn() }));
 
 const store = jest.mocked(storage);
-const login = jest.mocked(api.login);
+const login = jest.mocked(authApi.login);
 
 beforeEach(() => {
   jest.resetAllMocks();
@@ -49,7 +51,7 @@ test('correct credentials store the token and show the tasks screen', async () =
 });
 
 test('wrong credentials show the server message, stay on sign-in and store nothing', async () => {
-  login.mockRejectedValue(new api.ApiError('POST ... failed: Wrong email or password', 'Wrong email or password', 401));
+  login.mockRejectedValue(new ApiError('POST ... failed: Wrong email or password', 'Wrong email or password', 401));
   await start();
   await signIn();
   expect(await screen.findByText('Wrong email or password')).toBeTruthy();
@@ -58,7 +60,7 @@ test('wrong credentials show the server message, stay on sign-in and store nothi
 });
 
 test('an unreachable server shows the address that was tried', async () => {
-  login.mockRejectedValue(new api.ApiError('POST http://10.0.0.5:8000/auth/login failed: Network request failed', 'Network request failed'));
+  login.mockRejectedValue(new ApiError('POST http://10.0.0.5:8000/auth/login failed: Network request failed', 'Network request failed'));
   await start();
   await signIn();
   expect(await screen.findByText(/http:\/\/10\.0\.0\.5:8000\/auth\/login/)).toBeTruthy();
@@ -89,7 +91,7 @@ test('a 401 on a signed-in call returns to sign-in with the session-ended messag
     .mockResolvedValue({ ok: false, status: 401, json: async () => ({ detail: 'Not authenticated' }) }) as unknown as typeof fetch;
   await start();
   await screen.findByText('My tasks');
-  await act(async () => void (await api.listPersonalTasks().catch(() => undefined)));
+  await act(async () => void (await listPersonalTasks().catch(() => undefined)));
   expect(await screen.findByText(SESSION_ENDED)).toBeTruthy();
   expect(store.clearToken).toHaveBeenCalled();
 });

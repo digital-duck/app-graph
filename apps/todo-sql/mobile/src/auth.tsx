@@ -1,62 +1,82 @@
-// Who is signed in: restores the stored token at start, signs in and out, and ends the session on a rejected token.
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-
-import { login, setUnauthorizedHandler } from './api';
+// src/AuthState.tsx
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from 'react';
+import { login } from './authApi';
+import { setUnauthorizedHandler } from './http';
 import { clearToken, loadToken, saveToken } from './storage';
 
-export const SESSION_ENDED = 'Your session ended. Please sign in again.';
+export const SESSION_ENDED = 'Your session has ended. Please sign in again.';
 
-type Status = 'loading' | 'signedOut' | 'signedIn';
-type Auth = {
-  status: Status;
-  /** Why the user is on the sign-in screen without having asked to be, if there is a reason. */
+type AuthStatus = 'loading' | 'signedOut' | 'signedIn';
+
+type AuthValue = {
+  status: AuthStatus;
   notice: string | null;
-  signIn: (email: string, password: string) => Promise<void>;
-  signOut: () => Promise<void>;
+  signIn(email: string, password: string): Promise<void>;
+  signOut(): Promise<void>;
 };
 
-const AuthContext = createContext<Auth | null>(null);
+const AuthContext = createContext<AuthValue | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [status, setStatus] = useState<Status>('loading');
+  const [status, setStatus] = useState<AuthStatus>('loading');
   const [notice, setNotice] = useState<string | null>(null);
 
-  const endSession = useCallback(async (why: string | null) => {
+  useEffect(() => {
+    let active = true;
+    loadToken()
+      .then((token) => {
+        if (active) setStatus(token ? 'signedIn' : 'signedOut');
+      })
+      .catch(() => {
+        if (active) setStatus('signedOut');
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    setUnauthorizedHandler(() => {
+      setNotice(SESSION_ENDED);
+      setStatus('signedOut');
+      void clearToken();
+    });
+    return () => setUnauthorizedHandler(null);
+  }, []);
+
+  const signIn = useCallback(async (email: string, password: string) => {
+    const token = await login(email, password);
+    await saveToken(token);
+    setNotice(null);
+    setStatus('signedIn');
+  }, []);
+
+  const signOut = useCallback(async () => {
     await clearToken();
-    setNotice(why);
+    setNotice(null);
     setStatus('signedOut');
   }, []);
 
-  useEffect(() => {
-    loadToken().then(
-      (token) => setStatus(token ? 'signedIn' : 'signedOut'),
-      () => setStatus('signedOut'),
-    );
-  }, []);
-
-  useEffect(() => {
-    setUnauthorizedHandler(() => void endSession(SESSION_ENDED));
-    return () => setUnauthorizedHandler(null);
-  }, [endSession]);
-
-  const value = useMemo<Auth>(
-    () => ({
-      status,
-      notice,
-      signIn: async (email, password) => {
-        await saveToken(await login(email, password));
-        setNotice(null);
-        setStatus('signedIn');
-      },
-      signOut: () => endSession(null),
-    }),
-    [status, notice, endSession],
+  const value = useMemo(
+    () => ({ status, notice, signIn, signOut }),
+    [status, notice, signIn, signOut],
   );
+
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
-export function useAuth(): Auth {
-  const auth = useContext(AuthContext);
-  if (!auth) throw new Error('useAuth must be used inside AuthProvider');
-  return auth;
+export function useAuth(): AuthValue {
+  const value = useContext(AuthContext);
+  if (!value) {
+    throw new Error('useAuth must be used within an AuthProvider');
+  }
+  return value;
 }

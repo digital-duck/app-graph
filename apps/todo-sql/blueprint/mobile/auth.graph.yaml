@@ -1,0 +1,63 @@
+# ── Mobile / auth: auth API and sign-in screen ──────────────────────────────────────────────────────────────
+# Sign-in: the call to /auth/login and its screen.
+domain: software/mobile/expo
+tech_profile: react_native_expo
+
+blueprint:
+  id: todo_sql_mobile_auth
+  schema_version: "2.2"
+  graph_schema_version: "2.1"
+  domain_type: software
+  provenance: authored
+  parent_blueprint: null
+  lineage: []
+
+parts:
+  - ./app.graph.yaml
+
+form:
+  nodes:
+    auth_api:
+      kind: module
+      file: src/authApi.ts
+      defines: "The backend's /auth calls the app makes"
+      composed_of: [typescript, http_client]
+      tier: 3
+      ports:
+        login_user:
+          signature: "POST /auth/login (email: string, password: string) -> Token"
+          kind: call
+          direction: out
+      spec:
+        interface: |
+          export function login(email: string, password: string): Promise<string>
+        contract: |
+          - POSTs {email, password} as JSON without a token (signedIn false) and returns the access_token
+          - a 401 here means wrong credentials: it carries the server's message and does not end a session
+
+    sign_in_screen:
+      kind: component
+      file: src/app/sign-in.tsx
+      defines: "Sign-in screen"
+      composed_of: [react_native, expo_router, auth_state, http_client]
+      tier: 5
+      spec:
+        interface: |
+          export default function SignIn(): JSX.Element
+        contract: |
+          - a heading 'Sign in'; TextInputs with placeholders 'Email' and 'Password' (the password hidden, the email not
+            auto-capitalised); a Pressable with accessibilityRole 'button', accessibilityLabel 'Sign in' and the text
+            'Sign in'
+          - empty email or password sends no request and shows the text 'Enter your email and password.'
+          - an ApiError that has a status (the server answered) is shown as its detail alone, exactly as the server put
+            it (for example 'Wrong email or password'); any other failure (no status: the server was unreachable) is
+            shown as the error's full message, which names the address tried
+          - shows the auth notice (session ended) as text until an error replaces it; the token is stored only by auth_state
+
+verification:
+  - node: auth_api
+    backend: jest
+    tests: tests/authApi.test.ts
+  - node: sign_in_screen
+    backend: jest
+    tests: tests/auth.test.tsx
