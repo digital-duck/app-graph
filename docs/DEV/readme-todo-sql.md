@@ -479,8 +479,9 @@ token lasts 24 hours, there is no refresh); the list changes only after the serv
   1. `app-graph__add-todo-sql-mobile-task-edit`: edit, search and filter personal tasks. DONE 2026-12-12: generated from the
      blueprint (72 tests, type check pass), checked on the Samsung phone (steps 4 and 9-16 in `apps/todo-sql/mobile/README.md`),
      archived as `2026-12-12-app-graph__add-todo-sql-mobile-task-edit`.
-  2. Tab bar (Projects, Tasks, Notes, Contacts) and Projects: list, detail, create/edit/delete, members and roles,
-     milestones, report as a progress bar.
+  2. `app-graph__add-todo-sql-mobile-projects` (planned): tab bar (Tasks, Projects) and Projects: list with progress
+     bars, find, detail, create, edit (owner or manager), delete (owner).
+  2b. Project team: members and roles, milestones, report as a progress bar.
   3. Project tasks: roles and 403 handling, the same edit screen, tags, assignee, milestone, dependencies as a picker,
      move a personal task into a project.
   4. Notes (five kinds, tags, personal or project). 5. Contacts (person or organisation, detail rows, tags).
