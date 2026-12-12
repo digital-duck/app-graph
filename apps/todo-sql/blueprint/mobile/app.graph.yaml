@@ -3,6 +3,7 @@
 #   shell.graph.yaml  HTTP client, token storage, auth state, root layout
 #   auth.graph.yaml   auth API, sign-in screen
 #   tasks.graph.yaml  tasks API, personal task screens
+#   task_blocks.graph.yaml  the row, fields form and filters personal and project tasks share
 #   projects.graph.yaml  projects API, project list, detail and create screens
 #   team.graph.yaml  members and milestones of a project
 # Later slices add projects, notes and contacts parts without touching these.
@@ -33,6 +34,7 @@ parts:
   - ./shell.graph.yaml
   - ./auth.graph.yaml
   - ./tasks.graph.yaml
+  - ./task_blocks.graph.yaml
   - ./projects.graph.yaml
   - ./team.graph.yaml
 

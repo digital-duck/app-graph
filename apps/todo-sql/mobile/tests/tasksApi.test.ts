@@ -1,6 +1,6 @@
 import { API_URL } from '../src/http';
 import * as storage from '../src/storage';
-import { Task, createPersonalTask, deletePersonalTask, getPersonalTask, listPersonalTasks, setTaskStatus, updateTask } from '../src/tasksApi';
+import { Task, createPersonalTask, deletePersonalTask, getPersonalTask, listPersonalTasks, setTaskStatus, updateTask, moveTaskToProject } from '../src/tasksApi';
 
 jest.mock('../src/storage');
 
@@ -79,4 +79,18 @@ test('getPersonalTask finds a task by id in the personal list, or returns null',
   expect(await getPersonalTask(2)).toMatchObject({ id: 2, status: 'done' });
   expect(await getPersonalTask(9)).toBeNull();
   expect(calls[0].url).toBe(`${API_URL}/tasks?personal=true&assigned_to_me=false`);
+});
+
+test('moveTaskToProject patches exactly the project id', async () => {
+  reply = ok({ ...task(4, 'backlog'), project_id: 7 });
+  const moved = await moveTaskToProject(4, 7);
+  expect(calls[0].init.method).toBe('PATCH');
+  expect(calls[0].url).toMatch(/\/tasks\/4$/);
+  expect(calls[0].init.body).toBe(JSON.stringify({ project_id: 7 }));
+  expect(moved.project_id).toBe(7);
+});
+
+test('moveTaskToProject surfaces a refusal with the status and the server message', async () => {
+  reply = fail(403, { detail: 'Your role (viewer) does not allow this' });
+  await expect(moveTaskToProject(4, 7)).rejects.toMatchObject({ status: 403, detail: 'Your role (viewer) does not allow this' });
 });

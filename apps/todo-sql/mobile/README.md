@@ -78,7 +78,6 @@ bundle downloads. Keep both terminals running while you test (terminal 2 is need
 | 6 | Pull down on the list | It refreshes |
 | 7 | Sign out, force-close Expo Go, reopen the project | The sign-in screen |
 | 8 | Sign in again, stop the backend and restart it with a *different* `APP_SECRET_KEY`, tap a task | "Your session ended" and back to sign-in |
-
 | 9 | Tap a task's title | The "Edit task" screen with its title, description, status, priority and due date |
 | 10 | Change the title, the status and the priority, tap Save | Back on the list with the change; the web app shows it too |
 | 11 | Edit again, tap Pick date, choose a day, Save; then edit, tap Clear, Save | The date appears as "Due ..." in the list; then it is gone |
@@ -87,7 +86,6 @@ bundle downloads. Keep both terminals running while you test (terminal 2 is need
 | 14 | Type in "Search tasks" and wait a moment; pick a status | The list narrows; with no match it says "Nothing matches." and **Clear filters** resets it |
 | 15 | Delete a task in the web app, then Save an edit of it on the phone | The screen closes and the task is gone, with no error |
 | 16 | Edit a task, change a field, tap Cancel | Back on the list, nothing changed |
-
 | 17 | Look at the bottom of the screen | A tab bar with **Tasks** and **Projects**; Tasks is selected |
 | 18 | Tap Projects | The list: name, status, your role, "<n> open of <m> tasks", due date, a progress bar and "<done> of <total> done" |
 | 19 | Type words in "Search projects", pick a status and a role, turn on Overdue only | The list narrows as you go; with no match it says "Nothing matches." and **Clear filters** resets it |
@@ -103,6 +101,11 @@ bundle downloads. Keep both terminals running while you test (terminal 2 is need
 | 29 | Under Milestones, type a name, tap Add milestone; then Edit it (rename, change date) and Save | The milestone appears, then shows the new name and date |
 | 30 | Tap Delete on a milestone | It asks first; Cancel keeps it, Delete removes it |
 | 31 | Open a project where you are a **member or viewer** | Team and Milestones are listed, with no add, role, remove, edit or delete controls; as a **manager**, controls show but the Owner role is not offered |
+| 32 | Tasks tab: repeat steps 5-12 (add, tick, search, filter, edit, delete) | Everything behaves and looks as before; the rows, the Edit screen and the filters were rebuilt on shared blocks and must not change |
+| 33 | Add a task "Idea: ..." on the Tasks tab; open it; scroll below Save and tap **Move to project** | A list of your projects where you are owner, manager or member (not a viewer) |
+| 34 | Tap **Move to <project>** | Back on the Tasks tab: the idea is gone from the personal list |
+| 35 | Open that project in the web app | The idea is there as a project task, with its title, description, status, priority and due date unchanged |
+| 36 | With an account that has no writable project, open a task and tap Move to project | "No project where you can add tasks." |
 
 Tasks you add or change should also appear in the web app under the same account.
 
@@ -136,7 +139,7 @@ then restart Expo. A **release build refuses `http://`**; use an `https://` addr
 
 The blueprint is split like the web frontend's: `app.graph.yaml` (entry) with the parts `shell.graph.yaml` (HTTP client,
 token storage, auth state, root layout, tab bar, screen header), `auth.graph.yaml`, `tasks.graph.yaml` and
-`projects.graph.yaml` and `team.graph.yaml`. Each node names its file, its
+`projects.graph.yaml`, `team.graph.yaml` and `task_blocks.graph.yaml` (the pieces personal and project tasks share). Each node names its file, its
 interface and a contract; a contract must state every visible text, role, label and route the tests check.
 
 ```bash
@@ -171,7 +174,7 @@ npm run build   # type check
 | `src/app/` | Expo Router routes: `sign-in.tsx`, `_layout.tsx` (auth guard), `(tabs)/` (`_layout.tsx` tab bar, `index.tsx` personal tasks, `projects.tsx` projects), `task/[id].tsx` (edit a task), `project/[id].tsx` (a project), `project/new.tsx` (create) |
 | `src/projectsApi.ts` | The project and progress calls, and the names of statuses and roles |
 | `src/teamApi.ts` | The member and milestone calls of a project |
-| `src/components/` | `DueDateField`, `MemberList`, `MilestoneList`, `ProgressBar`, `ProjectForm`, `ScreenHeader` |
+| `src/components/` | `TaskRow`, `TaskCoreFields`, `TaskFilters` (shared by personal and project tasks), `DueDateField`, `MemberList`, `MilestoneList`, `ProgressBar`, `ProjectForm`, `ScreenHeader` |
 | `src/http.ts` | The HTTP client: bearer token, errors, 401 hook, the https rule |
 | `src/authApi.ts`, `src/tasksApi.ts` | The auth and task calls to the backend |
 | `src/labels.ts` | Status and priority names, the overdue rule |

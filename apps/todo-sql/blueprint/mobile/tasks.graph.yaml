@@ -77,6 +77,7 @@ form:
           export function createPersonalTask(title: string): Promise<Task>
           export function updateTask(id: number, changes: TaskChanges): Promise<Task>
           export function setTaskStatus(id: number, status: TaskStatus): Promise<Task>
+          export function moveTaskToProject(id: number, projectId: number): Promise<Task>
           export function deletePersonalTask(id: number): Promise<void>
         contract: |
           - listPersonalTasks GETs /tasks with the query string built by URLSearchParams in this order: personal=true,
@@ -85,6 +86,8 @@ form:
             tasks come first, keeping the server's order within each group
           - getPersonalTask lists with no query and returns the task with that id, or null when there is none
           - createPersonalTask POSTs {title}; setTaskStatus PATCHes only {status}; deletePersonalTask DELETEs /tasks/{id}
+          - moveTaskToProject PATCHes /tasks/{id} with exactly {project_id: projectId} and returns the saved task (the
+            server moves the personal task into that project); errors are the ApiError http_client throws
           - updateTask PATCHes /tasks/{id} with exactly the given changes as JSON (a due_date of null is sent as null,
             which clears the date) and returns the saved task; a 404 or 422 is the ApiError http_client throws
           - every call goes through http_client's request, so errors and the 401 hook are its
@@ -114,7 +117,7 @@ form:
       kind: component
       file: src/app/task/[id].tsx
       defines: "Edit one personal task: title, description, status, priority and due date"
-      composed_of: [react_native, expo_router, http_client, tasks_api, labels, due_date_field]
+      composed_of: [react_native, expo_router, http_client, tasks_api, projects_api, task_core_fields]
       tier: 6
       spec:
         interface: |
@@ -124,12 +127,8 @@ form:
             while loading nothing but the heading is shown; when the task is null (deleted elsewhere) the screen goes
             back with router.back() without an error; a load failure shows the error as text
           - a heading with the exact text 'Edit task'
-          - a TextInput with placeholder 'Title' and accessibilityLabel 'Title' holding the title; a multiline TextInput
-            with placeholder 'Description' and accessibilityLabel 'Description'
-          - status: one Pressable per STATUSES entry with accessibilityRole 'radio', accessibilityLabel the STATUS_NAMES
-            name, and accessibilityState {selected: it is the current choice}; pressing one selects it
-          - priority: the same for PRIORITIES with the PRIORITY_NAMES names ('High', 'Normal', 'Low')
-          - the due date is a DueDateField
+          - the fields are one TaskCoreFields (title, description, status, priority, due date) holding the whole value in
+            the screen's state, starting from the loaded task; its text, radios and date behave as that block says
           - a Pressable with accessibilityRole 'button', accessibilityLabel 'Save' and the text 'Save', and one with
             accessibilityLabel 'Cancel' and the text 'Cancel'; Cancel calls router.back() and sends nothing
           - Save with a blank (empty or spaces) title sends nothing and shows the text 'A title is needed.'
@@ -138,13 +137,21 @@ form:
             server accepts, it calls router.back()
           - a 404 from Save calls router.back() without an error; any other failure shows the error as text (the
             server's detail alone when the error has a status, else the full message) and keeps what the user typed
+          - below Save and Cancel, a section for moving the task into a project: a Pressable with accessibilityRole
+            'button', accessibilityLabel and text 'Move to project'; pressing it calls listProjects from projects_api once
+            and shows one Pressable per project whose role is not 'viewer', with accessibilityRole 'button',
+            accessibilityLabel 'Move to <name>' and the project's name as text; when there is none the text 'No project
+            where you can add tasks.' is shown instead; a failure of listProjects shows the error's full message as text
+          - pressing 'Move to <name>' calls moveTaskToProject(id, project id) and, after the server accepts, router.back();
+            a failure shows the ApiError's detail when it has a status, else its full message, as text and the task stays
+            as it was; a 404 or 403 also does nothing else
           - the screen is not a tab or a modal: it is the route 'task/[id]'
 
     tasks_screen:
       kind: component
       file: src/app/(tabs)/index.tsx
       defines: "The signed-in user's personal tasks: list, search, filter, add, finish and reopen, edit, delete, sign out"
-      composed_of: [react_native, expo_router, screen_header, http_client, tasks_api, labels]
+      composed_of: [react_native, expo_router, screen_header, http_client, tasks_api, labels, task_row, task_filters]
       tier: 6
       spec:
         interface: |
@@ -160,10 +167,7 @@ form:
             an accepted add the field is cleared and the new task is in the list
           - a search TextInput with the placeholder 'Search tasks' and accessibilityLabel 'Search tasks'; the typed
             text is applied 300 ms after the last keystroke (a timer, restarted on each change), not on every key
-          - status filter: Pressables with accessibilityRole 'radio', labelled 'All', 'Backlog', 'In progress' and
-            'Done' (the first means no status), with accessibilityState {selected}; 'All' is selected at first
-          - a Pressable with accessibilityRole 'checkbox', accessibilityLabel 'Show done tasks', accessibilityState
-            {checked} and the text 'Show done', off at first
+          - the status choice and the Show done switch are one TaskFilters ('All' selected and Show done off at first)
           - the list is requested with listPersonalTasks({q: the applied search text, status: the chosen status or
             none}); it is requested again whenever the applied search text or the status changes and when the screen
             regains focus (useFocusEffect), and not otherwise; a response that arrives after a newer request was made
@@ -176,16 +180,8 @@ form:
             the text 'Clear filters' that resets the search and the status to All; else if the server returned no
             tasks at all, the text 'No tasks yet. Add one above.'; else (only done tasks are hidden) the text
             'No open tasks. Turn on Show done to see finished ones.'
-          - each row has a Pressable with accessibilityRole 'checkbox', accessibilityState {checked: status is done}
-            and accessibilityLabel equal to the task's title, showing a box character (checked or not); it toggles
-            done to not done (status 'backlog') and back
-          - each row has a Pressable with accessibilityRole 'button' and accessibilityLabel 'Edit <title>' holding the
-            title text (struck through when done) and, under it, the text '<priorityName> priority', then when the task
-            has a due date the text 'Due ' followed by the date (YYYY-MM-DD) as the server gave it, and when
-            isOverdue is true for it, the text 'Overdue' in red; pressing it navigates to the route 'task/<id>'
-          - each row has a delete Pressable with accessibilityRole 'button', accessibilityLabel 'Delete <title>' and the
-            text '✕'; it calls Alert.alert('Delete task', 'Delete "<title>"?', [Cancel (style 'cancel'), Delete
-            (style 'destructive')]) and deletes only when Delete is pressed
+          - each row is a TaskRow: onToggle toggles done to not done (status 'backlog') and back, onOpen navigates to the
+            route 'task/<id>', onDelete deletes (the row asks for the confirmation itself)
           - the list changes only after the server accepted the change; a 404 removes the task from the list without an
             error; any other failure shows the error's full message (it names the method and address) as text above the
             list and leaves the list as it was

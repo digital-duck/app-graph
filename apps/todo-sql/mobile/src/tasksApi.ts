@@ -26,14 +26,14 @@ export function sortTasks(tasks: Task[]): Task[] {
 
 export async function listPersonalTasks(query: TaskQuery = {}): Promise<Task[]> {
   const params = new URLSearchParams();
-  params.append('personal', 'true');
-  params.append('assigned_to_me', 'false');
+  params.set('personal', 'true');
+  params.set('assigned_to_me', 'false');
   const text = query.q?.trim() ?? '';
   if (text.length > 0) {
-    params.append('q', text);
+    params.set('q', text);
   }
   if (query.status) {
-    params.append('status', query.status);
+    params.set('status', query.status);
   }
   const response = await request(`/tasks?${params.toString()}`);
   const tasks = (await response.json()) as Task[];
@@ -57,6 +57,14 @@ export async function updateTask(id: number, changes: TaskChanges): Promise<Task
 
 export async function setTaskStatus(id: number, status: TaskStatus): Promise<Task> {
   return updateTask(id, { status });
+}
+
+export async function moveTaskToProject(id: number, projectId: number): Promise<Task> {
+  const response = await request(`/tasks/${id}`, {
+    method: 'PATCH',
+    body: { project_id: projectId },
+  });
+  return (await response.json()) as Task;
 }
 
 export async function deletePersonalTask(id: number): Promise<void> {

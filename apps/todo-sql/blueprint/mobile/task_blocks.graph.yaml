@@ -1,0 +1,106 @@
+# ── Mobile / task blocks: the pieces personal tasks and project tasks share ───
+# A row, the core fields form and the status filter. Personal tasks (informal, one person) and project tasks
+# (formal, a team) are separate screens built from these; only the project side adds assignee, milestone, tags, roles.
+domain: software/mobile/expo
+tech_profile: react_native_expo
+
+blueprint:
+  id: todo_sql_mobile_task_blocks
+  schema_version: "2.2"
+  graph_schema_version: "2.1"
+  domain_type: software
+  provenance: authored
+  parent_blueprint: null
+  lineage: []
+
+parts:
+  - ./app.graph.yaml
+
+form:
+  nodes:
+    task_row:
+      kind: component
+      file: src/components/TaskRow.tsx
+      defines: "One task's line: tick box, title with priority and due date, delete"
+      composed_of: [react_native, labels]
+      tier: 4
+      spec:
+        interface: |
+          import type { TaskStatus } from '../tasksApi'
+          export type RowTask = { id: number; title: string; status: TaskStatus; priority: number; due_date: string | null }
+          export function TaskRow(props: { task: RowTask; readOnly?: boolean; extra?: React.ReactNode;
+            onToggle: (task: RowTask) => void; onOpen: (task: RowTask) => void; onDelete: (task: RowTask) => void }): JSX.Element
+        contract: |
+          - the file is src/components/TaskRow.tsx, so its imports reach src/ with '../' (for example '../labels'); the
+            only import from tasksApi is the type TaskStatus (type-only)
+          - a Pressable with accessibilityRole 'checkbox', accessibilityState {checked: status is done} and
+            accessibilityLabel equal to the title, showing a box character (checked or not); it calls onToggle(task)
+          - a Pressable with accessibilityRole 'button' and accessibilityLabel 'Edit <title>' holding the title text
+            (struck through when done) and, under it, the text '<priorityName> priority', then when the task has a due
+            date the text 'Due ' followed by the date (YYYY-MM-DD) as given, and when isOverdue is true for it, the text
+            'Overdue' in red; it calls onOpen(task); the extra prop, when given, is rendered under those texts
+          - a Pressable with accessibilityRole 'button', accessibilityLabel 'Delete <title>' and the text '✕'; it calls
+            Alert.alert('Delete task', 'Delete "<title>"?', [Cancel (style 'cancel'), Delete (style 'destructive')]) and
+            calls onDelete(task) only when Delete is pressed
+          - when readOnly is true the checkbox is rendered without calling onToggle and the delete Pressable is not
+            rendered; the Edit button stays (it opens the task to read it)
+          - presentational: no fetch calls, no router
+
+    task_core_fields:
+      kind: component
+      file: src/components/TaskCoreFields.tsx
+      defines: "The fields every task has: title, description, status, priority, due date"
+      composed_of: [react_native, labels, due_date_field]
+      tier: 5
+      spec:
+        interface: |
+          import type { TaskStatus } from '../tasksApi'
+          export type CoreValue = { title: string; description: string; status: TaskStatus; priority: number; due_date: string | null }
+          export function TaskCoreFields(props: { value: CoreValue; onChange: (next: CoreValue) => void; readOnly?: boolean }): JSX.Element
+        contract: |
+          - the file is src/components/TaskCoreFields.tsx, so its imports reach src/ with '../'; the only import from
+            tasksApi is the type TaskStatus (type-only)
+          - a TextInput with placeholder 'Title' and accessibilityLabel 'Title' holding value.title; a multiline TextInput
+            with placeholder 'Description' and accessibilityLabel 'Description' holding value.description; typing calls
+            onChange with the whole value and that field replaced
+          - status: one Pressable per STATUSES entry with accessibilityRole 'radio', accessibilityLabel the STATUS_NAMES
+            name and accessibilityState {selected: it is value.status}; pressing one calls onChange with the status
+            replaced
+          - priority: the same for PRIORITIES with the PRIORITY_NAMES names ('High', 'Normal', 'Low') and value.priority
+          - the due date is a DueDateField with value value.due_date; its change calls onChange with due_date replaced
+          - when readOnly is true the two inputs are not editable (editable false) and the radios and the due date change
+            nothing
+          - controlled and presentational: no state of its own, no fetch calls, no router, no validation
+
+    task_filters:
+      kind: component
+      file: src/components/TaskFilters.tsx
+      defines: "The status choice and the Show done switch of a task list"
+      composed_of: [react_native, labels]
+      tier: 4
+      spec:
+        interface: |
+          import type { TaskStatus } from '../tasksApi'
+          export function TaskFilters(props: { status: TaskStatus | undefined; onStatusChange: (status: TaskStatus | undefined) => void;
+            showDone: boolean; onShowDoneChange: (showDone: boolean) => void; children?: React.ReactNode }): JSX.Element
+        contract: |
+          - the file is src/components/TaskFilters.tsx, so its imports reach src/ with '../'; the only import from
+            tasksApi is the type TaskStatus (type-only)
+          - status choice: Pressables with accessibilityRole 'radio', labelled 'All', 'Backlog', 'In progress' and 'Done'
+            (the first means undefined), with accessibilityState {selected: it is the current status}; pressing one calls
+            onStatusChange with its status (undefined for All)
+          - a Pressable with accessibilityRole 'checkbox', accessibilityLabel 'Show done tasks', accessibilityState
+            {checked: showDone} and the text 'Show done'; it calls onShowDoneChange with the opposite value
+          - the children prop, when given, is rendered after these (the project list adds its own filters there)
+          - controlled and presentational: no state of its own, no fetch calls, no router
+
+verification:
+  - node: task_row
+    backend: jest
+    tests: tests/taskBlocks.test.tsx
+  - node: task_core_fields
+    backend: jest
+    tests: tests/taskBlocks.test.tsx
+  - node: task_filters
+    backend: jest
+    tests: tests/taskBlocks.test.tsx
