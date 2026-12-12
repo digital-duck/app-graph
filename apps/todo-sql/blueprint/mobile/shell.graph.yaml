@@ -90,9 +90,9 @@ form:
           export default function RootLayout(): JSX.Element
         contract: |
           - renders nothing while status is 'loading'
-          - a Stack with headerShown false, and exactly these routes: 'index' (inside Stack.Protected with guard
-            status === 'signedIn') and 'sign-in' (inside Stack.Protected with guard status !== 'signedIn'); declare no
-            other route, so a signed-out user can never reach a signed-in screen
+          - a Stack with headerShown false, and exactly these routes: 'index' and 'task/[id]' (both inside one
+            Stack.Protected with guard status === 'signedIn') and 'sign-in' (inside Stack.Protected with guard
+            status !== 'signedIn'); declare no other route, so a signed-out user can never reach a signed-in screen
 
 verification:
   - node: token_storage

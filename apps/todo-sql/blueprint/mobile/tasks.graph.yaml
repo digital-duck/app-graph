@@ -17,6 +17,31 @@ parts:
 
 form:
   nodes:
+    labels:
+      kind: module
+      file: src/labels.ts
+      defines: "Names for the server's status and priority codes, and the overdue rule"
+      composed_of: [typescript]
+      tier: 1
+      spec:
+        interface: |
+          import type { TaskStatus } from './tasksApi'
+          export const STATUSES: TaskStatus[]
+          export const STATUS_NAMES: Record<TaskStatus, string>
+          export const PRIORITIES: number[]
+          export const PRIORITY_NAMES: Record<number, string>
+          export function priorityName(priority: number): string
+          export function today(now?: Date): string
+          export function isOverdue(task: { status: TaskStatus; due_date: string | null }, now?: Date): boolean
+        contract: |
+          - STATUSES is ['backlog', 'in_progress', 'done'] and STATUS_NAMES maps them to 'Backlog', 'In progress', 'Done'
+          - PRIORITIES is [1, 2, 3] and PRIORITY_NAMES maps 1 to 'High', 2 to 'Normal', 3 to 'Low'; priorityName of any
+            other number is that number as text
+          - today(now) is the date of now (default: the current time) in the phone's local time zone, as YYYY-MM-DD
+          - isOverdue is true only for a task that is not done, has a due date, and whose due date (YYYY-MM-DD text)
+            is before today(now); a task with no due date or a done task is never overdue
+          - import only the type TaskStatus from tasksApi (type-only import, so there is no runtime import cycle)
+
     tasks_api:
       kind: module
       file: src/tasksApi.ts
@@ -44,23 +69,82 @@ form:
         interface: |
           export type TaskStatus = 'backlog' | 'in_progress' | 'done'
           export type Task = { id: number; project_id: number | null; title: string; description: string; status: TaskStatus; priority: number; due_date: string | null }
+          export type TaskQuery = { q?: string; status?: TaskStatus }
+          export type TaskChanges = Partial<Pick<Task, 'title' | 'description' | 'status' | 'priority' | 'due_date'>>
           export function sortTasks(tasks: Task[]): Task[]
-          export function listPersonalTasks(): Promise<Task[]>
+          export function listPersonalTasks(query?: TaskQuery): Promise<Task[]>
+          export function getPersonalTask(id: number): Promise<Task | null>
           export function createPersonalTask(title: string): Promise<Task>
+          export function updateTask(id: number, changes: TaskChanges): Promise<Task>
           export function setTaskStatus(id: number, status: TaskStatus): Promise<Task>
           export function deletePersonalTask(id: number): Promise<void>
         contract: |
-          - listPersonalTasks asks GET /tasks?personal=true&assigned_to_me=false and puts unfinished tasks first,
-            keeping the server's order within each group
+          - listPersonalTasks GETs /tasks with the query string built by URLSearchParams in this order: personal=true,
+            assigned_to_me=false, then q=<trimmed text> only when the trimmed text is not empty, then status=<status>
+            only when given; so with no query it is exactly '/tasks?personal=true&assigned_to_me=false'; unfinished
+            tasks come first, keeping the server's order within each group
+          - getPersonalTask lists with no query and returns the task with that id, or null when there is none
           - createPersonalTask POSTs {title}; setTaskStatus PATCHes only {status}; deletePersonalTask DELETEs /tasks/{id}
+          - updateTask PATCHes /tasks/{id} with exactly the given changes as JSON (a due_date of null is sent as null,
+            which clears the date) and returns the saved task; a 404 or 422 is the ApiError http_client throws
           - every call goes through http_client's request, so errors and the 401 hook are its
+
+    due_date_field:
+      kind: component
+      file: src/components/DueDateField.tsx
+      defines: "A due date control: shows the date, picks one with the Android date dialog, clears it"
+      composed_of: [react_native, typescript, labels]
+      tier: 4
+      spec:
+        interface: |
+          export function DueDateField(props: { value: string | null; onChange: (value: string | null) => void }): JSX.Element
+        contract: |
+          - shows the text 'No due date' when value is null, otherwise the value (YYYY-MM-DD)
+          - a Pressable with accessibilityRole 'button', accessibilityLabel 'Pick due date' and the text 'Pick date'
+            opens DateTimePickerAndroid.open from '@react-native-community/datetimepicker' with mode 'date' and the
+            current value (or today) as its starting date
+          - when the dialog's onChange reports event.type 'set', call onChange with the chosen date as YYYY-MM-DD in the
+            phone's local time zone; any other event type changes nothing
+          - when value is not null, a Pressable with accessibilityRole 'button', accessibilityLabel 'Clear due date' and
+            the text 'Clear' calls onChange(null); it is not shown when value is null
+          - presentational: no fetch calls, no router
+
+    task_edit_screen:
+      kind: component
+      file: src/app/task/[id].tsx
+      defines: "Edit one personal task: title, description, status, priority and due date"
+      composed_of: [react_native, expo_router, http_client, tasks_api, labels, due_date_field]
+      tier: 6
+      spec:
+        interface: |
+          export default function EditTask(): JSX.Element
+        contract: |
+          - the id comes from useLocalSearchParams; the task is loaded with getPersonalTask when the screen opens;
+            while loading nothing but the heading is shown; when the task is null (deleted elsewhere) the screen goes
+            back with router.back() without an error; a load failure shows the error as text
+          - a heading with the exact text 'Edit task'
+          - a TextInput with placeholder 'Title' and accessibilityLabel 'Title' holding the title; a multiline TextInput
+            with placeholder 'Description' and accessibilityLabel 'Description'
+          - status: one Pressable per STATUSES entry with accessibilityRole 'radio', accessibilityLabel the STATUS_NAMES
+            name, and accessibilityState {selected: it is the current choice}; pressing one selects it
+          - priority: the same for PRIORITIES with the PRIORITY_NAMES names ('High', 'Normal', 'Low')
+          - the due date is a DueDateField
+          - a Pressable with accessibilityRole 'button', accessibilityLabel 'Save' and the text 'Save', and one with
+            accessibilityLabel 'Cancel' and the text 'Cancel'; Cancel calls router.back() and sends nothing
+          - Save with a blank (empty or spaces) title sends nothing and shows the text 'A title is needed.'
+          - Save compares each field with the loaded task and calls updateTask with only the fields that differ (the
+            title and description trimmed; a cleared due date as null); when nothing differs it sends nothing; after the
+            server accepts, it calls router.back()
+          - a 404 from Save calls router.back() without an error; any other failure shows the error as text (the
+            server's detail alone when the error has a status, else the full message) and keeps what the user typed
+          - the screen is not a tab or a modal: it is the route 'task/[id]'
 
     tasks_screen:
       kind: component
       file: src/app/index.tsx
-      defines: "The signed-in user's personal tasks: list, add, finish and reopen, delete, sign out"
-      composed_of: [react_native, expo_router, auth_state, http_client, tasks_api]
-      tier: 5
+      defines: "The signed-in user's personal tasks: list, search, filter, add, finish and reopen, edit, delete, sign out"
+      composed_of: [react_native, expo_router, auth_state, http_client, tasks_api, labels]
+      tier: 6
       spec:
         interface: |
           export default function Tasks(): JSX.Element
@@ -71,13 +155,31 @@ form:
             Pressable with accessibilityRole 'button', accessibilityLabel 'Add' and the text 'Add'
           - Add sends the trimmed title and sends nothing when it is blank; a rejected add keeps the typed title; after
             an accepted add the field is cleared and the new task is in the list
-          - a FlatList with testID 'task-list' of personal tasks, unfinished first, keyed by id, with pull to refresh
-            (refreshing/onRefresh reload the list); the list loads once when the screen first shows
-          - when loaded without error and empty, the text 'No tasks yet. Add one above.'
-          - each row has a Pressable with accessibilityRole 'checkbox', accessibilityState {checked: status is done} and
-            accessibilityLabel equal to the task's title, showing a box character (checked or not) and the title (struck
-            through when done); it toggles done to not done (status 'backlog') and back; under the title, when the task
-            has a due date, the text 'Due ' followed by the date (YYYY-MM-DD) as the server gave it
+          - a search TextInput with the placeholder 'Search tasks' and accessibilityLabel 'Search tasks'; the typed
+            text is applied 300 ms after the last keystroke (a timer, restarted on each change), not on every key
+          - status filter: Pressables with accessibilityRole 'radio', labelled 'All', 'Backlog', 'In progress' and
+            'Done' (the first means no status), with accessibilityState {selected}; 'All' is selected at first
+          - a Pressable with accessibilityRole 'checkbox', accessibilityLabel 'Show done tasks', accessibilityState
+            {checked} and the text 'Show done', off at first
+          - the list is requested with listPersonalTasks({q: the applied search text, status: the chosen status or
+            none}); it is requested again whenever the applied search text or the status changes and when the screen
+            regains focus (useFocusEffect), and not otherwise; a response that arrives after a newer request was made
+            is ignored
+          - done tasks are left out of the list unless 'Show done tasks' is on or the status filter is 'Done'
+          - a FlatList with testID 'task-list' of the tasks, keyed by id, with pull to refresh (refreshing/onRefresh
+            reload the list)
+          - when no task is shown and nothing failed: if a search text or a status is applied, the text
+            'Nothing matches.' and a Pressable with accessibilityRole 'button', accessibilityLabel 'Clear filters' and
+            the text 'Clear filters' that resets the search and the status to All; else if the server returned no
+            tasks at all, the text 'No tasks yet. Add one above.'; else (only done tasks are hidden) the text
+            'No open tasks. Turn on Show done to see finished ones.'
+          - each row has a Pressable with accessibilityRole 'checkbox', accessibilityState {checked: status is done}
+            and accessibilityLabel equal to the task's title, showing a box character (checked or not); it toggles
+            done to not done (status 'backlog') and back
+          - each row has a Pressable with accessibilityRole 'button' and accessibilityLabel 'Edit <title>' holding the
+            title text (struck through when done) and, under it, the text '<priorityName> priority', then when the task
+            has a due date the text 'Due ' followed by the date (YYYY-MM-DD) as the server gave it, and when
+            isOverdue is true for it, the text 'Overdue' in red; pressing it navigates to the route 'task/<id>'
           - each row has a delete Pressable with accessibilityRole 'button', accessibilityLabel 'Delete <title>' and the
             text '✕'; it calls Alert.alert('Delete task', 'Delete "<title>"?', [Cancel (style 'cancel'), Delete
             (style 'destructive')]) and deletes only when Delete is pressed
@@ -86,9 +188,18 @@ form:
             list and leaves the list as it was
 
 verification:
+  - node: labels
+    backend: jest
+    tests: tests/labels.test.ts
   - node: tasks_api
     backend: jest
     tests: tests/tasksApi.test.ts
+  - node: due_date_field
+    backend: jest
+    tests: tests/dueDateField.test.tsx
+  - node: task_edit_screen
+    backend: jest
+    tests: tests/taskEdit.test.tsx
   - node: tasks_screen
     backend: jest
     tests: tests/tasks.test.tsx

@@ -1,6 +1,6 @@
 import { API_URL } from '../src/http';
 import * as storage from '../src/storage';
-import { Task, createPersonalTask, deletePersonalTask, listPersonalTasks, setTaskStatus } from '../src/tasksApi';
+import { Task, createPersonalTask, deletePersonalTask, getPersonalTask, listPersonalTasks, setTaskStatus, updateTask } from '../src/tasksApi';
 
 jest.mock('../src/storage');
 
@@ -47,4 +47,36 @@ test('lists unfinished tasks before done ones, keeping the server order within e
 test('a rejected add reports the server messages', async () => {
   reply = fail(422, { detail: [{ msg: 'title must not be empty' }] });
   await expect(createPersonalTask(' ')).rejects.toMatchObject({ detail: 'title must not be empty', status: 422 });
+});
+
+test('the personal list sends the search text (trimmed) and status only when given', async () => {
+  reply = ok([]);
+  await listPersonalTasks();
+  expect(calls[0].url).toBe(`${API_URL}/tasks?personal=true&assigned_to_me=false`);
+  await listPersonalTasks({ q: '  milk ', status: 'in_progress' });
+  expect(calls[1].url).toBe(`${API_URL}/tasks?personal=true&assigned_to_me=false&q=milk&status=in_progress`);
+  await listPersonalTasks({ q: '   ' });
+  expect(calls[2].url).toBe(`${API_URL}/tasks?personal=true&assigned_to_me=false`);
+});
+
+test('updateTask patches exactly the given fields and can clear the due date', async () => {
+  reply = ok(task(4, 'in_progress'));
+  await updateTask(4, { title: 'New', due_date: null });
+  expect(calls[0].url).toBe(`${API_URL}/tasks/4`);
+  expect(calls[0].init.method).toBe('PATCH');
+  expect(calls[0].init.body).toBe('{"title":"New","due_date":null}');
+});
+
+test('updateTask surfaces 404 and 422 as errors with the status and the server message', async () => {
+  reply = fail(404, { detail: 'Task not found' });
+  await expect(updateTask(9, { title: 'x' })).rejects.toMatchObject({ status: 404, detail: 'Task not found' });
+  reply = fail(422, { detail: [{ msg: 'String should have at most 200 characters' }] });
+  await expect(updateTask(9, { title: 'x' })).rejects.toMatchObject({ status: 422, detail: 'String should have at most 200 characters' });
+});
+
+test('getPersonalTask finds a task by id in the personal list, or returns null', async () => {
+  reply = ok([task(1, 'backlog'), task(2, 'done')]);
+  expect(await getPersonalTask(2)).toMatchObject({ id: 2, status: 'done' });
+  expect(await getPersonalTask(9)).toBeNull();
+  expect(calls[0].url).toBe(`${API_URL}/tasks?personal=true&assigned_to_me=false`);
 });
