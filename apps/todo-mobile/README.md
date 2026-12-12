@@ -10,23 +10,57 @@ The app is hand-written; there is no blueprint for it yet.
 2. Put the phone on the same Wi-Fi network as this computer.
 3. Terminal 1, the backend (from this folder):
 
-   ```bash
-   pip install -r ../todo/backend/requirements.txt
-   uvicorn serve:app --host 0.0.0.0 --port 8000
-   ```
+```bash
+conda activate graf
+pip install -r ../todo/backend/requirements.txt
+uvicorn serve:app --host 0.0.0.0 --port 8000
+```
 
 4. Terminal 2, the app:
 
-   ```bash
-   cd mobile
-   npm install
-   npx expo start
-   ```
+```bash
+cd mobile
+npm install
+npx expo start
+```
 
 5. Scan the QR code with Expo Go.
 
-The backend has no login: anyone on your network can read and change the todos while it runs. Use a trusted network and
-stop it when you're done.
+The backend has no login: anyone on your network can read and change the todos while it runs. Use a trusted network and stop it when you're done.
+
+## How it works
+
+The app is written in JavaScript/TypeScript with React Native. Expo Go is a prebuilt Android app that runs that code
+without you compiling anything. Two servers run on the computer, and the phone talks to both:
+
+```
+Computer                               Samsung phone
++---------------------------+          +------------------------+
+| npx expo start (Metro)    |  Wi-Fi   | Expo Go                |
+|  serves the JS bundle     | -------> |  downloads the bundle, |
+|  on :8081                 |          |  runs it as a native   |
++---------------------------+          |  app                   |
+| uvicorn (FastAPI backend) |  Wi-Fi   |                        |
+|  data API on :8000        | <------- |  app calls the API     |
++---------------------------+          +------------------------+
+```
+
+| Process | Port | Needed for |
+|---|---|---|
+| Metro (`npx expo start`) | 8081 | Loading or reloading the app's code, and live updates while you edit. The QR code is its address. |
+| FastAPI (`uvicorn serve:app`) | 8000 | The data (`/todos`). Needed the whole time you use the app. |
+
+- **Loaded, not installed.** Scanning the QR code downloads the JavaScript bundle into Expo Go's memory. If you stop Metro,
+  the running app keeps working, because its calls go to FastAPI. Force-closing the app, or reloading it, needs Metro again
+  ("Could not connect to development server"). Stopping FastAPI instead leaves the screen open but every todo call fails.
+- **Native UI, not a web page.** `View`, `Text` and `FlatList` become real Android widgets; there is no HTML or CSS.
+- **`localhost` is the phone itself.** The app must call the computer's LAN IP, which is why the backend runs with
+  `--host 0.0.0.0` and the app builds `http://<dev computer>:8000`. The phone and computer must share a Wi-Fi network, and
+  the firewall must allow ports 8000 and 8081.
+- **Dev loop.** Save a file and the phone updates in a second or two. Shake the phone (or press `m` in the Expo terminal)
+  for the dev menu; press `r` to reload.
+- **Later, a built app.** An APK/AAB (EAS Build or `expo run:android`) contains the JavaScript, so it starts without
+  Metro and only needs a deployed backend at an `https://` URL.
 
 ## Browser preview (no phone)
 

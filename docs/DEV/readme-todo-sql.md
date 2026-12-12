@@ -288,7 +288,7 @@ Each phase ends with a working app and passing tests.
 | 7. Notes (done) | Notes of any kind (text, blog or web link, video, book reference), tags, search, per project or standalone | A note of each kind can be added, found by words or tag, and kept private or shared with its project |
 | 8. Collaboration (done) | Comments, activity history | History shows who changed what |
 | 9. Contacts (done) | People and organisations outside the app's users: name, organisation, role, notes, tags, and any number of emails, phones, postal addresses and web addresses (URLs); linked to projects, tasks and notes; searchable; personal or shared with a project | A contact can be added, found by name, email, organisation or tag, linked to a project and a note, and kept private or shared with its project |
-| 10. Mobile (slice 1 built, phone check pending) | An Android app (Expo, React Native) on todo-sql's API: sign in, then personal tasks; see 2.8 | A user can sign in on a phone and see, add, finish and delete their own tasks, with the same permission rules as the web app |
+| 10. Mobile (slice 1 done) | An Android app (Expo, React Native) on todo-sql's API: sign in, then personal tasks; see 2.8 | A user can sign in on a phone and see, add, finish and delete their own tasks, with the same permission rules as the web app |
 
 Migrations come first because every later phase changes a database that already holds data. Auth
 precedes projects because membership needs users.
@@ -461,20 +461,19 @@ The design as agreed before the phase; it was built as written:
 **Phase 10: a mobile app on top of todo-sql.** Run as OpenSpec changes (kept in the graph-store store; see `openspec/config.yaml`). Slice 1,
 the `app-graph__add-todo-sql-mobile` change in graph-store, is built in `apps/todo-sql/mobile/`: sign-in (token in `expo-secure-store`) and
 the signed-in user's personal tasks, with Expo Router and a `mobile` component in the blueprint. Its 35 Jest tests and
-the type check pass, and the app's API calls were replayed against the real backend; running it on a phone is still to
-do. Projects, project tasks, notes and contacts are later changes. Decided in slice 1: the token lives in secure
+the type check pass, and the app's API calls were replayed against the real backend; it was also checked on a Samsung phone (2026-12-12). Projects, project tasks, notes and contacts are later changes. Decided in slice 1: the token lives in secure
 storage; plain HTTP in development, and a release build refuses it; a 401 on a signed-in call ends the session (the
 token lasts 24 hours, there is no refresh); the list changes only after the server accepts a change.
 
 **TODO (pick up from here):**
 
-- [ ] Test slice 1 on the Samsung phone (task 5.2 of `app-graph__add-todo-sql-mobile` in graph-store).
+- [x] Test slice 1 on the Samsung phone (done 2026-12-12, all steps pass) (task 5.2 of `app-graph__add-todo-sql-mobile` in graph-store).
   Backend from `apps/todo-sql/backend`: `APP_SECRET_KEY=<32+ characters> uvicorn app.main:app --host 0.0.0.0 --port 8000`.
   App from `apps/todo-sql/mobile`: `npm install && npx expo start`, scan the QR code in Expo Go (SDK 58).
   Check, in order: wrong password shows "Wrong email or password"; sign in lands on "My tasks"; add, tick, untick and
   delete a task (delete asks first); pull to refresh; sign out, close and reopen lands on sign-in; sign in, restart the
   backend without `APP_SECRET_KEY`, tap a task: "Your session ended" and back to sign-in.
-- [ ] Fix whatever the phone run shows, then tick 5.2 and archive the change (`/openspec-archive-change`).
+- [x] Phone run needed no code fix; 5.2 ticked and the change archived as `2026-12-12-app-graph__add-todo-sql-mobile` in graph-store (specs `app-graph/mobile-auth`, `app-graph/mobile-personal-tasks`).
 - [ ] Next change: the Projects tab (project list, then project tasks with roles and 403 handling), then notes and contacts.
 - [ ] Later: the `react_native_expo` tech profile (`src/appgraph/build/tech_profiles.py`) still says "one screen, no router";
   update it before building the `mobile` component with `appgraph build`.
