@@ -486,12 +486,12 @@ token lasts 24 hours, there is no refresh); the list changes only after the serv
   3. `app-graph__add-todo-sql-mobile-project-tasks` (DONE, 218 tests, phone-checked; steps 32-43 in
      `apps/todo-sql/mobile/README.md`): shared task blocks, move a personal task into a project, a project's tasks (assignee,
      milestone, tags, roles, 403 handling). Left for 3b: dependencies as a picker, moving several tasks at once.
-  4. `app-graph__add-todo-sql-mobile-notes` (built, 264 tests; phone check pending, steps 44-52 in `apps/todo-sql/mobile/README.md`): notes (five kinds, tags, personal or project).
-  5. `app-graph__add-todo-sql-mobile-contacts` (built, 322 tests; phone check pending, steps 53-62 in `apps/todo-sql/mobile/README.md`): contacts (person or organisation, details to dial, mail or browse, tags, linked tasks and notes read only); the Notes filters became a shared block.
-  5b. `app-graph__refine-todo-sql-mobile-header` and `-controls` (built, 348 tests; phone check pending, steps 63-70): one header with
+  4. `app-graph__add-todo-sql-mobile-notes` (DONE, archived; phone-checked, steps 44-52 in `apps/todo-sql/mobile/README.md`): notes (five kinds, tags, personal or project).
+  5. `app-graph__add-todo-sql-mobile-contacts` (DONE, archived; phone-checked, steps 53-62 in `apps/todo-sql/mobile/README.md`): contacts (person or organisation, details to dial, mail or browse, tags, linked tasks and notes read only); the Notes filters became a shared block.
+  5b. `app-graph__refine-todo-sql-mobile-header` and `-controls` (DONE, archived; phone-checked, steps 63-70): one header with
      +, signed-in email and Logoff, one search box, dropdown filters, emoji tab icons, blue Back button.
-  6a. `app-graph__add-todo-sql-mobile-comments` (built, 387 tests with 6b; phone check pending, steps 71-74): comments on project tasks and notes.
-  6b. `app-graph__add-todo-sql-mobile-contact-links` (built; phone check pending, steps 75-77): link and unlink contacts on project tasks and notes.
+  6a. `app-graph__add-todo-sql-mobile-comments` (DONE, archived; phone-checked, steps 71-74): comments on project tasks and notes.
+  6b. `app-graph__add-todo-sql-mobile-contact-links` (DONE, archived; phone-checked, steps 75-77, 389 tests in all): link and unlink contacts on project tasks and notes.
   6c. Project activity feed, global search, step 3b (dependencies as a picker, moving several tasks at once): not yet planned.
   After the cloud deployment, in this order (all three are PLAN ONLY, written for review; open questions are in each design.md):
   7. `app-graph__add-todo-sql-notifications`: in-app inbox, a bell in the header, push to the phone (needs a development or
