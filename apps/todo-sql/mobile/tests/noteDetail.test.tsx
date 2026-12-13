@@ -3,6 +3,8 @@ import { renderRouter } from 'expo-router/testing-library';
 import { Alert, Linking } from 'react-native';
 
 import { ApiError } from '../src/http';
+import * as commentsApi from '../src/commentsApi';
+import * as linksApi from '../src/linksApi';
 import * as notesApi from '../src/notesApi';
 import * as projectsApi from '../src/projectsApi';
 import * as storage from '../src/storage';
@@ -23,6 +25,8 @@ const note = (over: Partial<notesApi.Note> = {}): notesApi.Note => ({
 
 beforeEach(() => {
   jest.resetAllMocks();
+  jest.mocked(linksApi.listLinks).mockResolvedValue({ can_link: false, items: [], candidates: [] });
+  jest.mocked(commentsApi.listComments).mockResolvedValue({ can_write: false, items: [] });
   jest.mocked(storage.loadToken).mockResolvedValue('tok');
   jest.mocked(tasksApi.listPersonalTasks).mockResolvedValue([]);
   jest.mocked(projectsApi.listProjects).mockResolvedValue([]);
@@ -48,6 +52,29 @@ test('reads the whole note', async () => {
   expect(screen.getByText('By Ferris')).toBeTruthy();
   expect(screen.getByText('Tags: rust, mem')).toBeTruthy();
   expect(screen.getByText('Borrow checker notes')).toBeTruthy();
+});
+
+test('shows the note\'s comments below its content, not while editing', async () => {
+  jest.mocked(commentsApi.listComments).mockResolvedValue({ can_write: true,
+    items: [{ id: 1, author_id: 2, author_email: 'sam@example.com', body: 'Nice find', created_at: '2026-12-10T09:00:00', can_delete: false }] });
+  await open();
+  expect(await screen.findByRole('header', { name: 'Comments' })).toBeTruthy();
+  expect(await screen.findByText('Nice find')).toBeTruthy();
+  expect(commentsApi.listComments).toHaveBeenCalledWith({ type: 'note', noteId: 5 });
+  await fireEvent.press(screen.getByRole('button', { name: 'Edit' }));
+  await heading('Edit note');
+  expect(screen.queryByRole('header', { name: 'Comments' })).toBeNull();
+});
+
+test('shows the note\'s linked contacts, not while editing', async () => {
+  jest.mocked(linksApi.listLinks).mockResolvedValue({ can_link: true, candidates: [],
+    items: [{ id: 1, name: 'Ada', kind: 'person', organisation: '', email: null, phone: null }] });
+  await open();
+  expect(await screen.findByRole('button', { name: 'Open contact Ada' })).toBeTruthy();
+  expect(linksApi.listLinks).toHaveBeenCalledWith({ type: 'note', noteId: 5 });
+  await fireEvent.press(screen.getByRole('button', { name: 'Edit' }));
+  await heading('Edit note');
+  expect(screen.queryByRole('button', { name: 'Open contact Ada' })).toBeNull();
 });
 
 test('tapping the url opens it in the browser', async () => {

@@ -1,14 +1,30 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Alert, Linking, Pressable, ScrollView, StyleSheet, Text } from 'react-native';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Alert, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { ApiError } from '../../http';
 import { deleteNote, getNote, updateNote } from '../../notesApi';
 import type { Note, NoteChanges } from '../../notesApi';
 import { ActionButton } from '../../components/ActionButton';
+import { CommentList } from '../../components/CommentList';
+import { ContactLinks } from '../../components/ContactLinks';
 import { NoteFields } from '../../components/NoteFields';
 import type { NoteValue } from '../../components/NoteFields';
 
 const NOT_FOUND = 'Note not found.';
+
+function loadFailureText(error: unknown): string {
+  if (error instanceof ApiError && error.status === 404) {
+    return NOT_FOUND;
+  }
+  return error instanceof Error ? error.message : String(error);
+}
+
+function actionFailureText(error: unknown): string {
+  if (error instanceof ApiError) {
+    return error.status !== undefined ? error.detail : error.message;
+  }
+  return error instanceof Error ? error.message : String(error);
+}
 
 function toValue(note: Note): NoteValue {
   return {
@@ -32,10 +48,6 @@ function sameList(a: string[], b: string[]): boolean {
   return a.length === b.length && a.every((item, index) => item === b[index]);
 }
 
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
 export default function NoteDetail() {
   const router = useRouter();
   const params = useLocalSearchParams<{ id: string }>();
@@ -46,139 +58,124 @@ export default function NoteDetail() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [value, setValue] = useState<NoteValue | null>(null);
-  const [formError, setFormError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
+  const target = useMemo(() => ({ type: 'note' as const, noteId: id }), [id]);
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const loaded = await getNote(id);
+        if (!active) return;
+        setNote(loaded);
+        setLoadError(null);
+      } catch (error) {
+        if (!active) return;
+        setLoadError(loadFailureText(error));
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [id]);
+
+  const reload = useCallback(async (): Promise<void> => {
     try {
       const loaded = await getNote(id);
       setNote(loaded);
-      setLoadError(null);
-      return true;
     } catch (error) {
       setNote(null);
-      setLoadError(error instanceof ApiError && error.status === 404 ? NOT_FOUND : messageOf(error));
-      return false;
+      setLoadError(loadFailureText(error));
     }
   }, [id]);
 
-  useEffect(() => {
-    void load();
-  }, [load]);
-
-  const startEditing = () => {
-    if (!note) return;
-    setValue(toValue(note));
-    setFormError(null);
+  const startEditing = (current: Note): void => {
+    setValue(toValue(current));
+    setActionError(null);
     setEditing(true);
   };
 
-  const cancelEditing = () => {
+  const cancelEditing = (): void => {
     setEditing(false);
-    setFormError(null);
+    setValue(null);
+    setActionError(null);
   };
 
-  const save = async () => {
-    if (!note || !value) return;
-    if (value.title.trim().length === 0) {
-      setFormError('A title is needed.');
+  const save = async (current: Note, typed: NoteValue): Promise<void> => {
+    const title = typed.title.trim();
+    if (title.length === 0) {
+      setActionError('A title is needed.');
       return;
     }
+    const body = typed.body.trim();
+    const author = typed.author.trim();
+    const urlText = typed.url.trim();
+    const url = urlText.length === 0 ? null : urlText;
+    const tags = splitTags(typed.tags);
 
     const changes: NoteChanges = {};
-    const title = value.title.trim();
-    const author = value.author.trim();
-    const url = value.url.trim().length === 0 ? null : value.url.trim();
-    const tags = splitTags(value.tags);
-    if (title !== note.title) changes.title = title;
-    if (value.kind !== note.kind) changes.kind = value.kind;
-    if (value.body !== note.body) changes.body = value.body;
-    if (author !== note.author) changes.author = author;
-    if (url !== note.url) changes.url = url;
-    if (!sameList(tags, note.tags)) changes.tags = tags;
+    if (title !== current.title) changes.title = title;
+    if (typed.kind !== current.kind) changes.kind = typed.kind;
+    if (body !== current.body) changes.body = body;
+    if (author !== current.author) changes.author = author;
+    if (url !== current.url) changes.url = url;
+    if (!sameList(tags, current.tags)) changes.tags = tags;
 
     if (Object.keys(changes).length === 0) {
-      setEditing(false);
-      setFormError(null);
+      cancelEditing();
       return;
     }
 
+    setActionError(null);
     try {
       const saved = await updateNote(id, changes);
       setNote(saved);
       setEditing(false);
-      setFormError(null);
+      setValue(null);
     } catch (error) {
+      setActionError(actionFailureText(error));
       if (error instanceof ApiError && (error.status === 403 || error.status === 404)) {
-        setFormError(error.detail);
-        await load();
-      } else if (error instanceof ApiError && error.status !== undefined) {
-        setFormError(error.detail);
-      } else {
-        setFormError(messageOf(error));
+        await reload();
       }
     }
   };
 
-  const confirmDelete = () => {
-    if (!note) return;
-    Alert.alert('Delete note', `Delete "${note.title}"?`, [
+  const remove = async (): Promise<void> => {
+    try {
+      await deleteNote(id);
+      router.back();
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 404) {
+        router.back();
+        return;
+      }
+      setActionError(actionFailureText(error));
+    }
+  };
+
+  const confirmDelete = (current: Note): void => {
+    Alert.alert('Delete note', `Delete "${current.title}"?`, [
       { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Delete',
-        style: 'destructive',
-        onPress: async () => {
-          try {
-            await deleteNote(id);
-            router.back();
-          } catch (error) {
-            if (error instanceof ApiError && error.status === 404) {
-              router.back();
-            } else if (error instanceof ApiError && error.status !== undefined) {
-              setFormError(error.detail);
-            } else {
-              setFormError(messageOf(error));
-            }
-          }
-        },
-      },
+      { text: 'Delete', style: 'destructive', onPress: () => void remove() },
     ]);
   };
 
-  const openUrl = (url: string) => {
+  const openUrl = (url: string): void => {
     Linking.openURL(url).catch(() => undefined);
   };
 
-  const back = <ActionButton label="Back" onPress={() => router.back()} />;
-
-  if (loadError !== null && note === null) {
-    return (
-      <ScrollView contentContainerStyle={styles.content}>
-        {back}
-        <Text style={styles.error}>{loadError}</Text>
-        {formError !== null && <Text style={styles.error}>{formError}</Text>}
-      </ScrollView>
-    );
-  }
-
-  if (note === null) {
-    return (
-      <ScrollView contentContainerStyle={styles.content}>{back}</ScrollView>
-    );
-  }
-
-  if (editing && value) {
-    return (
-      <ScrollView contentContainerStyle={styles.content}>
-        {back}
-        <Text accessibilityRole="header" style={styles.title}>
-          Edit note
-        </Text>
-        <NoteFields value={value} onChange={setValue} />
-        {formError !== null && <Text style={styles.error}>{formError}</Text>}
+  const renderEditing = (current: Note, typed: NoteValue) => (
+    <View style={styles.section}>
+      <Text accessibilityRole="header" style={styles.title}>
+        Edit note
+      </Text>
+      <NoteFields value={typed} onChange={setValue} />
+      <View style={styles.row}>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Save"
-          onPress={() => void save()}
+          onPress={() => void save(current, typed)}
           style={styles.primary}
         >
           <Text style={styles.primaryText}>Save</Text>
@@ -191,37 +188,41 @@ export default function NoteDetail() {
         >
           <Text style={styles.secondaryText}>Cancel</Text>
         </Pressable>
-      </ScrollView>
-    );
-  }
+      </View>
+      {actionError !== null ? <Text style={styles.error}>{actionError}</Text> : null}
+    </View>
+  );
 
-  return (
-    <ScrollView contentContainerStyle={styles.content}>
-      {back}
+  const renderReading = (current: Note) => (
+    <View style={styles.section}>
       <Text accessibilityRole="header" style={styles.title}>
-        {note.title}
+        {current.title}
       </Text>
-      <Text>{`Kind: ${note.kind}`}</Text>
-      <Text>{note.project_name ?? 'Personal'}</Text>
-      {note.author.trim().length > 0 && <Text>{`By ${note.author}`}</Text>}
-      {note.tags.length > 0 && <Text>{`Tags: ${note.tags.join(', ')}`}</Text>}
-      {note.url !== null && note.url.length > 0 && (
+      <Text style={styles.meta}>{`Kind: ${current.kind}`}</Text>
+      <Text style={styles.meta}>{current.project_name ?? 'Personal'}</Text>
+      {current.author.trim().length > 0 ? (
+        <Text style={styles.meta}>{`By ${current.author}`}</Text>
+      ) : null}
+      {current.tags.length > 0 ? (
+        <Text style={styles.meta}>{`Tags: ${current.tags.join(', ')}`}</Text>
+      ) : null}
+      {current.url ? (
         <Pressable
           accessibilityRole="link"
           accessibilityLabel="Open link"
-          onPress={() => openUrl(note.url as string)}
+          onPress={() => openUrl(current.url as string)}
         >
-          <Text style={styles.link}>{note.url}</Text>
+          <Text style={styles.link}>{current.url}</Text>
         </Pressable>
-      )}
-      <Text style={styles.bodyText}>{note.body}</Text>
-      {formError !== null && <Text style={styles.error}>{formError}</Text>}
-      {note.can_edit && (
-        <>
+      ) : null}
+      <Text style={styles.bodyText}>{current.body}</Text>
+      {actionError !== null ? <Text style={styles.error}>{actionError}</Text> : null}
+      {current.can_edit ? (
+        <View style={styles.row}>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Edit"
-            onPress={startEditing}
+            onPress={() => startEditing(current)}
             style={styles.primary}
           >
             <Text style={styles.primaryText}>Edit</Text>
@@ -229,13 +230,24 @@ export default function NoteDetail() {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Delete note"
-            onPress={confirmDelete}
+            onPress={() => confirmDelete(current)}
             style={styles.danger}
           >
-            <Text style={styles.primaryText}>Delete note</Text>
+            <Text style={styles.dangerText}>Delete note</Text>
           </Pressable>
-        </>
-      )}
+        </View>
+      ) : null}
+      <CommentList target={target} />
+      <ContactLinks target={target} />
+    </View>
+  );
+
+  return (
+    <ScrollView contentContainerStyle={styles.content}>
+      <ActionButton label="Back" onPress={() => router.back()} />
+      {loadError !== null ? <Text style={styles.error}>{loadError}</Text> : null}
+      {note !== null && editing && value !== null ? renderEditing(note, value) : null}
+      {note !== null && !editing ? renderReading(note) : null}
     </ScrollView>
   );
 }
@@ -245,22 +257,31 @@ const styles = StyleSheet.create({
     padding: 16,
     gap: 12,
   },
+  section: {
+    gap: 8,
+  },
   title: {
     fontSize: 22,
     fontWeight: 'bold',
+    color: '#111827',
+  },
+  meta: {
+    fontSize: 14,
+    color: '#4b5563',
   },
   bodyText: {
     fontSize: 16,
+    color: '#111827',
   },
   link: {
     color: '#2563eb',
     textDecorationLine: 'underline',
   },
-  error: {
-    color: '#b91c1c',
+  row: {
+    flexDirection: 'row',
+    gap: 8,
   },
   primary: {
-    alignSelf: 'flex-start',
     backgroundColor: '#2563eb',
     borderRadius: 8,
     paddingHorizontal: 16,
@@ -270,22 +291,27 @@ const styles = StyleSheet.create({
     color: '#ffffff',
     fontWeight: 'bold',
   },
-  danger: {
-    alignSelf: 'flex-start',
-    backgroundColor: '#b91c1c',
-    borderRadius: 8,
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-  },
   secondary: {
-    alignSelf: 'flex-start',
-    borderColor: '#9ca3af',
     borderWidth: 1,
+    borderColor: '#9ca3af',
     borderRadius: 8,
     paddingHorizontal: 16,
     paddingVertical: 8,
   },
   secondaryText: {
     color: '#111827',
+  },
+  danger: {
+    borderWidth: 1,
+    borderColor: '#b91c1c',
+    borderRadius: 8,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+  },
+  dangerText: {
+    color: '#b91c1c',
+  },
+  error: {
+    color: '#b91c1c',
   },
 });

@@ -191,7 +191,8 @@ form:
             with accessibilityRole 'button', accessibilityLabel 'Open note <title>' and the title as text, navigating to the
             route 'note/<id>'
           - when can_edit is true and the screen is not editing: a Pressable with accessibilityRole 'button',
-            accessibilityLabel and text 'Edit', and one with accessibilityLabel and text 'Delete contact'; when can_edit is
+            accessibilityLabel and text 'Edit', and a second Pressable with accessibilityRole 'button', accessibilityLabel and text
+            'Delete contact'; when can_edit is
             false neither is rendered
           - 'Edit' switches to editing: a ContactFields holding the whole value in the screen's state (tags as text, the
             contact's tags joined by ', ', its details copied), a heading with the exact text 'Edit contact', a Pressable

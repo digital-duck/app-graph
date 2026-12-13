@@ -490,8 +490,8 @@ token lasts 24 hours, there is no refresh); the list changes only after the serv
   5. `app-graph__add-todo-sql-mobile-contacts` (built, 322 tests; phone check pending, steps 53-62 in `apps/todo-sql/mobile/README.md`): contacts (person or organisation, details to dial, mail or browse, tags, linked tasks and notes read only); the Notes filters became a shared block.
   5b. `app-graph__refine-todo-sql-mobile-header` and `-controls` (built, 348 tests; phone check pending, steps 63-70): one header with
      +, signed-in email and Logoff, one search box, dropdown filters, emoji tab icons, blue Back button.
-  6a. `app-graph__add-todo-sql-mobile-comments` (planned, build-ready): comments on project tasks and notes.
-  6b. `app-graph__add-todo-sql-mobile-contact-links` (planned, build-ready): link and unlink contacts on project tasks and notes.
+  6a. `app-graph__add-todo-sql-mobile-comments` (built, 387 tests with 6b; phone check pending, steps 71-74): comments on project tasks and notes.
+  6b. `app-graph__add-todo-sql-mobile-contact-links` (built; phone check pending, steps 75-77): link and unlink contacts on project tasks and notes.
   6c. Project activity feed, global search, step 3b (dependencies as a picker, moving several tasks at once): not yet planned.
   After the cloud deployment, in this order (all three are PLAN ONLY, written for review; open questions are in each design.md):
   7. `app-graph__add-todo-sql-notifications`: in-app inbox, a bell in the header, push to the phone (needs a development or

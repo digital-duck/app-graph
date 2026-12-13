@@ -1,0 +1,109 @@
+# ── Mobile / contact links: contacts linked to a project task or a note ──────
+# One block, two targets. The server says who may link (can_link) and which contacts may still be linked (candidates).
+domain: software/mobile/expo
+tech_profile: react_native_expo
+
+blueprint:
+  id: todo_sql_mobile_contact_links
+  schema_version: "2.2"
+  graph_schema_version: "2.1"
+  domain_type: software
+  provenance: authored
+  parent_blueprint: null
+  lineage: []
+
+parts:
+  - ./app.graph.yaml
+
+form:
+  nodes:
+    links_api:
+      kind: module
+      file: src/linksApi.ts
+      defines: "The backend's contact-link calls for a project task and for a note"
+      composed_of: [typescript, http_client]
+      tier: 3
+      ports:
+        list_task_contacts:
+          signature: "GET /projects/{project_id}/tasks/{task_id}/contacts -> LinkList"
+          kind: call
+          direction: out
+        link_task_contact:
+          signature: "POST /projects/{project_id}/tasks/{task_id}/contacts (LinkCreate) -> LinkList"
+          kind: call
+          direction: out
+        unlink_task_contact:
+          signature: "DELETE /projects/{project_id}/tasks/{task_id}/contacts/{contact_id} -> 204"
+          kind: call
+          direction: out
+        list_note_contacts:
+          signature: "GET /notes/{note_id}/contacts -> LinkList"
+          kind: call
+          direction: out
+        link_note_contact:
+          signature: "POST /notes/{note_id}/contacts (LinkCreate) -> LinkList"
+          kind: call
+          direction: out
+        unlink_note_contact:
+          signature: "DELETE /notes/{note_id}/contacts/{contact_id} -> 204"
+          kind: call
+          direction: out
+      spec:
+        interface: |
+          export type LinkTarget = { type: 'task'; projectId: number; taskId: number } | { type: 'note'; noteId: number }
+          export type ContactRef = { id: number; name: string; kind: 'person' | 'organisation'; organisation: string; email: string | null; phone: string | null }
+          export type LinkList = { can_link: boolean; items: ContactRef[]; candidates: ContactRef[] }
+          export function listLinks(target: LinkTarget): Promise<LinkList>
+          export function linkContact(target: LinkTarget, contactId: number): Promise<LinkList>
+          export function unlinkContact(target: LinkTarget, contactId: number): Promise<void>
+        contract: |
+          - the base path is /projects/<projectId>/tasks/<taskId>/contacts for a task target and /notes/<noteId>/contacts for
+            a note target
+          - listLinks GETs the base path and returns the parsed LinkList
+          - linkContact POSTs {contact_id: contactId} as JSON to the base path and returns the parsed LinkList
+          - unlinkContact DELETEs <base path>/<contactId>
+          - every call goes through http_client's request, so errors (ApiError with status and detail) and the 401 hook
+            are its
+
+    contact_links:
+      kind: component
+      file: src/components/ContactLinks.tsx
+      defines: "The contacts linked to a project task or a note: list, link from a + control, unlink with a confirmation"
+      composed_of: [react_native, expo_router, http_client, links_api, dropdown]
+      tier: 5
+      spec:
+        interface: |
+          import type { LinkTarget } from '../linksApi'
+          export function ContactLinks(props: { target: LinkTarget }): JSX.Element
+        contract: |
+          - the file is src/components/ContactLinks.tsx, so it imports from '../linksApi', '../http' and './Dropdown'
+          - it loads and changes its own links: when it first shows (and when the target changes) it calls listLinks and
+            keeps can_link, items and candidates; a failure shows the error's full message as text and no list
+          - a heading Text with accessibilityRole 'header' and the exact text 'Contacts'; beside it, only when can_link is
+            true, a small round Pressable with accessibilityRole 'button', accessibilityLabel 'Link contact' and the text
+            '+' that shows the picker row when it is hidden and hides it when it is shown (hidden at first)
+          - the picker row: one Dropdown with label 'Contact' and the options 'Choose a contact' (value '') followed by one
+            per candidate (value the id as text, label the name), showing 'Choose a contact' at first; a Pressable with
+            accessibilityRole 'button', accessibilityLabel 'Link' and the text 'Link'
+          - Link with nothing chosen sends nothing; otherwise it calls linkContact(target, the chosen id); the answer
+            replaces can_link, items and candidates, the choice is cleared and the row is hidden; a failure shows the
+            ApiError's detail when it has a status, else its full message, as text; a 403 or 404 also reloads the links,
+            and the detail stays shown after that reload
+          - each linked contact in the order given: a Pressable with accessibilityRole 'button', accessibilityLabel 'Open
+            contact <name>' showing the name, the organisation when not blank, the email when set and the phone when set as
+            texts, that navigates (router.push) to the route 'contact/<id>'; and, only when can_link is true, a Pressable
+            with accessibilityRole 'button', accessibilityLabel 'Unlink <name>' and the text 'Unlink'
+          - Unlink calls Alert.alert('Unlink contact', 'Unlink "<name>"?', [Cancel (style 'cancel'), Unlink (style
+            'destructive')]); only Unlink calls unlinkContact(target, id); after the server accepts, the contact leaves
+            items and joins candidates' answer by a reload of the links; a failure shows the ApiError's detail when it has
+            a status, else its full message, and a 403 or 404 also reloads (the detail stays shown)
+          - with nothing linked and nothing failed, the text 'No contacts linked.'
+          - no visible text, accessibilityLabel or accessibilityHint other than those named in this contract
+
+verification:
+  - node: links_api
+    backend: jest
+    tests: tests/linksApi.test.ts
+  - node: contact_links
+    backend: jest
+    tests: tests/contactLinks.test.tsx

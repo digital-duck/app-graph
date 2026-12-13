@@ -140,6 +140,13 @@ bundle downloads. Keep both terminals running while you test (terminal 2 is need
 | 68 | Open a dropdown, pick a choice; open it and tap outside | The list narrows to the choice and the button shows it ("Status: Done"); tapping outside closes it and changes nothing |
 | 69 | Look at the search box on each tab | The 🔍 is at the right end of the box, like the + after the title |
 | 70 | Open a project, a project's tasks, a note and a contact | **Back** (and **Tasks** on the project) are blue with white text |
+| 71 | Open a project task, then a note; look below the fields | A **Comments** section with a small **+**; comments oldest first with author, date and text |
+| 72 | Tap **+** in Comments, write a comment, **Post**; then **Post** with nothing typed | The comment appears at the end and the box closes; an empty one shows "A comment is needed." |
+| 73 | **Delete** one of your comments, **Cancel**, then again and **Delete** | Nothing on Cancel; the comment is gone. Others' comments have no Delete unless you manage the project |
+| 74 | As a viewer of a project open a task or note | Comments are readable; there is no **+** |
+| 75 | Below the comments, a **Contacts** section: tap **+**, choose a contact in the dropdown, **Link** | The contact is listed with organisation, email and phone and is no longer offered; **Link** with no choice sends nothing |
+| 76 | Tap a linked contact; tap **Unlink**, **Cancel**, then again and **Unlink** | The contact opens; nothing on Cancel; the contact leaves the list |
+| 77 | In the web app link a contact to a note; open the note on the phone | It shows under Contacts; the contact's screen lists the note under "Linked notes" |
 
 Tasks you add or change should also appear in the web app under the same account.
 

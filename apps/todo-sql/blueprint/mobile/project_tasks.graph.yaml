@@ -140,7 +140,7 @@ form:
       kind: component
       file: src/app/project/[id]/task/[taskId].tsx
       defines: "Edit one project task, read only for a viewer"
-      composed_of: [react_native, expo_router, http_client, projects_api, team_api, project_tasks_api, project_task_fields]
+      composed_of: [react_native, expo_router, http_client, projects_api, team_api, project_tasks_api, project_task_fields, comment_list, contact_links]
       tier: 7
       spec:
         interface: |
@@ -161,10 +161,16 @@ form:
           - Save with a blank title sends nothing and shows 'A title is needed.'; otherwise it calls
             updateProjectTask(id, taskId, changes) with only the fields that differ from the loaded task (the title and
             description trimmed; tags split on commas, trimmed, blanks dropped, compared as lists; a cleared assignee,
-            milestone or date as null); when nothing differs it sends nothing and calls router.back(); after the server accepts a change, router.back()
+            milestone or date as null; the value's due_date is a string or null, so it is compared and sent as is, never
+            trimmed); when nothing differs it sends nothing and calls router.back(); after the server accepts a change, router.back()
           - a 404 from Save calls router.back() without an error; a 403 shows its detail as text and reloads the role; any
             other failure shows the ApiError's detail when it has a status, else its full message, as text and keeps what
             the user typed
+          - below the buttons and the error text, for every role, a CommentList (imported from the components folder) with
+            target {type: 'task', projectId: id as a number, taskId: taskId as a number}; it is shown once the task has
+            loaded and nothing else of this screen changes
+          - below the CommentList, for every role, a ContactLinks (imported from the components folder) with the same task
+            target; it is shown once the task has loaded
 
     project_task_new_screen:
       kind: component

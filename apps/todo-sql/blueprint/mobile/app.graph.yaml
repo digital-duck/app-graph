@@ -10,6 +10,8 @@
 #   list_blocks.graph.yaml  scope and tag filters Notes and Contacts share
 #   notes.graph.yaml  the Notes tab: list, read, add, edit, delete
 #   contacts.graph.yaml  the Contacts tab: the same, with details to dial, mail or browse
+#   comments.graph.yaml  the comments of a project task or a note
+#   contact_links.graph.yaml  the contacts linked to a project task or a note
 # Later slices add projects, notes and contacts parts without touching these.
 # Build this file to build the whole app into apps/todo-sql/mobile/. Graph-store change history:
 # app-graph__add-todo-sql-mobile (sign-in, personal tasks), app-graph__add-todo-sql-mobile-task-edit.
@@ -45,6 +47,8 @@ parts:
   - ./list_blocks.graph.yaml
   - ./notes.graph.yaml
   - ./contacts.graph.yaml
+  - ./comments.graph.yaml
+  - ./contact_links.graph.yaml
 
 form:
   primitives:
@@ -282,3 +286,75 @@ function:
       contract:
         consumer_requires: "DELETE /contacts/{id} -> 204"
         provider_guarantees: "DELETE /contacts/{id} -> 204"
+    - id: comments_api_calls_backend_list_task_comments
+      from: comments_api.list_task_comments
+      to: backend.list_task_comments
+      contract:
+        consumer_requires: "GET /projects/{project_id}/tasks/{task_id}/comments -> CommentList"
+        provider_guarantees: "GET /projects/{project_id}/tasks/{task_id}/comments -> CommentList"
+    - id: comments_api_calls_backend_add_task_comment
+      from: comments_api.add_task_comment
+      to: backend.add_task_comment
+      contract:
+        consumer_requires: "POST /projects/{project_id}/tasks/{task_id}/comments (CommentCreate) -> Comment"
+        provider_guarantees: "POST /projects/{project_id}/tasks/{task_id}/comments (CommentCreate) -> Comment"
+    - id: comments_api_calls_backend_delete_task_comment
+      from: comments_api.delete_task_comment
+      to: backend.delete_task_comment
+      contract:
+        consumer_requires: "DELETE /projects/{project_id}/tasks/{task_id}/comments/{comment_id} -> 204"
+        provider_guarantees: "DELETE /projects/{project_id}/tasks/{task_id}/comments/{comment_id} -> 204"
+    - id: comments_api_calls_backend_list_note_comments
+      from: comments_api.list_note_comments
+      to: backend.list_note_comments
+      contract:
+        consumer_requires: "GET /notes/{note_id}/comments -> CommentList"
+        provider_guarantees: "GET /notes/{note_id}/comments -> CommentList"
+    - id: comments_api_calls_backend_add_note_comment
+      from: comments_api.add_note_comment
+      to: backend.add_note_comment
+      contract:
+        consumer_requires: "POST /notes/{note_id}/comments (CommentCreate) -> Comment"
+        provider_guarantees: "POST /notes/{note_id}/comments (CommentCreate) -> Comment"
+    - id: comments_api_calls_backend_delete_note_comment
+      from: comments_api.delete_note_comment
+      to: backend.delete_note_comment
+      contract:
+        consumer_requires: "DELETE /notes/{note_id}/comments/{comment_id} -> 204"
+        provider_guarantees: "DELETE /notes/{note_id}/comments/{comment_id} -> 204"
+    - id: links_api_calls_backend_list_task_contacts
+      from: links_api.list_task_contacts
+      to: backend.list_task_contacts
+      contract:
+        consumer_requires: "GET /projects/{project_id}/tasks/{task_id}/contacts -> LinkList"
+        provider_guarantees: "GET /projects/{project_id}/tasks/{task_id}/contacts -> LinkList"
+    - id: links_api_calls_backend_link_task_contact
+      from: links_api.link_task_contact
+      to: backend.link_task_contact
+      contract:
+        consumer_requires: "POST /projects/{project_id}/tasks/{task_id}/contacts (LinkCreate) -> LinkList"
+        provider_guarantees: "POST /projects/{project_id}/tasks/{task_id}/contacts (LinkCreate) -> LinkList"
+    - id: links_api_calls_backend_unlink_task_contact
+      from: links_api.unlink_task_contact
+      to: backend.unlink_task_contact
+      contract:
+        consumer_requires: "DELETE /projects/{project_id}/tasks/{task_id}/contacts/{contact_id} -> 204"
+        provider_guarantees: "DELETE /projects/{project_id}/tasks/{task_id}/contacts/{contact_id} -> 204"
+    - id: links_api_calls_backend_list_note_contacts
+      from: links_api.list_note_contacts
+      to: backend.list_note_contacts
+      contract:
+        consumer_requires: "GET /notes/{note_id}/contacts -> LinkList"
+        provider_guarantees: "GET /notes/{note_id}/contacts -> LinkList"
+    - id: links_api_calls_backend_link_note_contact
+      from: links_api.link_note_contact
+      to: backend.link_note_contact
+      contract:
+        consumer_requires: "POST /notes/{note_id}/contacts (LinkCreate) -> LinkList"
+        provider_guarantees: "POST /notes/{note_id}/contacts (LinkCreate) -> LinkList"
+    - id: links_api_calls_backend_unlink_note_contact
+      from: links_api.unlink_note_contact
+      to: backend.unlink_note_contact
+      contract:
+        consumer_requires: "DELETE /notes/{note_id}/contacts/{contact_id} -> 204"
+        provider_guarantees: "DELETE /notes/{note_id}/contacts/{contact_id} -> 204"

@@ -1,0 +1,110 @@
+# ── Mobile / comments: the discussion on a project task or a note ────────────
+# One block, two targets. The server says who may write (can_write) and who may delete a comment (can_delete).
+domain: software/mobile/expo
+tech_profile: react_native_expo
+
+blueprint:
+  id: todo_sql_mobile_comments
+  schema_version: "2.2"
+  graph_schema_version: "2.1"
+  domain_type: software
+  provenance: authored
+  parent_blueprint: null
+  lineage: []
+
+parts:
+  - ./app.graph.yaml
+
+form:
+  nodes:
+    comments_api:
+      kind: module
+      file: src/commentsApi.ts
+      defines: "The backend's comment calls for a project task and for a note"
+      composed_of: [typescript, http_client]
+      tier: 3
+      ports:
+        list_task_comments:
+          signature: "GET /projects/{project_id}/tasks/{task_id}/comments -> CommentList"
+          kind: call
+          direction: out
+        add_task_comment:
+          signature: "POST /projects/{project_id}/tasks/{task_id}/comments (CommentCreate) -> Comment"
+          kind: call
+          direction: out
+        delete_task_comment:
+          signature: "DELETE /projects/{project_id}/tasks/{task_id}/comments/{comment_id} -> 204"
+          kind: call
+          direction: out
+        list_note_comments:
+          signature: "GET /notes/{note_id}/comments -> CommentList"
+          kind: call
+          direction: out
+        add_note_comment:
+          signature: "POST /notes/{note_id}/comments (CommentCreate) -> Comment"
+          kind: call
+          direction: out
+        delete_note_comment:
+          signature: "DELETE /notes/{note_id}/comments/{comment_id} -> 204"
+          kind: call
+          direction: out
+      spec:
+        interface: |
+          export type CommentTarget = { type: 'task'; projectId: number; taskId: number } | { type: 'note'; noteId: number }
+          export type Comment = { id: number; author_id: number; author_email: string; body: string; created_at: string; can_delete: boolean }
+          export type CommentList = { can_write: boolean; items: Comment[] }
+          export function listComments(target: CommentTarget): Promise<CommentList>
+          export function addComment(target: CommentTarget, body: string): Promise<Comment>
+          export function deleteComment(target: CommentTarget, id: number): Promise<void>
+        contract: |
+          - the base path is /projects/<projectId>/tasks/<taskId>/comments for a task target and /notes/<noteId>/comments
+            for a note target
+          - listComments GETs the base path and returns the parsed CommentList
+          - addComment POSTs {body} as JSON to the base path and returns the created Comment
+          - deleteComment DELETEs <base path>/<id>
+          - every call goes through http_client's request, so errors (ApiError with status and detail) and the 401 hook
+            are its
+
+    comment_list:
+      kind: component
+      file: src/components/CommentList.tsx
+      defines: "The comments of a project task or a note: list, add from a + control, delete with a confirmation"
+      composed_of: [react_native, http_client, comments_api]
+      tier: 5
+      spec:
+        interface: |
+          import type { CommentTarget } from '../commentsApi'
+          export function CommentList(props: { target: CommentTarget }): JSX.Element
+        contract: |
+          - the file is src/components/CommentList.tsx, so it imports from '../commentsApi' and '../http'
+          - it loads and changes its own comments: when it first shows (and when the target changes) it calls listComments
+            and keeps can_write and the items; a failure shows the error's full message as text and no list
+          - a heading Text with accessibilityRole 'header' and the exact text 'Comments'; beside it, only when can_write is
+            true, a small round Pressable with accessibilityRole 'button', accessibilityLabel 'Add comment' and the text '+'
+            that shows the write box when it is hidden and hides it when it is shown (the box is hidden at first)
+          - the write box: a multiline TextInput with placeholder 'Write a comment' and accessibilityLabel 'Comment', a
+            Pressable with accessibilityRole 'button', accessibilityLabel 'Post comment' and the text 'Post', and one with
+            accessibilityLabel 'Cancel comment' and the text 'Cancel' that hides the box and clears the text
+          - Post with a blank text (trimmed) sends nothing and shows the text 'A comment is needed.'; otherwise it calls
+            addComment(target, the trimmed text); after the server accepts, the new comment is added at the end of the
+            list, the text is cleared and the box is hidden; a failure shows the ApiError's detail when it has a status,
+            else its full message, as text and keeps what was typed; a 403 or 404 also reloads the comments, and the detail
+            stays shown after that reload
+          - the comments in the order given (oldest first), each showing three texts: the author_email, the first 10
+            characters of created_at (the date) and the body; each with can_delete true also has a Pressable with
+            accessibilityRole 'button', accessibilityLabel 'Delete comment by <author_email>' and the text 'Delete'
+          - that Delete calls Alert.alert('Delete comment', 'Delete this comment?', [Cancel (style 'cancel'), Delete (style
+            'destructive')]); only Delete calls deleteComment(target, id); after the server accepts, the comment leaves the
+            list; a failure shows the ApiError's detail when it has a status, else its full message, and a 403 or 404 also
+            reloads the comments (the detail stays shown)
+          - with no comments and nothing failed, the text 'No comments yet.'
+          - no visible text, accessibilityLabel or accessibilityHint other than those named in this contract
+          - no router; no other fetch calls
+
+verification:
+  - node: comments_api
+    backend: jest
+    tests: tests/commentsApi.test.ts
+  - node: comment_list
+    backend: jest
+    tests: tests/commentList.test.tsx

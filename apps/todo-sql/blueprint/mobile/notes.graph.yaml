@@ -155,7 +155,7 @@ form:
       kind: component
       file: src/app/note/[id].tsx
       defines: "Read one note, open its url, edit or delete it when the server allows"
-      composed_of: [react_native, expo_router, http_client, notes_api, note_fields, action_button]
+      composed_of: [react_native, expo_router, http_client, notes_api, note_fields, action_button, comment_list, contact_links]
       tier: 7
       spec:
         interface: |
@@ -172,7 +172,8 @@ form:
           - the url, when set, is a Pressable with accessibilityRole 'link', accessibilityLabel 'Open link' and the url as
             text; pressing it calls Linking.openURL(url) from react-native (a rejection is ignored)
           - when can_edit is true and the screen is not editing: a Pressable with accessibilityRole 'button',
-            accessibilityLabel and text 'Edit', and one with accessibilityLabel and text 'Delete note'; when can_edit is
+            accessibilityLabel and text 'Edit', and a second Pressable with accessibilityRole 'button', accessibilityLabel and text
+            'Delete note'; when can_edit is
             false neither is rendered
           - 'Edit' switches to editing: a NoteFields holding the whole value in the screen's state (tags as text, the
             note's tags joined by ', ', url '' when null), a heading with the exact text 'Edit note', a Pressable
@@ -183,6 +184,9 @@ form:
             as typed fields; a blank url as null; tags split on commas, trimmed, blanks dropped, compared as lists); when
             nothing differs it sends nothing and returns to reading; after the server accepts, the screen shows the
             saved note in reading mode
+          - in reading mode only (not while editing), after the Edit and Delete note buttons, a CommentList (imported from
+            the components folder) with target {type: 'note', noteId: id as a number}, and after it a ContactLinks
+            (imported from the components folder) with the same note target
           - 'Delete note' calls Alert.alert('Delete note', 'Delete "<title>"?', [Cancel (style 'cancel'), Delete (style
             'destructive')]); only Delete calls deleteNote(id), then router.back(); a 404 from the delete also calls
             router.back()

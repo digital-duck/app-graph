@@ -3,6 +3,8 @@ import { renderRouter } from 'expo-router/testing-library';
 import { Alert } from 'react-native';
 
 import { ApiError } from '../src/http';
+import * as commentsApi from '../src/commentsApi';
+import * as linksApi from '../src/linksApi';
 import * as projectsApi from '../src/projectsApi';
 import * as ptApi from '../src/projectTasksApi';
 import * as storage from '../src/storage';
@@ -25,6 +27,8 @@ const task = (over: Partial<ptApi.ProjectTask> = {}): ptApi.ProjectTask => ({
 
 beforeEach(() => {
   jest.resetAllMocks();
+  jest.mocked(linksApi.listLinks).mockResolvedValue({ can_link: false, items: [], candidates: [] });
+  jest.mocked(commentsApi.listComments).mockResolvedValue({ can_write: false, items: [] });
   jest.mocked(storage.loadToken).mockResolvedValue('tok');
   projects.getProject.mockResolvedValue(project());
   projects.listProjects.mockResolvedValue([project()]);
@@ -44,6 +48,34 @@ const edit = async () => {
 };
 const backOnList = () => heading('Project tasks');
 const save = () => fireEvent.press(screen.getByRole('button', { name: 'Save' }));
+
+test('shows the task\'s comments below the fields, and a + control for a writer', async () => {
+  jest.mocked(commentsApi.listComments).mockResolvedValue({ can_write: true,
+    items: [{ id: 1, author_id: 2, author_email: 'sam@example.com', body: 'Please review', created_at: '2026-12-10T09:00:00', can_delete: false }] });
+  await edit();
+  expect(await screen.findByRole('header', { name: 'Comments' })).toBeTruthy();
+  expect(await screen.findByText('Please review')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Add comment' })).toBeTruthy();
+  expect(commentsApi.listComments).toHaveBeenCalledWith({ type: 'task', projectId: 4, taskId: 10 });
+});
+
+test('shows the task\'s linked contacts below the comments', async () => {
+  jest.mocked(linksApi.listLinks).mockResolvedValue({ can_link: true, candidates: [],
+    items: [{ id: 1, name: 'Ada', kind: 'person', organisation: '', email: null, phone: null }] });
+  await edit();
+  expect(await screen.findByRole('header', { name: 'Contacts' })).toBeTruthy();
+  expect(await screen.findByRole('button', { name: 'Open contact Ada' })).toBeTruthy();
+  expect(linksApi.listLinks).toHaveBeenCalledWith({ type: 'task', projectId: 4, taskId: 10 });
+});
+
+test('a viewer sees the comments without the + control', async () => {
+  projects.getProject.mockResolvedValue(project('viewer'));
+  jest.mocked(commentsApi.listComments).mockResolvedValue({ can_write: false,
+    items: [{ id: 1, author_id: 2, author_email: 'sam@example.com', body: 'Please review', created_at: '2026-12-10T09:00:00', can_delete: false }] });
+  await edit();
+  expect(await screen.findByText('Please review')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Add comment' })).toBeNull();
+});
 
 test('opens with the task\'s fields, assignee, milestone and tags', async () => {
   await edit();
