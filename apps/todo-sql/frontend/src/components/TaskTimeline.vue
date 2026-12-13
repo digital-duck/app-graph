@@ -25,46 +25,37 @@ const emit = defineEmits<{
 
 const NO_DATE = 'No date'
 
-const titleById = computed(() => {
-  const map = new Map<number, Task>()
-  for (const task of props.tasks) map.set(task.id, task)
-  return map
-})
-
 function compareEntries(a: Entry, b: Entry): number {
-  const dateA = a.date ?? ''
-  const dateB = b.date ?? ''
-  if (dateA !== dateB) return dateA < dateB ? -1 : 1
+  if (a.date !== b.date) {
+    if (a.date === null) return 1
+    if (b.date === null) return -1
+    return a.date < b.date ? -1 : 1
+  }
   if (a.kind !== b.kind) return a.kind === 'milestone' ? -1 : 1
   return a.id - b.id
 }
 
 const groups = computed<Group[]>(() => {
-  const entries: Entry[] = []
-  for (const milestone of props.milestones) {
-    entries.push({ kind: 'milestone', id: milestone.id, date: milestone.due_date, milestone })
-  }
-  for (const task of props.tasks) {
-    if (task.status === 'done' && task.due_date === null) continue
-    entries.push({ kind: 'task', id: task.id, date: task.due_date, task })
-  }
-  entries.sort(compareEntries)
+  const entries: Entry[] = [
+    ...props.milestones.map(
+      (milestone): Entry => ({ kind: 'milestone', id: milestone.id, date: milestone.due_date, milestone }),
+    ),
+    ...props.tasks
+      .filter((task) => !(task.status === 'done' && task.due_date === null))
+      .map((task): Entry => ({ kind: 'task', id: task.id, date: task.due_date, task })),
+  ].sort(compareEntries)
 
-  const buckets = new Map<string, Entry[]>()
+  const byKey = new Map<string, Group>()
   for (const entry of entries) {
-    const key = entry.date ? entry.date.slice(0, 7) : NO_DATE
-    const bucket = buckets.get(key)
-    if (bucket) bucket.push(entry)
-    else buckets.set(key, [entry])
+    const key = entry.date === null ? NO_DATE : entry.date.slice(0, 7)
+    let group = byKey.get(key)
+    if (!group) {
+      group = { key, heading: key, entries: [] }
+      byKey.set(key, group)
+    }
+    group.entries.push(entry)
   }
-
-  const dated = [...buckets.keys()].filter((key) => key !== NO_DATE).sort()
-  const keys = buckets.has(NO_DATE) ? [...dated, NO_DATE] : dated
-  return keys.map((key) => ({
-    key,
-    heading: key,
-    entries: buckets.get(key) ?? [],
-  }))
+  return [...byKey.values()]
 })
 
 function milestoneOverdue(milestone: Milestone): boolean {
@@ -76,19 +67,11 @@ function milestoneOverdue(milestone: Milestone): boolean {
 }
 
 function blockedNote(task: Task): string {
-  if (!task.blocked) return ''
   const titles = task.depends_on
-    .map((id) => titleById.value.get(id))
+    .map((id) => props.tasks.find((candidate) => candidate.id === id))
     .filter((dependency): dependency is Task => dependency !== undefined && dependency.status !== 'done')
     .map((dependency) => dependency.title)
   return titles.length > 0 ? `Blocked by ${titles.join(', ')}` : ''
-}
-
-function noteFor(entry: Entry): string {
-  if (entry.kind === 'milestone') {
-    return `${entry.milestone.done_count} of ${entry.milestone.task_count} done`
-  }
-  return blockedNote(entry.task)
 }
 </script>
 
@@ -107,14 +90,17 @@ function noteFor(entry: Entry): string {
             <strong class="task-title">{{ entry.milestone.name }}</strong>
             <span class="badge">Milestone</span>
             <span v-if="milestoneOverdue(entry.milestone)" class="overdue">Overdue</span>
+            <span class="muted timeline-note">
+              {{ entry.milestone.done_count }} of {{ entry.milestone.task_count }} done
+            </span>
           </template>
           <template v-else>
             <button type="button" class="task-open" @click="emit('open', entry.task.id)">
               <span class="task-title">{{ entry.task.title }}</span>
             </button>
             <span v-if="isOverdue(entry.task)" class="overdue">Overdue</span>
+            <span v-if="blockedNote(entry.task)" class="muted timeline-note">{{ blockedNote(entry.task) }}</span>
           </template>
-          <span v-if="noteFor(entry)" class="muted timeline-note">{{ noteFor(entry) }}</span>
         </li>
       </ul>
     </section>

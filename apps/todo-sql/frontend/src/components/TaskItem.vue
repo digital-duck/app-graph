@@ -2,7 +2,7 @@
 import type { Task } from '../tasksApi'
 import TaskMeta from './TaskMeta.vue'
 
-const props = defineProps<{ task: Task; readonly?: boolean }>()
+defineProps<{ task: Task; readonly?: boolean }>()
 
 const emit = defineEmits<{
   toggle: [id: number]
@@ -15,26 +15,27 @@ const emit = defineEmits<{
   <li class="task-item">
     <input
       type="checkbox"
-      :checked="props.task.status === 'done'"
-      :disabled="props.readonly"
-      :aria-label="`${props.task.title} done`"
-      @change="emit('toggle', props.task.id)"
+      :checked="task.status === 'done'"
+      :aria-label="`${task.title} done`"
+      :disabled="readonly"
+      @change="emit('toggle', task.id)"
     />
     <div class="task-body">
-      <button type="button" class="task-open" @click="emit('open', props.task.id)">
-        <span
-          class="task-title"
-          :class="{ completed: props.task.status === 'done' }"
-        >{{ props.task.title }}</span>
+      <button type="button" class="task-open" @click="emit('open', task.id)">
+        <span class="task-title" :class="{ completed: task.status === 'done' }">{{
+          task.title
+        }}</span>
       </button>
-      <TaskMeta :task="props.task" />
+      <TaskMeta :task="task" />
     </div>
     <button
-      v-if="!props.readonly"
+      v-if="!readonly"
       type="button"
       class="button-ghost"
-      :aria-label="`Delete ${props.task.title}`"
-      @click="emit('delete', props.task.id)"
-    >Delete</button>
+      :aria-label="`Delete ${task.title}`"
+      @click="emit('delete', task.id)"
+    >
+      Delete
+    </button>
   </li>
 </template>

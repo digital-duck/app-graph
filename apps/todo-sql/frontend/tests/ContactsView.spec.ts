@@ -31,23 +31,27 @@ async function mounted() {
 }
 
 describe("ContactsView", () => {
-  it("the search form has the words box with the Search button at its right, and the other fields below as filters", async () => {
+  it("the search form has the words box, the Search button below it, and the filters below the button", async () => {
     const w = await mounted();
     const form = w.find("form.search-form");
     const kids = form.element.children;
-    expect([kids[0].className, kids[1].className]).toEqual(["search-row", "filter-row"]);
+    expect(Array.from(kids).map((k) => k.className.split(" ")[0])).toEqual(["search-row", "button-primary", "filter-row"]);
     const row = form.find(".search-row");
     expect(row.find("label.search-words input[name=q]").exists()).toBe(true);
-    const button = row.find("button[type=submit]");
-    expect(button.exists()).toBe(true);
-    expect(button.classes()).toContain("search-button");
-    expect(row.element.children[0].tagName).toBe("LABEL");
-    expect(row.element.children[1]).toBe(button.element);
+    expect(row.find("input[name=organisation]").exists()).toBe(true);
+    expect(row.find("label.search-organization").text()).toContain("Organization");
+    expect(form.element.parentElement!.className).toContain("panel");
+    const button = form.find("button[type=submit]");
+    expect(kids[1]).toBe(button.element);
+    expect(button.classes()).toEqual(expect.arrayContaining(["button-primary", "search-button"]));
+    expect(button.find("span.btn-icon").text()).toBe("🔍");
+    expect(button.find("span.btn-icon").attributes("aria-hidden")).toBe("true");
+    expect(button.find("span.btn-label").text()).toBe("Search");
     const filters = form.find(".filter-row");
     expect(filters.find("button").exists()).toBe(false);
     expect(filters.find("select[name=kind]").exists()).toBe(true);
     expect(filters.find("select[name=scope]").exists()).toBe(true);
-    expect(filters.find("input[name=organisation]").exists()).toBe(true);
+    expect(form.find(".filter-row input[name=organisation]").exists()).toBe(false);
   });
 
   it("the add button starts with a + and the search button with a magnifier, both decorative, with their plain names kept", async () => {

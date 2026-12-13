@@ -7,6 +7,11 @@ import { contact } from "./factory";
 const mounted = (over = {}) => mount(ContactItem, { props: { contact: contact(over) }, global: { stubs: { RouterLink: RouterLinkStub } } });
 
 describe("ContactItem", () => {
+  it("spells the badge of an organization with a z", () => {
+    const w = mount(ContactItem, { props: { contact: contact({ kind: "organisation" }) }, global: { stubs: { RouterLink: RouterLinkStub } } });
+    expect(w.find(".contact-kind").text()).toBe("Organization");
+  });
+
   it("shows name, role and scope", () => {
     const w = mounted({ job_title: "Engineer", organisation: "Acme", notes: "met", tags: ["vip"] });
     expect(w.find(".contact-name").text()).toBe("Ann Lee");

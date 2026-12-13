@@ -1,67 +1,73 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue';
-import { detailLink } from '../contactsApi';
-import { addLink, listLinks, removeLink } from '../linksApi';
-import type { LinkList } from '../linksApi';
+import { computed, onMounted, ref, watch } from 'vue'
+import { detailLink } from '../contactsApi'
+import { addLink, listLinks, removeLink } from '../linksApi'
+import type { LinkList } from '../linksApi'
 
-const props = defineProps<{ path: string }>();
-const emit = defineEmits<{ changed: [] }>();
+const props = defineProps<{ path: string }>()
+const emit = defineEmits<{ (e: 'changed'): void }>()
 
-const links = ref<LinkList | null>(null);
-const loading = ref(false);
-const error = ref('');
-const picked = ref<number | null>(null);
+const links = ref<LinkList | null>(null)
+const loading = ref(false)
+const error = ref('')
+const picked = ref<number | null>(null)
 
-const hasCandidates = computed(() => (links.value?.candidates.length ?? 0) > 0);
+const canAdd = computed(() => !!links.value && links.value.can_link && links.value.candidates.length > 0)
+
+function label(name: string, organisation: string): string {
+  return organisation ? `${name} (${organisation})` : name
+}
 
 async function load(): Promise<void> {
-  const requestedPath = props.path;
-  links.value = null;
-  error.value = '';
-  picked.value = null;
-  loading.value = true;
+  const path = props.path
+  links.value = null
+  error.value = ''
+  picked.value = null
+  loading.value = true
   try {
-    const result = await listLinks(requestedPath);
-    if (requestedPath !== props.path) return;
-    links.value = result;
+    const result = await listLinks(path)
+    if (path !== props.path) return
+    links.value = result
   } catch {
-    if (requestedPath !== props.path) return;
-    error.value = 'Could not load the contacts.';
+    if (path !== props.path) return
+    error.value = 'Could not load the contacts.'
   } finally {
-    if (requestedPath === props.path) loading.value = false;
+    if (path === props.path) loading.value = false
   }
 }
 
 async function link(): Promise<void> {
-  if (picked.value === null) return;
-  error.value = '';
-  const requestedPath = props.path;
+  if (picked.value === null) return
+  const path = props.path
+  error.value = ''
   try {
-    const result = await addLink(requestedPath, picked.value);
-    if (requestedPath !== props.path) return;
-    links.value = result;
-    picked.value = null;
-    emit('changed');
+    const result = await addLink(path, picked.value)
+    if (path !== props.path) return
+    links.value = result
+    picked.value = null
+    emit('changed')
   } catch {
-    if (requestedPath !== props.path) return;
-    error.value = 'Could not link the contact.';
+    if (path !== props.path) return
+    error.value = 'Could not link the contact.'
   }
 }
 
 async function unlink(id: number): Promise<void> {
-  error.value = '';
+  const path = props.path
+  error.value = ''
   try {
-    await removeLink(props.path, id);
+    await removeLink(path, id)
+    if (path !== props.path) return
+    emit('changed')
+    await load()
   } catch {
-    error.value = 'Could not unlink the contact.';
-    return;
+    if (path !== props.path) return
+    error.value = 'Could not unlink the contact.'
   }
-  emit('changed');
-  await load();
 }
 
-onMounted(load);
-watch(() => props.path, load);
+onMounted(load)
+watch(() => props.path, load)
 </script>
 
 <template>
@@ -94,11 +100,11 @@ watch(() => props.path, load);
           >Unlink</button>
         </li>
       </ul>
-      <div v-if="links.can_link && hasCandidates" class="inline-form">
+      <div v-if="canAdd" class="inline-form">
         <select v-model="picked" name="contact" aria-label="Link a contact">
           <option :value="null">Choose a contact</option>
           <option v-for="candidate in links.candidates" :key="candidate.id" :value="candidate.id">
-            {{ candidate.organisation ? `${candidate.name} (${candidate.organisation})` : candidate.name }}
+            {{ label(candidate.name, candidate.organisation) }}
           </option>
         </select>
         <button

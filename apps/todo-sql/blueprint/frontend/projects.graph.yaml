@@ -166,7 +166,7 @@ form:
             as they change, to the projects already loaded) of: input[name=q] labelled "Words" (every word must occur in the
             name or description, ignoring case), select[name=status] ("Any status" value '', then STATUS_LABELS), select[name=role] labelled
             "My role" ("Any role", then ROLES), input[name=overdue] type=checkbox "Overdue only" (in a label.field.search-mine; keeps the projects
-            with overdue tasks) and the button[type=submit] "Search" (its content is span.btn-icon aria-hidden="true" with the text "🔍" followed by span.btn-label with the plain name; nothing else). Layout: the form has exactly two children, in this order: div.search-row holding the "Words" label (class "field search-words", NOT field-wide) and then the Search submit button (class "button-primary search-button"); and div.filter-row holding every other field of the form (the dropdowns, the checkboxes and any other input) and never a button; there is no div.actions in this form
+            with overdue tasks) and the button[type=submit] "Search" (its content is span.btn-icon aria-hidden="true" with the text "🔍" followed by span.btn-label with the plain name; nothing else). Layout: the form has exactly three children, in this order: div.search-row holding the "Words" label (class "field search-words"); then the Search submit button (class "button-primary search-button") as a DIRECT child of the form, below the Words box; then div.filter-row holding every other field of the form (the status and role selects and the "Overdue only" checkbox) and never a button
           - <section class="panel project-results"> with p.muted.project-count ("1 project", else "N projects"; none while loading or failed)
             and the rows
           - each row: RouterLink.project-link to the project, "N open of M tasks" (and " · due DATE"),
@@ -223,9 +223,7 @@ form:
           - a <section class="panel"> with <form class="field-form search-form" role="search"> (the filters apply as they change, to the accounts
             already loaded) of: input[name=q] "Words" (every word must occur in the email, ignoring case), select[name=status] labelled "Account"
             ("Any account", "Active" value active, "Deleted" value deleted) and select[name=admin] labelled "Role" ("Any role", "Admin" value admin,
-            "User" value user) and the submit button "Search" (class "button-primary search-button"; its content is span.btn-icon aria-hidden="true" with the text "🔍"
-            followed by span.btn-label with the plain name; nothing else). Layout: the form has exactly two children, in this order: div.search-row holding the
-            "Words" label (class "field search-words") and then the Search button; and div.filter-row holding the two selects and never a button. The Words input has type="search"
+            "User" value user) and the submit button "Search" (class "button-primary search-button"; content span.btn-icon aria-hidden="true" with the text "🔍" followed by span.btn-label with the plain name; nothing else). Layout: the form has exactly three children, in this order: div.search-row holding the "Words" label (class "field search-words"); then the Search submit button (class "button-primary search-button") as a DIRECT child of the form, below the Words box; then div.filter-row holding every other field of the form (the Account and Role selects) and never a button. The Words input has type="search"
           - <section class="panel user-results"> with the error, p.muted.user-count ("1 account", else "N accounts") and the rows: ul.rows of
             li.row, plus class user-deleted for a deleted account, with email, an "admin" badge and, for a deleted account, a
             span.badge.user-deleted-badge "deleted"

@@ -8,6 +8,12 @@ const projects = [{ id: 7, name: "Apollo" }] as never;
 const saved = (w: ReturnType<typeof mount>) => w.emitted("save")![0][0] as Record<string, unknown>;
 
 describe("ContactForm", () => {
+  it("spells the label Organization", () => {
+    const w = mount(ContactForm, { props: { projects } });
+    expect(w.text()).toContain("Organization");
+    expect(w.text()).not.toContain("Organisation");
+  });
+
   it("starts a personal person with one empty email row, which is not sent while blank", async () => {
     const w = mount(ContactForm, { props: { projects } });
     expect(w.findAll(".detail-row")).toHaveLength(1);

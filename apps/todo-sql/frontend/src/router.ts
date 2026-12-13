@@ -1,4 +1,3 @@
-// src/router.ts
 import { createRouter, createWebHistory } from 'vue-router';
 import type { Router, RouterHistory } from 'vue-router';
 import LoginView from './views/LoginView.vue';

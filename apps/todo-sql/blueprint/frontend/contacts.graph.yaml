@@ -50,7 +50,7 @@ form:
           import { request } from './http'
           export type ContactKind = 'person' | 'organisation'; export type DetailKind = 'email' | 'phone' | 'address' | 'url'
           export const CONTACT_KINDS: ContactKind[] = ['person', 'organisation']
-          export const CONTACT_KIND_NAMES: Record<ContactKind, string> = { person: 'Person', organisation: 'Organisation' }
+          export const CONTACT_KIND_NAMES: Record<ContactKind, string> = { person: 'Person', organisation: 'Organization' }
           export const DETAIL_KINDS: DetailKind[] = ['email', 'phone', 'address', 'url']
           export const DETAIL_NAMES: Record<DetailKind, string> = { email: 'Email', phone: 'Phone', address: 'Address', url: 'Web address' }
           export interface Detail { kind: DetailKind; label: string; value: string }
@@ -165,7 +165,7 @@ form:
           - NO <style> block; <form class="field-form contact-form"> with @submit.prevent; initial state from the contact
             (tags joined ", "), or for a new one kind 'person', empty texts, projectId null and ONE empty email detail row
             (an edited contact shows exactly its details, possibly none)
-          - fields: select[name=kind]; input[name=name] required maxlength 200; input[name=organisation]; input[name=job_title];
+          - fields: select[name=kind]; input[name=name] required maxlength 200; input[name=organisation] labelled "Organization" (the visible word is spelled with a z; the field name keeps its s); input[name=job_title];
             textarea[name=notes] rows 4; input[name=tags] placeholder "comma, separated"; only for a new contact
             select[name=project] "Belongs to" ("Personal (only me)" value null, then the projects)
           - fieldset.field-wide.detail-rows with a legend; per detail a div.detail-row (stable :key): select[name=detail-kind]
@@ -192,7 +192,7 @@ form:
           - imports { DETAIL_KINDS, DETAIL_NAMES, detailLink } and type Contact from '../contactsApi', { RouterLink } from 'vue-router'
         contract: |
           - NO <style> block; <li class="row contact-item" :data-kind="contact.kind"> with div.row-main: span.contact-name;
-            span.badge.contact-kind "Organisation" only for an organisation; span.muted.contact-role "JOB · ORGANISATION"
+            span.badge.contact-kind "Organization" only for an organisation; span.muted.contact-role "JOB · ORGANISATION"
             (the non-empty ones; absent if both empty); p.muted.contact-scope (project name or "Personal")
           - dl.contact-details (only if any) of div.contact-detail (data-kind) ordered by DETAIL_KINDS, keeping each
             kind's order: dt.muted DETAIL_NAMES plus <span> " (label)" when labelled; dd with <a :href="detailLink(d)"
@@ -230,7 +230,7 @@ form:
           - <form class="field-form search-form" role="search"> (submit: offset 0, run): input[name=q] "Words";
             select[name=kind] ("Anyone" value '' then CONTACT_KINDS); input[name=organisation]; select[name=scope] "Where"
             ("Everywhere" '', "Personal" 'personal', then each project by id); select[name=tag] ("Any tag") only when there
-            are tags; submit button "Search" (its content is span.btn-icon aria-hidden="true" with the text "🔍" followed by span.btn-label with the plain name; nothing else). Layout: the form has exactly two children, in this order: div.search-row holding the "Words" label (class "field search-words", NOT field-wide) and then the Search submit button (class "button-primary search-button"); and div.filter-row holding every other field of the form (the dropdowns, the checkboxes and any other input) and never a button
+            are tags; submit button "Search" (its content is span.btn-icon aria-hidden="true" with the text "🔍" followed by span.btn-label with the plain name; nothing else). Layout: the form has exactly three children, in this order: div.search-row holding the "Words" label (class "field search-words" and, beside it, a label of class "field search-organization" with the visible text "Organization" and its input[name=organisation]); then the Search submit button (class "button-primary search-button") as a DIRECT child of the form, below the Words box; then div.filter-row holding every other field of the form (the kind, place and tag selects) and never a button. The whole form sits inside a <section class="panel"> (a white card like the other pages), not directly on the page background
           - section.panel.contact-results: p.page-error role="alert"; p.muted "Loading…"; else p.muted.contact-count ("0
             contacts" or "FIRST–LAST of TOTAL"), p.empty "No contacts found." or ul.rows of <ContactItem> (remove:
             deleteContact, failure "Could not delete the contact."; reload, stepping back from an emptied later page); over

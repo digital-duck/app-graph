@@ -13,25 +13,28 @@ const router = useRouter();
 const statusOptions = Object.entries(STATUS_LABELS) as [ProjectStatus, string][];
 
 const projects = ref<Project[]>([]);
-const progressById = ref<Map<number, ProgressEntry>>(new Map());
+const progressByProject = ref<Map<number, ProgressEntry>>(new Map());
 const loading = ref<boolean>(true);
-const loadFailed = ref<boolean>(false);
+const failed = ref<boolean>(false);
 const creating = ref<boolean>(false);
 const createFailed = ref<boolean>(false);
 
-const query = ref<string>('');
+const words = ref<string>('');
 const statusFilter = ref<ProjectStatus | ''>('');
 const roleFilter = ref<Role | ''>('');
 const overdueOnly = ref<boolean>(false);
 
 const filteredProjects = computed<Project[]>(() => {
-  const words = query.value.toLowerCase().split(/\s+/).filter((word) => word !== '');
+  const terms = words.value.toLowerCase().split(/\s+/).filter((term) => term !== '');
   return projects.value.filter((project) => {
     const haystack = `${project.name} ${project.description}`.toLowerCase();
-    if (!words.every((word) => haystack.includes(word))) return false;
+    if (!terms.every((term) => haystack.includes(term))) return false;
     if (statusFilter.value !== '' && project.status !== statusFilter.value) return false;
     if (roleFilter.value !== '' && project.role !== roleFilter.value) return false;
-    if (overdueOnly.value && (progressById.value.get(project.id)?.overdue ?? 0) <= 0) return false;
+    if (overdueOnly.value) {
+      const progress = progressByProject.value.get(project.id);
+      if (!progress || progress.overdue <= 0) return false;
+    }
     return true;
   });
 });
@@ -41,21 +44,8 @@ const countLabel = computed<string>(() => {
   return count === 1 ? '1 project' : `${count} projects`;
 });
 
-async function load(): Promise<void> {
-  try {
-    projects.value = await listProjects();
-  } catch {
-    loadFailed.value = true;
-    loading.value = false;
-    return;
-  }
-  loading.value = false;
-  try {
-    const entries = await getProjectsProgress();
-    progressById.value = new Map(entries.map((entry) => [entry.project_id, entry]));
-  } catch {
-    progressById.value = new Map();
-  }
+function progressFor(project: Project): ProgressEntry | undefined {
+  return progressByProject.value.get(project.id);
 }
 
 async function onSave(input: ProjectInput): Promise<void> {
@@ -68,19 +58,34 @@ async function onSave(input: ProjectInput): Promise<void> {
   }
 }
 
-function onCancel(): void {
-  creating.value = false;
+function openEditor(): void {
   createFailed.value = false;
+  creating.value = true;
 }
 
-onMounted(load);
+onMounted(async () => {
+  try {
+    projects.value = await listProjects();
+  } catch {
+    failed.value = true;
+    loading.value = false;
+    return;
+  }
+  loading.value = false;
+  try {
+    const progress = await getProjectsProgress();
+    progressByProject.value = new Map(progress.map((entry) => [entry.project_id, entry]));
+  } catch {
+    progressByProject.value = new Map();
+  }
+});
 </script>
 
 <template>
   <main class="page">
     <header class="page-header">
       <h1>Projects</h1>
-      <button v-if="!creating" type="button" class="new-project button-primary" @click="creating = true">
+      <button v-if="!creating" type="button" class="new-project button-primary" @click="openEditor">
         <span class="btn-icon" aria-hidden="true">+</span>
         <span class="btn-label">New project</span>
       </button>
@@ -88,7 +93,7 @@ onMounted(load);
 
     <section v-if="creating" class="panel project-editor">
       <p v-if="createFailed" class="page-error" role="alert">Could not create the project.</p>
-      <ProjectForm submit-label="Create project" @save="onSave" @cancel="onCancel" />
+      <ProjectForm submit-label="Create project" @save="onSave" @cancel="creating = false" />
     </section>
 
     <section class="panel">
@@ -96,13 +101,13 @@ onMounted(load);
         <div class="search-row">
           <label class="field search-words">
             Words
-            <input v-model="query" type="text" name="q" />
+            <input v-model="words" type="text" name="q" />
           </label>
-          <button type="submit" class="button-primary search-button">
-            <span class="btn-icon" aria-hidden="true">🔍</span>
-            <span class="btn-label">Search</span>
-          </button>
         </div>
+        <button type="submit" class="button-primary search-button">
+          <span class="btn-icon" aria-hidden="true">🔍</span>
+          <span class="btn-label">Search</span>
+        </button>
         <div class="filter-row">
           <label class="field">
             Status
@@ -129,10 +134,12 @@ onMounted(load);
     </section>
 
     <section class="panel project-results">
-      <p v-if="!loading && !loadFailed" class="muted project-count">{{ countLabel }}</p>
-      <p v-if="loading">Loading…</p>
-      <p v-else-if="loadFailed" class="page-error" role="alert">Could not load projects. Is the backend running?</p>
-      <p v-else-if="projects.length === 0" class="muted">No projects yet. Create one with “New project”.</p>
+      <p v-if="!loading && !failed" class="muted project-count">{{ countLabel }}</p>
+      <p v-if="loading" class="muted">Loading…</p>
+      <p v-else-if="failed" class="page-error" role="alert">Could not load projects. Is the backend running?</p>
+      <p v-else-if="projects.length === 0" class="muted">
+        No projects yet. Create one with “New project” to get started.
+      </p>
       <p v-else-if="filteredProjects.length === 0" class="empty">No projects match.</p>
       <ul v-else class="rows">
         <li v-for="project in filteredProjects" :key="project.id" class="row">
@@ -145,30 +152,28 @@ onMounted(load);
                 v-if="project.due_date"
               > · due {{ project.due_date }}</template>
             </span>
-            <template v-if="progressById.get(project.id)">
+            <template v-if="progressFor(project)">
               <progress
                 class="progress-bar"
                 max="100"
-                :value="progressById.get(project.id)!.percent_done"
-                :aria-label="`${project.name}: ${progressById.get(project.id)!.percent_done}% done`"
+                :value="progressFor(project)?.percent_done"
+                :aria-label="`${project.name}: ${progressFor(project)?.percent_done}% done`"
               ></progress>
               <span class="muted report-done">
-                {{ progressById.get(project.id)!.done }} of {{ progressById.get(project.id)!.total }} done
+                {{ progressFor(project)?.done }} of {{ progressFor(project)?.total }} done
               </span>
               <span
-                v-if="progressById.get(project.id)!.overdue > 0"
+                v-if="(progressFor(project)?.overdue ?? 0) > 0"
                 class="overdue report-overdue-badge"
               >
-                {{ progressById.get(project.id)!.overdue }} overdue
+                {{ progressFor(project)?.overdue }} overdue
               </span>
             </template>
           </div>
-          <div class="actions">
-            <span class="badge" :class="{ 'badge-active': project.status === 'active' }">
-              {{ STATUS_LABELS[project.status] }}
-            </span>
-            <span class="badge">{{ project.role }}</span>
-          </div>
+          <span class="badge" :class="{ 'badge-active': project.status === 'active' }">
+            {{ STATUS_LABELS[project.status] }}
+          </span>
+          <span class="badge">{{ project.role }}</span>
         </li>
       </ul>
     </section>

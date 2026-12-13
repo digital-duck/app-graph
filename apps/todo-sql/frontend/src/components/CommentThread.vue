@@ -5,16 +5,16 @@ import type { Comment } from '../commentsApi';
 import { localTime } from '../dates';
 
 const props = defineProps<{ path: string }>();
-const emit = defineEmits<{ changed: [] }>();
+const emit = defineEmits<{ (e: 'changed'): void }>();
 
 const comments = ref<Comment[]>([]);
-const canWrite = ref<boolean>(false);
-const loading = ref<boolean>(true);
-const error = ref<string>('');
-const draft = ref<string>('');
-const sending = ref<boolean>(false);
+const canWrite = ref(false);
+const loading = ref(true);
+const error = ref('');
+const draft = ref('');
+const sending = ref(false);
 
-const trimmedDraft = computed<string>(() => draft.value.trim());
+const trimmedDraft = computed(() => draft.value.trim());
 
 async function load(): Promise<void> {
   const requestedPath = props.path;
@@ -24,25 +24,24 @@ async function load(): Promise<void> {
   error.value = '';
   loading.value = true;
   try {
-    const result = await listComments(requestedPath);
+    const list = await listComments(requestedPath);
     if (requestedPath !== props.path) return;
-    comments.value = result.items;
-    canWrite.value = result.can_write;
+    comments.value = list.items;
+    canWrite.value = list.can_write;
     loading.value = false;
   } catch {
     if (requestedPath !== props.path) return;
-    error.value = 'Could not load the comments.';
     loading.value = false;
+    error.value = 'Could not load the comments.';
   }
 }
 
 async function submit(): Promise<void> {
-  const body = trimmedDraft.value;
-  if (body === '' || sending.value) return;
+  if (!trimmedDraft.value || sending.value) return;
   const requestedPath = props.path;
   sending.value = true;
   try {
-    const created = await addComment(requestedPath, body);
+    const created = await addComment(requestedPath, trimmedDraft.value);
     if (requestedPath !== props.path) return;
     comments.value = [...comments.value, created];
     draft.value = '';
@@ -103,7 +102,11 @@ watch(() => props.path, load);
         maxlength="4000"
         aria-label="Write a comment"
       ></textarea>
-      <button type="submit" class="button-secondary comment-add" :disabled="trimmedDraft === '' || sending">
+      <button
+        type="submit"
+        class="button-secondary comment-add"
+        :disabled="trimmedDraft === '' || sending"
+      >
         Comment
       </button>
     </form>

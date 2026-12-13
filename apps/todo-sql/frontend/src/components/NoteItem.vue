@@ -1,31 +1,31 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
-import { KIND_NAMES } from '../notesApi';
-import type { Note } from '../notesApi';
-import { noteComments } from '../commentsApi';
-import CommentThread from './CommentThread.vue';
-import { noteContacts } from '../linksApi';
-import ContactLinks from './ContactLinks.vue';
+import { computed, ref } from 'vue'
+import { KIND_NAMES } from '../notesApi'
+import type { Note } from '../notesApi'
+import { noteComments } from '../commentsApi'
+import CommentThread from './CommentThread.vue'
+import { noteContacts } from '../linksApi'
+import ContactLinks from './ContactLinks.vue'
 
-const props = defineProps<{ note: Note }>();
-const emit = defineEmits<{ edit: [note: Note]; remove: [note: Note] }>();
+const props = defineProps<{ note: Note }>()
+const emit = defineEmits<{
+  (e: 'edit', note: Note): void
+  (e: 'remove', note: Note): void
+}>()
 
-const showComments = ref<boolean>(false);
-const showContacts = ref<boolean>(false);
+const showComments = ref(false)
+const showContacts = ref(false)
 
-const link = computed<string>(() => {
-  const url = props.note.url;
-  return url !== null && /^https?:\/\//i.test(url) ? url : '';
-});
+const link = computed(() => (props.note.url && /^https?:\/\//i.test(props.note.url) ? props.note.url : ''))
 
-const host = computed<string>(() => {
-  if (link.value === '') return '';
+const host = computed(() => {
+  if (!link.value) return ''
   try {
-    return new URL(link.value).hostname;
+    return new URL(link.value).hostname
   } catch {
-    return '';
+    return ''
   }
-});
+})
 </script>
 
 <template>

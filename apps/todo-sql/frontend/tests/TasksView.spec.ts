@@ -39,23 +39,26 @@ async function mounted() {
 const titles = (w: Awaited<ReturnType<typeof mounted>>) => w.findAll(".task-row .note-title").map((t) => t.text());
 
 describe("TasksView", () => {
-  it("the search form has the words box with the Search button at its right, and the other fields below as filters", async () => {
+  it("the search form has the words box, the Search button below it, and the filters below the button", async () => {
     const w = await mounted();
     const form = w.find("form.search-form");
     const kids = form.element.children;
-    expect([kids[0].className, kids[1].className]).toEqual(["search-row", "filter-row"]);
+    expect(Array.from(kids).map((k) => k.className.split(" ")[0])).toEqual(["search-row", "button-primary", "filter-row"]);
     const row = form.find(".search-row");
     expect(row.find("label.search-words input[name=q]").exists()).toBe(true);
-    const button = row.find("button[type=submit]");
-    expect(button.exists()).toBe(true);
-    expect(button.classes()).toContain("search-button");
-    expect(row.element.children[0].tagName).toBe("LABEL");
-    expect(row.element.children[1]).toBe(button.element);
+    const button = form.find("button[type=submit]");
+    expect(kids[1]).toBe(button.element);
+    expect(button.classes()).toEqual(expect.arrayContaining(["button-primary", "search-button"]));
+    expect(button.find("span.btn-icon").text()).toBe("🔍");
+    expect(button.find("span.btn-icon").attributes("aria-hidden")).toBe("true");
+    expect(button.find("span.btn-label").text()).toBe("Search");
     const filters = form.find(".filter-row");
     expect(filters.find("button").exists()).toBe(false);
     expect(filters.find("select[name=scope]").exists()).toBe(true);
     expect(filters.find("select[name=status]").exists()).toBe(true);
     expect(filters.find("input[name=mine]").exists()).toBe(true);
+    expect(filters.find("input[name=show-done]").exists()).toBe(false);
+    expect(form.find("input[name=show-done]").exists()).toBe(false);
   });
 
   it("the add button starts with a + and the search button with a magnifier, both decorative, with their plain names kept", async () => {
@@ -113,7 +116,7 @@ describe("TasksView", () => {
     vi.mocked(api.listMyTasks).mockResolvedValue([personal({ id: 4, title: "call bank", status: "done", priority: 1, due_date: "2030-01-05" })]);
     const w = mount(TasksView, { global: { stubs: { RouterLink: { template: "<a><slot /></a>" } } } });
     await flushPromises();
-    await w.find("input[name=show-done]").setValue(true);
+    await w.find("select[name=status]").setValue("done");
     await flushPromises();
     await w.find(".task-edit-button").trigger("click");
     expect((w.find("select[name=edit-status]").element as HTMLSelectElement).value).toBe("done");
@@ -170,7 +173,7 @@ describe("TasksView", () => {
     expect(api.deletePersonalTask).toHaveBeenCalledWith(4);
   });
 
-  it("searches by words, place, status, tag and assignment, and shows finished tasks on request", async () => {
+  it("searches by words, place, status, tag and assignment, and shows finished tasks when the status is Done", async () => {
     const w = await mounted();
     await w.find("input[name=q]").setValue("bank");
     await w.find("form[role=search]").trigger("submit");

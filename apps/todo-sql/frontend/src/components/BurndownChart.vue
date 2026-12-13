@@ -8,16 +8,14 @@ const WIDTH = 600
 const HEIGHT = 160
 const PADDING = 8
 
+const first = computed(() => props.points[0])
+const last = computed(() => props.points[props.points.length - 1])
+
+const peak = computed(() => Math.max(1, ...props.points.map((point) => point.remaining)))
+
 const round = (value: number): number => Math.round(value * 10) / 10
 
-const first = computed<BurndownPoint | undefined>(() => props.points[0])
-const last = computed<BurndownPoint | undefined>(() => props.points[props.points.length - 1])
-
-const peak = computed<number>(() =>
-  Math.max(1, ...props.points.map((point) => point.remaining)),
-)
-
-const polylinePoints = computed<string>(() => {
+const linePoints = computed(() => {
   const count = props.points.length
   return props.points
     .map((point, index) => {
@@ -29,10 +27,10 @@ const polylinePoints = computed<string>(() => {
     .join(' ')
 })
 
-const ariaLabel = computed<string>(() => {
-  if (!first.value || !last.value) return ''
-  return `Tasks remaining, ${first.value.date} to ${last.value.date}: from ${first.value.remaining} to ${last.value.remaining}`
-})
+const label = computed(
+  () =>
+    `Tasks remaining, ${first.value.date} to ${last.value.date}: from ${first.value.remaining} to ${last.value.remaining}`,
+)
 </script>
 
 <template>
@@ -45,14 +43,14 @@ const ariaLabel = computed<string>(() => {
       viewBox="0 0 600 160"
       role="img"
       preserveAspectRatio="none"
-      :aria-label="ariaLabel"
+      :aria-label="label"
     >
-      <polyline class="burndown-line" fill="none" :points="polylinePoints" />
+      <polyline class="burndown-line" fill="none" :points="linePoints" />
     </svg>
     <figcaption class="burndown-caption muted">
-      <span class="burndown-from">{{ first?.date }}</span>
+      <span class="burndown-from">{{ first.date }}</span>
       <span class="burndown-peak">most remaining: {{ peak }}</span>
-      <span class="burndown-to">{{ last?.date }}</span>
+      <span class="burndown-to">{{ last.date }}</span>
     </figcaption>
   </figure>
 </template>
