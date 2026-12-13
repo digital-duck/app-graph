@@ -1,0 +1,38 @@
+# Fly.io: ONE machine and ONE volume, because the database is one SQLite file with a single writer.
+# Replace the app name and region with your own; secrets are set with `fly secrets set`, never written here.
+app = "todo-sql-api"
+primary_region = "iad"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  APP_ENV = "production"
+  DATABASE_PATH = "/data/todos.db"
+  PORT = "8080"
+  # CORS_ORIGINS is set as a secret/variable for your web app's address (https://app.<domain>)
+
+[mounts]
+  source = "todo_data"
+  destination = "/data"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = "off"     # always on: reminders and notifications will need it, and a cold start loses nothing but time
+  auto_start_machines = true
+  min_machines_running = 1
+
+  [[http_service.checks]]
+    method = "GET"
+    path = "/health"
+    interval = "15s"
+    timeout = "5s"
+    grace_period = "20s"
+
+[deploy]
+  strategy = "immediate"          # a volume-backed machine cannot roll over: brief downtime per deploy is accepted
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"

@@ -53,13 +53,15 @@ form:
       tier: 2
       spec:
         interface: |
-          Imports: sqlite3, collections.abc, pathlib; from .migrate import migrate. No SQLAlchemy.
-          DATABASE_PATH = "todos.db"      # literal, relative to the working directory
+          Imports: os, sqlite3, collections.abc, pathlib; from .migrate import migrate. No SQLAlchemy.
+          DATABASE_PATH = os.environ.get("DATABASE_PATH") or "todos.db"   # read once at import; default relative to the working directory
           connect(path: str | Path = DATABASE_PATH) -> sqlite3.Connection
           init_db(path: str | Path = DATABASE_PATH) -> None
           get_db() -> Generator[sqlite3.Connection, None, None]
         contract: |
           - connect: check_same_thread=False, row_factory=sqlite3.Row, PRAGMA foreign_keys = ON
+          - DATABASE_PATH is the DATABASE_PATH environment variable when it is set and not empty, else the literal
+            "todos.db" (so a deployed server can keep its file on a mounted volume); no other setting is read here
           - init_db calls migrate(path)
           - get_db yields one connection per request and always closes it
           - no table definition appears in Python

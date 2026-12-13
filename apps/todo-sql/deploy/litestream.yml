@@ -1,0 +1,9 @@
+# Continuous backup of the SQLite file to S3-compatible storage (Cloudflare R2, Backblaze B2, ...).
+# Read through the environment: DATABASE_PATH, LITESTREAM_REPLICA_URL (s3://bucket/path), LITESTREAM_ACCESS_KEY_ID,
+# LITESTREAM_SECRET_ACCESS_KEY, and for a non-AWS store the endpoint in the URL's query (see README).
+dbs:
+  - path: ${DATABASE_PATH}
+    replicas:
+      - url: ${LITESTREAM_REPLICA_URL}
+        retention: 336h
+        sync-interval: 10s

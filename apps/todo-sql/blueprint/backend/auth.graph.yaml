@@ -78,6 +78,10 @@ form:
             never passlib, which is not installed; the token library is `jwt` (pyjwt)
           - SECRET_KEY from the APP_SECRET_KEY environment variable (RuntimeError if shorter than 32
             bytes); when unset, a random key and a logged warning. Never a literal key in the code
+          - when the APP_ENV environment variable equals "production", an unset or empty APP_SECRET_KEY is also a
+            RuntimeError (its message names APP_SECRET_KEY and says it is required in production), raised at import so the
+            server exits and serves nothing; the 32-byte rule applies as always; with any other APP_ENV the random key and
+            the warning stay as they are
           - verify_password returns False, not an exception, on ValueError
           - tokens carry sub and exp; decoding requires both, allows only HS256, and returns None for
             any jwt.InvalidTokenError
