@@ -89,6 +89,19 @@ test('the picker offers the candidates; Link sends the chosen one and shows the 
   expect(screen.queryByRole('button', { name: 'Link' })).toBeNull();
 });
 
+test('with no candidates the picker row explains why instead of offering an empty list', async () => {
+  api.listLinks.mockResolvedValue(full({ candidates: [] }));
+  await show();
+  await openPicker();
+  expect(screen.getByText('No contacts to link. Contacts must belong to the same project (or be personal, for a personal note).')).toBeTruthy();
+});
+
+test('with candidates that explanation is not shown', async () => {
+  await show();
+  await openPicker();
+  expect(screen.queryByText(/No contacts to link/)).toBeNull();
+});
+
 test('Link with nothing chosen sends nothing', async () => {
   await show();
   await openPicker();

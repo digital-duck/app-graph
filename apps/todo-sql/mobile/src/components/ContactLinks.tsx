@@ -1,114 +1,109 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import type { Href } from 'expo-router';
-import { ApiError } from '../http';
 import { linkContact, listLinks, unlinkContact } from '../linksApi';
 import type { ContactRef, LinkList, LinkTarget } from '../linksApi';
+import { ApiError } from '../http';
 import { Dropdown } from './Dropdown';
 
-function failureText(error: unknown): string {
-  if (error instanceof ApiError) {
-    return error.status !== undefined ? error.detail : error.message;
+const NO_CANDIDATES_TEXT =
+  'No contacts to link. Contacts must belong to the same project (or be personal, for a personal note).';
+const CHOOSE_LABEL = 'Choose a contact';
+
+function describeError(error: unknown): string {
+  if (error instanceof ApiError && error.status !== undefined) {
+    return error.detail;
   }
   return error instanceof Error ? error.message : String(error);
 }
 
-function isStale(error: unknown): boolean {
+function needsReload(error: unknown): boolean {
   return error instanceof ApiError && (error.status === 403 || error.status === 404);
 }
 
 export function ContactLinks({ target }: { target: LinkTarget }) {
   const router = useRouter();
-  const [loaded, setLoaded] = useState(false);
   const [canLink, setCanLink] = useState(false);
   const [items, setItems] = useState<ContactRef[]>([]);
   const [candidates, setCandidates] = useState<ContactRef[]>([]);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
-  const [pickerOpen, setPickerOpen] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [pickerShown, setPickerShown] = useState(false);
   const [chosen, setChosen] = useState('');
 
-  const targetKey =
-    target.type === 'task'
-      ? `task:${target.projectId}:${target.taskId}`
-      : `note:${target.noteId}`;
+  const targetRef = useRef(target);
+  targetRef.current = target;
+  const requestId = useRef(0);
+  const targetKey = JSON.stringify(target);
 
-  const applyList = useCallback((list: LinkList) => {
+  const apply = useCallback((list: LinkList) => {
     setCanLink(list.can_link);
     setItems(list.items);
     setCandidates(list.candidates);
+    setLoaded(true);
+    setLoadFailed(false);
   }, []);
 
-  useEffect(() => {
-    let cancelled = false;
-    setLoaded(false);
-    setLoadError(null);
-    setActionError(null);
-    setPickerOpen(false);
-    setChosen('');
-    listLinks(target)
-      .then((list) => {
-        if (cancelled) return;
-        applyList(list);
-        setLoaded(true);
-      })
-      .catch((error: unknown) => {
-        if (cancelled) return;
-        setLoadError(failureText(error));
-        setLoaded(true);
-      });
-    return () => {
-      cancelled = true;
-    };
-    // target is tracked through targetKey so a new object with the same ids does not refetch
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [targetKey, applyList]);
-
-  const reloadKeepingDetail = async () => {
+  const reload = useCallback(async () => {
+    const id = ++requestId.current;
     try {
-      applyList(await listLinks(target));
-    } catch {
-      // the detail already shown stays
+      const list = await listLinks(targetRef.current);
+      if (id === requestId.current) {
+        apply(list);
+      }
+    } catch (e) {
+      if (id === requestId.current) {
+        setError(e instanceof Error ? e.message : String(e));
+        setLoadFailed(true);
+        setLoaded(true);
+      }
     }
-  };
+  }, [apply]);
 
-  const options = useMemo(
-    () => [
-      { value: '', label: 'Choose a contact' },
-      ...candidates.map((candidate) => ({
-        value: String(candidate.id),
-        label: candidate.name,
-      })),
-    ],
-    [candidates],
-  );
+  useEffect(() => {
+    setError(null);
+    setLoaded(false);
+    setLoadFailed(false);
+    setItems([]);
+    setCandidates([]);
+    setCanLink(false);
+    setPickerShown(false);
+    setChosen('');
+    void reload();
+    return () => {
+      requestId.current += 1;
+    };
+  }, [targetKey, reload]);
 
-  const submitLink = async () => {
-    if (chosen === '') return;
+  const handleLink = async () => {
+    if (chosen === '') {
+      return;
+    }
+    setError(null);
     try {
-      const list = await linkContact(target, Number(chosen));
-      applyList(list);
+      const list = await linkContact(targetRef.current, Number(chosen));
+      requestId.current += 1;
+      apply(list);
       setChosen('');
-      setPickerOpen(false);
-      setActionError(null);
-    } catch (error) {
-      setActionError(failureText(error));
-      if (isStale(error)) {
-        await reloadKeepingDetail();
+      setPickerShown(false);
+    } catch (e) {
+      setError(describeError(e));
+      if (needsReload(e)) {
+        await reload();
       }
     }
   };
 
   const performUnlink = async (contact: ContactRef) => {
+    setError(null);
     try {
-      await unlinkContact(target, contact.id);
-      setActionError(null);
-      applyList(await listLinks(target));
-    } catch (error) {
-      setActionError(failureText(error));
-      if (isStale(error)) {
-        await reloadKeepingDetail();
+      await unlinkContact(targetRef.current, contact.id);
+      await reload();
+    } catch (e) {
+      setError(describeError(e));
+      if (needsReload(e)) {
+        await reload();
       }
     }
   };
@@ -126,82 +121,79 @@ export function ContactLinks({ target }: { target: LinkTarget }) {
     ]);
   };
 
-  const failed = loadError !== null || actionError !== null;
+  const options = [
+    { value: '', label: CHOOSE_LABEL },
+    ...candidates.map((c) => ({ value: String(c.id), label: c.name })),
+  ];
 
   return (
     <View style={styles.container}>
-      <View style={styles.headingRow}>
+      <View style={styles.headerRow}>
         <Text accessibilityRole="header" style={styles.heading}>
           Contacts
         </Text>
-        {canLink && loadError === null && (
+        {canLink && (
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Link contact"
-            onPress={() => setPickerOpen((open) => !open)}
-            style={styles.plusButton}
+            onPress={() => setPickerShown((shown) => !shown)}
+            style={styles.addButton}
           >
-            <Text style={styles.plusText}>+</Text>
+            <Text style={styles.addButtonText}>+</Text>
           </Pressable>
         )}
       </View>
 
-      {loadError !== null ? (
-        <Text style={styles.error}>{loadError}</Text>
-      ) : (
-        <>
-          {pickerOpen && (
-            <View style={styles.pickerRow}>
-              <Dropdown
-                label="Contact"
-                options={options}
-                value={chosen}
-                onChange={setChosen}
-              />
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Link"
-                onPress={() => {
-                  void submitLink();
-                }}
-                style={styles.linkButton}
-              >
-                <Text style={styles.linkButtonText}>Link</Text>
-              </Pressable>
-            </View>
-          )}
-          {actionError !== null && <Text style={styles.error}>{actionError}</Text>}
-          {loaded && items.length === 0 && !failed && (
-            <Text style={styles.empty}>No contacts linked.</Text>
-          )}
-          {items.map((contact) => (
-            <View key={contact.id} style={styles.itemRow}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`Open contact ${contact.name}`}
-                onPress={() => router.push(`contact/${contact.id}` as Href)}
-                style={styles.itemMain}
-              >
-                <Text style={styles.name}>{contact.name}</Text>
-                {contact.organisation.trim().length > 0 && (
-                  <Text style={styles.detail}>{contact.organisation}</Text>
-                )}
-                {contact.email ? <Text style={styles.detail}>{contact.email}</Text> : null}
-                {contact.phone ? <Text style={styles.detail}>{contact.phone}</Text> : null}
-              </Pressable>
-              {canLink && (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={`Unlink ${contact.name}`}
-                  onPress={() => confirmUnlink(contact)}
-                  style={styles.unlinkButton}
-                >
-                  <Text style={styles.unlinkText}>Unlink</Text>
-                </Pressable>
+      {error !== null && <Text style={styles.error}>{error}</Text>}
+
+      {pickerShown && !loadFailed && (
+        <View style={styles.picker}>
+          {candidates.length === 0 && <Text style={styles.hint}>{NO_CANDIDATES_TEXT}</Text>}
+          <Dropdown label="Contact" options={options} value={chosen} onChange={setChosen} />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Link"
+            onPress={() => {
+              void handleLink();
+            }}
+            style={styles.linkButton}
+          >
+            <Text style={styles.linkButtonText}>Link</Text>
+          </Pressable>
+        </View>
+      )}
+
+      {!loadFailed &&
+        items.map((contact) => (
+          <View key={contact.id} style={styles.row}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Open contact ${contact.name}`}
+              onPress={() => router.push(`contact/${contact.id}`)}
+              style={styles.rowMain}
+            >
+              <Text style={styles.name}>{contact.name}</Text>
+              {contact.organisation.trim() !== '' && (
+                <Text style={styles.detail}>{contact.organisation}</Text>
               )}
-            </View>
-          ))}
-        </>
+              {!!contact.email && <Text style={styles.detail}>{contact.email}</Text>}
+              {!!contact.phone && <Text style={styles.detail}>{contact.phone}</Text>}
+            </Pressable>
+            {canLink && (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Unlink ${contact.name}`}
+                onPress={() => confirmUnlink(contact)}
+                style={styles.unlinkButton}
+              >
+                <Text style={styles.unlinkText}>Unlink</Text>
+              </Pressable>
+            )}
+          </View>
+        ))}
+
+      {loaded && !loadFailed && error === null && items.length === 0 && (
+        <Text style={styles.hint}>No contacts linked.</Text>
       )}
     </View>
   );
@@ -209,9 +201,9 @@ export function ContactLinks({ target }: { target: LinkTarget }) {
 
 const styles = StyleSheet.create({
   container: {
-    paddingVertical: 8,
+    marginVertical: 12,
   },
-  headingRow: {
+  headerRow: {
     flexDirection: 'row',
     alignItems: 'center',
     marginBottom: 8,
@@ -222,7 +214,7 @@ const styles = StyleSheet.create({
     color: '#111111',
     marginRight: 10,
   },
-  plusButton: {
+  addButton: {
     width: 28,
     height: 28,
     borderRadius: 14,
@@ -230,47 +222,46 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  plusText: {
+  addButtonText: {
     color: '#ffffff',
     fontSize: 18,
     lineHeight: 20,
     fontWeight: '600',
   },
-  pickerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 8,
-  },
-  linkButton: {
-    marginLeft: 10,
-    paddingVertical: 7,
-    paddingHorizontal: 14,
-    borderRadius: 8,
-    backgroundColor: '#1a56db',
-  },
-  linkButtonText: {
-    color: '#ffffff',
-    fontSize: 14,
-    fontWeight: '600',
-  },
   error: {
     color: '#b00020',
-    fontSize: 14,
     marginBottom: 8,
   },
-  empty: {
+  picker: {
+    marginBottom: 12,
+    gap: 8,
+  },
+  hint: {
     color: '#666666',
     fontSize: 14,
   },
-  itemRow: {
+  linkButton: {
+    alignSelf: 'flex-start',
+    backgroundColor: '#1a56db',
+    borderRadius: 8,
+    paddingVertical: 8,
+    paddingHorizontal: 16,
+  },
+  linkButtonText: {
+    color: '#ffffff',
+    fontWeight: '600',
+  },
+  row: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 6,
+    justifyContent: 'space-between',
+    paddingVertical: 8,
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: '#d0d0d0',
   },
-  itemMain: {
+  rowMain: {
     flex: 1,
+    paddingRight: 8,
   },
   name: {
     fontSize: 16,
@@ -284,13 +275,9 @@ const styles = StyleSheet.create({
   unlinkButton: {
     paddingVertical: 6,
     paddingHorizontal: 10,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: '#b00020',
-    marginLeft: 8,
   },
   unlinkText: {
     color: '#b00020',
-    fontSize: 13,
+    fontWeight: '600',
   },
 });

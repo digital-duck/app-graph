@@ -85,6 +85,9 @@ form:
           - the picker row: one Dropdown with label 'Contact' and the options 'Choose a contact' (value '') followed by one
             per candidate (value the id as text, label the name), showing 'Choose a contact' at first; a Pressable with
             accessibilityRole 'button', accessibilityLabel 'Link' and the text 'Link'
+          - when the picker row is shown and there are no candidates, it shows the exact text 'No contacts to link. Contacts
+            must belong to the same project (or be personal, for a personal note).' above the Dropdown and Link button,
+            which stay; with candidates that text is not shown
           - Link with nothing chosen sends nothing; otherwise it calls linkContact(target, the chosen id); the answer
             replaces can_link, items and candidates, the choice is cleared and the row is hidden; a failure shows the
             ApiError's detail when it has a status, else its full message, as text; a 403 or 404 also reloads the links,
