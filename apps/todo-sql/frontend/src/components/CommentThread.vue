@@ -8,44 +8,48 @@ const props = defineProps<{ path: string }>();
 const emit = defineEmits<{ changed: [] }>();
 
 const comments = ref<Comment[]>([]);
-const canWrite = ref(false);
-const loading = ref(true);
-const error = ref('');
-const draft = ref('');
-const sending = ref(false);
+const canWrite = ref<boolean>(false);
+const loading = ref<boolean>(true);
+const error = ref<string>('');
+const draft = ref<string>('');
+const sending = ref<boolean>(false);
 
-const trimmedDraft = computed(() => draft.value.trim());
+const trimmedDraft = computed<string>(() => draft.value.trim());
 
 async function load(): Promise<void> {
-  const requested = props.path;
+  const requestedPath = props.path;
   comments.value = [];
   canWrite.value = false;
   draft.value = '';
   error.value = '';
   loading.value = true;
   try {
-    const list = await listComments(requested);
-    if (requested !== props.path) return;
-    comments.value = list.items;
-    canWrite.value = list.can_write;
+    const result = await listComments(requestedPath);
+    if (requestedPath !== props.path) return;
+    comments.value = result.items;
+    canWrite.value = result.can_write;
+    loading.value = false;
   } catch {
-    if (requested !== props.path) return;
+    if (requestedPath !== props.path) return;
     error.value = 'Could not load the comments.';
-  } finally {
-    if (requested === props.path) loading.value = false;
+    loading.value = false;
   }
 }
 
 async function submit(): Promise<void> {
-  if (!trimmedDraft.value || sending.value) return;
+  const body = trimmedDraft.value;
+  if (body === '' || sending.value) return;
+  const requestedPath = props.path;
   sending.value = true;
   try {
-    const created = await addComment(props.path, trimmedDraft.value);
+    const created = await addComment(requestedPath, body);
+    if (requestedPath !== props.path) return;
     comments.value = [...comments.value, created];
     draft.value = '';
     error.value = '';
     emit('changed');
   } catch {
+    if (requestedPath !== props.path) return;
     error.value = 'Could not add the comment.';
   } finally {
     sending.value = false;
@@ -53,12 +57,15 @@ async function submit(): Promise<void> {
 }
 
 async function remove(id: number): Promise<void> {
+  const requestedPath = props.path;
   try {
-    await deleteComment(props.path, id);
+    await deleteComment(requestedPath, id);
+    if (requestedPath !== props.path) return;
     comments.value = comments.value.filter((comment) => comment.id !== id);
     error.value = '';
     emit('changed');
   } catch {
+    if (requestedPath !== props.path) return;
     error.value = 'Could not delete the comment.';
   }
 }
@@ -96,7 +103,7 @@ watch(() => props.path, load);
         maxlength="4000"
         aria-label="Write a comment"
       ></textarea>
-      <button type="submit" class="button-secondary comment-add" :disabled="!trimmedDraft || sending">
+      <button type="submit" class="button-secondary comment-add" :disabled="trimmedDraft === '' || sending">
         Comment
       </button>
     </form>

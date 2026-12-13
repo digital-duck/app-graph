@@ -6,26 +6,24 @@ import TaskMeta from './TaskMeta.vue'
 const props = defineProps<{ tasks: Task[]; readonly?: boolean }>()
 
 const emit = defineEmits<{
-  (e: 'move', id: number, status: TaskStatus): void
-  (e: 'open', id: number): void
+  move: [id: number, status: TaskStatus]
+  open: [id: number]
 }>()
 
 const draggedId = ref<number | null>(null)
 
 const columns = computed(() =>
-  STATUSES.map((status) => {
-    const cards = props.tasks
+  STATUSES.map((status) => ({
+    status,
+    cards: props.tasks
       .filter((task) => task.status === status)
-      .sort((a, b) => a.priority - b.priority || a.id - b.id)
-    return { status, name: STATUS_NAMES[status], cards }
-  }),
+      .sort((a, b) => a.priority - b.priority || a.id - b.id),
+  })),
 )
 
-function requestMove(id: number, status: TaskStatus) {
-  if (props.readonly) return
-  const task = props.tasks.find((candidate) => candidate.id === id)
-  if (!task || task.status === status) return
-  emit('move', id, status)
+function requestMove(task: Task | undefined, status: TaskStatus) {
+  if (props.readonly || !task || task.status === status) return
+  emit('move', task.id, status)
 }
 
 function onDragStart(event: DragEvent, id: number) {
@@ -37,11 +35,11 @@ function onDrop(status: TaskStatus) {
   const id = draggedId.value
   draggedId.value = null
   if (id === null) return
-  requestMove(id, status)
+  requestMove(props.tasks.find((task) => task.id === id), status)
 }
 
-function onSelectChange(event: Event, id: number) {
-  requestMove(id, (event.target as HTMLSelectElement).value as TaskStatus)
+function onSelect(task: Task, event: Event) {
+  requestMove(task, (event.target as HTMLSelectElement).value as TaskStatus)
 }
 </script>
 
@@ -56,7 +54,7 @@ function onSelectChange(event: Event, id: number) {
       @drop.prevent="onDrop(column.status)"
     >
       <h3 class="board-heading">
-        {{ column.name }}
+        {{ STATUS_NAMES[column.status] }}
         <span class="board-count">{{ column.cards.length }}</span>
       </h3>
       <ul class="board-cards">
@@ -75,7 +73,7 @@ function onSelectChange(event: Event, id: number) {
             v-if="!readonly"
             class="card-status"
             :value="task.status"
-            @change="onSelectChange($event, task.id)"
+            @change="onSelect(task, $event)"
           >
             <option v-for="status in STATUSES" :key="status" :value="status">
               {{ STATUS_NAMES[status] }}

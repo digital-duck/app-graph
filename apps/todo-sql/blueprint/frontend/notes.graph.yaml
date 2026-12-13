@@ -165,7 +165,7 @@ form:
             resets offset to 0 and runs run()) with: input[name=q] type=text maxlength 200 labelled "Words"; select[name=kind]
             ("Any kind" value '' then one option per KINDS); select[name=scope] labelled "Where" with options "Everywhere"
             (value ''), "Personal" (value 'personal') and one per project (value its id, its name); select[name=tag] ("Any tag"
-            then the tags) shown only when there are tags; button[type=submit].button-primary "Search" (its content is span.btn-icon aria-hidden="true" with the text "🔍" followed by span.btn-label with the plain name; nothing else)
+            then the tags) shown only when there are tags; and the button[type=submit] "Search" (its content is span.btn-icon aria-hidden="true" with the text "🔍" followed by span.btn-label with the plain name; nothing else). Layout: the form has exactly two children, in this order: div.search-row holding the "Words" label (class "field search-words", NOT field-wide) and then the Search submit button (class "button-primary search-button"); and div.filter-row holding every other field of the form (the dropdowns, the checkboxes and any other input) and never a button
           - <section class="panel note-results">: p.page-error role="alert" with the error; p.muted "Loading…" while
             loading; otherwise p.muted.note-count ("0 notes", else "FIRST–LAST of TOTAL" with FIRST = offset + 1 and LAST =
             offset + items shown), p.empty "No notes yet. Add a thought, an article, a video or a book." when there are none,

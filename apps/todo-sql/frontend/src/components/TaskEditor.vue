@@ -2,8 +2,14 @@
 import { computed, ref, watch } from 'vue'
 import type { Member } from '../projectsApi'
 import type { Milestone } from '../milestonesApi'
-import { PRIORITY_NAMES, STATUSES, STATUS_NAMES } from '../tasksApi'
-import type { Task, TaskInput, TaskStatus } from '../tasksApi'
+import {
+  STATUSES,
+  STATUS_NAMES,
+  PRIORITY_NAMES,
+  type Task,
+  type TaskInput,
+  type TaskStatus,
+} from '../tasksApi'
 
 const props = defineProps<{
   task: Task
@@ -33,64 +39,70 @@ const tagsText = ref<string>(props.task.tags.join(', '))
 const dueDate = ref<string>(props.task.due_date ?? '')
 const chosenDependency = ref<number | null>(null)
 
-// Parent re-sends the same task after link/unlink; only a different task should discard edits.
-watch(
-  () => props.task.id,
-  () => {
-    title.value = props.task.title
-    description.value = props.task.description
-    status.value = props.task.status
-    priority.value = props.task.priority
-    assigneeId.value = props.task.assignee_id
-    milestoneId.value = props.task.milestone_id
-    tagsText.value = props.task.tags.join(', ')
-    dueDate.value = props.task.due_date ?? ''
-    chosenDependency.value = null
-  },
-)
+function resetFields(): void {
+  title.value = props.task.title
+  description.value = props.task.description
+  status.value = props.task.status
+  priority.value = props.task.priority
+  assigneeId.value = props.task.assignee_id
+  milestoneId.value = props.task.milestone_id
+  tagsText.value = props.task.tags.join(', ')
+  dueDate.value = props.task.due_date ?? ''
+  chosenDependency.value = null
+}
 
-const assigneeOptions = computed(() =>
-  props.members.filter(
-    (member) => member.role !== 'viewer' || member.user_id === props.task.assignee_id,
-  ),
-)
+watch(() => props.task, resetFields)
 
-const dependencyCandidates = computed(() =>
+const assigneeOptions = computed<{ user_id: number; email: string }[]>(() => {
+  const current = props.task.assignee_id
+  const options = props.members
+    .filter((member) => member.role !== 'viewer' || member.user_id === current)
+    .map((member) => ({ user_id: member.user_id, email: member.email }))
+  if (current !== null && !options.some((option) => option.user_id === current)) {
+    options.push({ user_id: current, email: props.task.assignee_email ?? `#${current}` })
+  }
+  return options
+})
+
+const candidates = computed<Task[]>(() =>
   props.tasks.filter(
     (other) => other.id !== props.task.id && !props.task.depends_on.includes(other.id),
   ),
 )
 
-const titleBlank = computed(() => title.value.trim() === '')
-
-function titleOf(id: number): string {
+function dependencyTitle(id: number): string {
   return props.tasks.find((other) => other.id === id)?.title ?? `#${id}`
 }
 
-function submit() {
+const titleBlank = computed<boolean>(() => title.value.trim() === '')
+
+function differs(next: unknown, previous: unknown): boolean {
+  return JSON.stringify(next) !== JSON.stringify(previous)
+}
+
+function submit(): void {
   if (props.readonly || titleBlank.value) return
-  const change: Partial<TaskInput> = {}
-  function consider<K extends keyof TaskInput>(key: K, value: TaskInput[K]) {
-    if (JSON.stringify(value) !== JSON.stringify(props.task[key])) change[key] = value
-  }
-  consider('title', title.value.trim())
-  consider('description', description.value.trim())
-  consider('status', status.value)
-  consider('priority', priority.value)
-  consider('assignee_id', assigneeId.value)
-  consider('milestone_id', milestoneId.value)
-  consider(
-    'tags',
-    tagsText.value
+  const next: TaskInput = {
+    title: title.value.trim(),
+    description: description.value.trim(),
+    status: status.value,
+    priority: priority.value,
+    assignee_id: assigneeId.value,
+    due_date: dueDate.value === '' ? null : dueDate.value,
+    milestone_id: milestoneId.value,
+    tags: tagsText.value
       .split(',')
       .map((tag) => tag.trim())
       .filter((tag) => tag !== ''),
-  )
-  consider('due_date', dueDate.value === '' ? null : dueDate.value)
-  emit('save', change)
+  }
+  const change: Record<string, unknown> = {}
+  for (const key of Object.keys(next) as (keyof TaskInput)[]) {
+    if (differs(next[key], props.task[key])) change[key] = next[key]
+  }
+  emit('save', change as Partial<TaskInput>)
 }
 
-function addDependency() {
+function addDependency(): void {
   if (chosenDependency.value === null) return
   emit('link', chosenDependency.value)
   chosenDependency.value = null
@@ -102,7 +114,7 @@ function addDependency() {
     <fieldset class="editor-fields" :disabled="readonly">
       <label class="field field-wide">
         Title
-        <input v-model="title" type="text" name="title" />
+        <input v-model="title" name="title" type="text" />
       </label>
       <label class="field field-wide">
         Description
@@ -128,8 +140,8 @@ function addDependency() {
         Assignee
         <select v-model="assigneeId" name="assignee">
           <option :value="null">Unassigned</option>
-          <option v-for="member in assigneeOptions" :key="member.user_id" :value="member.user_id">
-            {{ member.email }}
+          <option v-for="option in assigneeOptions" :key="option.user_id" :value="option.user_id">
+            {{ option.email }}
           </option>
         </select>
       </label>
@@ -144,11 +156,11 @@ function addDependency() {
       </label>
       <label class="field field-wide">
         Tags
-        <input v-model="tagsText" type="text" name="tags" placeholder="comma separated" />
+        <input v-model="tagsText" name="tags" type="text" placeholder="comma separated" />
       </label>
       <label class="field">
         Due date
-        <input v-model="dueDate" type="date" name="due_date" />
+        <input v-model="dueDate" name="due_date" type="date" />
       </label>
     </fieldset>
 
@@ -157,22 +169,22 @@ function addDependency() {
       <p v-if="task.depends_on.length === 0" class="muted">Nothing.</p>
       <ul v-else class="dependency-list">
         <li v-for="id in task.depends_on" :key="id" class="dependency">
-          <span class="task-title">{{ titleOf(id) }}</span>
+          <span class="task-title">{{ dependencyTitle(id) }}</span>
           <button
             v-if="!readonly"
             type="button"
             class="button-ghost dependency-remove"
-            :aria-label="`Stop waiting for ${titleOf(id)}`"
+            :aria-label="`Stop waiting for ${dependencyTitle(id)}`"
             @click="emit('unlink', id)"
           >
             Remove
           </button>
         </li>
       </ul>
-      <div v-if="!readonly && dependencyCandidates.length > 0" class="inline-form">
+      <div v-if="!readonly && candidates.length > 0" class="inline-form">
         <select v-model="chosenDependency" name="dependency" aria-label="Wait for another task">
           <option :value="null">Choose a task</option>
-          <option v-for="candidate in dependencyCandidates" :key="candidate.id" :value="candidate.id">
+          <option v-for="candidate in candidates" :key="candidate.id" :value="candidate.id">
             {{ candidate.title }}
           </option>
         </select>

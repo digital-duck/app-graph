@@ -1,3 +1,4 @@
+// src/router.ts
 import { createRouter, createWebHistory } from 'vue-router';
 import type { Router, RouterHistory } from 'vue-router';
 import LoginView from './views/LoginView.vue';
@@ -34,11 +35,11 @@ export function createAppRouter(history: RouterHistory = createWebHistory()): Ro
   });
 
   router.beforeEach((to) => {
-    const signedIn = sessionToken.value !== null;
-    if (!to.meta.public && !signedIn) {
+    const hasSession = sessionToken.value !== null;
+    if (!to.meta.public && !hasSession) {
       return { name: 'login', query: { redirect: to.fullPath } };
     }
-    if (to.name === 'login' && signedIn) {
+    if (to.name === 'login' && hasSession) {
       return { name: 'projects' };
     }
     return true;

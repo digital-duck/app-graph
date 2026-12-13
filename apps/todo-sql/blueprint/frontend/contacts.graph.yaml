@@ -230,7 +230,7 @@ form:
           - <form class="field-form search-form" role="search"> (submit: offset 0, run): input[name=q] "Words";
             select[name=kind] ("Anyone" value '' then CONTACT_KINDS); input[name=organisation]; select[name=scope] "Where"
             ("Everywhere" '', "Personal" 'personal', then each project by id); select[name=tag] ("Any tag") only when there
-            are tags; submit button "Search" (its content is span.btn-icon aria-hidden="true" with the text "🔍" followed by span.btn-label with the plain name; nothing else)
+            are tags; submit button "Search" (its content is span.btn-icon aria-hidden="true" with the text "🔍" followed by span.btn-label with the plain name; nothing else). Layout: the form has exactly two children, in this order: div.search-row holding the "Words" label (class "field search-words", NOT field-wide) and then the Search submit button (class "button-primary search-button"); and div.filter-row holding every other field of the form (the dropdowns, the checkboxes and any other input) and never a button
           - section.panel.contact-results: p.page-error role="alert"; p.muted "Loading…"; else p.muted.contact-count ("0
             contacts" or "FIRST–LAST of TOTAL"), p.empty "No contacts found." or ul.rows of <ContactItem> (remove:
             deleteContact, failure "Could not delete the contact."; reload, stepping back from an emptied later page); over

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { listProjects } from '../projectsApi'
 import type { Project } from '../projectsApi'
@@ -25,6 +25,13 @@ const tasks = ref<MyTask[]>([])
 const loaded = ref(false)
 const error = ref('')
 
+const q = ref('')
+const scope = ref<'' | 'personal' | number>('')
+const status = ref<TaskStatus | ''>('')
+const tag = ref('')
+const mine = ref(false)
+const showDone = ref(false)
+
 const adding = ref(false)
 const newTitle = ref('')
 const newProject = ref<number | null>(null)
@@ -32,38 +39,35 @@ const newPriority = ref(2)
 const newDue = ref('')
 const newText = ref('')
 
-const query = ref('')
-const scope = ref<'' | 'personal' | number>('')
-const status = ref<TaskStatus | ''>('')
-const tag = ref('')
-const mine = ref(false)
-const showDone = ref(false)
-
 const editingId = ref<number | null>(null)
 const editTitle = ref('')
 const editStatus = ref<TaskStatus>('backlog')
 const editPriority = ref(2)
 const editDue = ref('')
-const editProject = ref<number | null>(null)
 const editText = ref('')
+const editProject = ref<number | null>(null)
 
-function writableProjects(): Project[] {
-  return projects.value.filter((project) => project.role !== 'viewer')
-}
+const writableProjects = computed(() => projects.value.filter((p) => p.role !== 'viewer'))
+const showTagFilter = computed(() => typeof scope.value === 'number' && tags.value.length > 0)
+const countLabel = computed(() =>
+  tasks.value.length === 1 ? '1 task' : `${tasks.value.length} tasks`,
+)
 
 async function load(): Promise<void> {
-  error.value = ''
   try {
     const result = await listMyTasks({
       assignedToMe: mine.value,
       personal: scope.value === 'personal',
       projectId: typeof scope.value === 'number' ? scope.value : null,
       status: status.value,
-      q: query.value,
+      q: q.value,
       tag: tag.value,
     })
-    const keepDone = showDone.value || status.value === 'done'
-    tasks.value = keepDone ? result : result.filter((task) => task.status !== 'done')
+    tasks.value =
+      showDone.value || status.value === 'done'
+        ? result
+        : result.filter((t) => t.status !== 'done')
+    error.value = ''
   } catch {
     error.value = 'Could not load tasks. Is the backend running?'
   } finally {
@@ -71,33 +75,24 @@ async function load(): Promise<void> {
   }
 }
 
-watch(scope, async (value) => {
+async function onScopeChange(): Promise<void> {
   tag.value = ''
   tags.value = []
-  if (typeof value === 'number') {
-    try {
-      tags.value = await listTags(value)
-    } catch {
-      tags.value = []
-    }
-  }
-  await load()
-})
-
-watch([status, tag, mine, showDone], () => {
+  const chosen = scope.value
+  const pending = typeof chosen === 'number' ? listTags(chosen).catch(() => []) : null
   void load()
-})
-
-onMounted(async () => {
-  try {
-    projects.value = await listProjects()
-  } catch {
-    projects.value = []
+  if (pending) {
+    const result = await pending
+    if (scope.value === chosen) tags.value = result
   }
-  await load()
-})
+}
 
-function resetAddForm(): void {
+function openEditor(): void {
+  adding.value = true
+}
+
+function closeEditor(): void {
+  adding.value = false
   newTitle.value = ''
   newProject.value = null
   newPriority.value = 2
@@ -105,42 +100,30 @@ function resetAddForm(): void {
   newText.value = ''
 }
 
-async function submitAdd(): Promise<void> {
+async function addTask(): Promise<void> {
   const title = newTitle.value.trim()
   if (!title) return
-  const payload = {
+  const input = {
     title,
     description: newText.value.trim(),
     priority: newPriority.value,
     due_date: newDue.value || null,
   }
   try {
-    if (newProject.value === null) {
-      await createPersonalTask(payload)
-    } else {
-      await createTask(newProject.value, payload)
-    }
+    if (newProject.value === null) await createPersonalTask(input)
+    else await createTask(newProject.value, input)
   } catch {
     error.value = 'Could not add the task.'
     return
   }
-  resetAddForm()
-  adding.value = false
+  closeEditor()
   await load()
-}
-
-function cancelAdd(): void {
-  adding.value = false
-  resetAddForm()
 }
 
 async function setStatus(task: MyTask, next: TaskStatus): Promise<void> {
   try {
-    if (task.project_id === null) {
-      await updatePersonalTask(task.id, { status: next })
-    } else {
-      await updateTask(task.project_id, task.id, { status: next })
-    }
+    if (task.project_id === null) await updatePersonalTask(task.id, { status: next })
+    else await updateTask(task.project_id, task.id, { status: next })
   } catch {
     error.value = 'Could not update the task.'
     return
@@ -148,8 +131,8 @@ async function setStatus(task: MyTask, next: TaskStatus): Promise<void> {
   await load()
 }
 
-function toggleDone(task: MyTask): void {
-  void setStatus(task, task.status === 'done' ? 'backlog' : 'done')
+function toggleDone(task: MyTask): Promise<void> {
+  return setStatus(task, task.status === 'done' ? 'backlog' : 'done')
 }
 
 async function removeTask(task: MyTask): Promise<void> {
@@ -168,8 +151,12 @@ function startEdit(task: MyTask): void {
   editStatus.value = task.status
   editPriority.value = task.priority
   editDue.value = task.due_date ?? ''
-  editProject.value = null
   editText.value = task.description
+  editProject.value = null
+}
+
+function cancelEdit(): void {
+  editingId.value = null
 }
 
 async function saveEdit(task: MyTask): Promise<void> {
@@ -184,10 +171,10 @@ async function saveEdit(task: MyTask): Promise<void> {
   }
   try {
     if (task.project_id === null) {
-      await updatePersonalTask(task.id, {
-        ...change,
-        ...(editProject.value !== null ? { project_id: editProject.value } : {}),
-      })
+      await updatePersonalTask(
+        task.id,
+        editProject.value === null ? change : { ...change, project_id: editProject.value },
+      )
     } else {
       await updateTask(task.project_id, task.id, change)
     }
@@ -198,18 +185,22 @@ async function saveEdit(task: MyTask): Promise<void> {
   editingId.value = null
   await load()
 }
+
+onMounted(async () => {
+  try {
+    projects.value = await listProjects()
+  } catch {
+    projects.value = []
+  }
+  await load()
+})
 </script>
 
 <template>
   <main class="page">
     <header class="page-header">
       <h1>Tasks</h1>
-      <button
-        v-if="!adding"
-        type="button"
-        class="button-primary task-new"
-        @click="adding = true"
-      >
+      <button v-if="!adding" type="button" class="button-primary task-new" @click="openEditor">
         <span class="btn-icon" aria-hidden="true">+</span><span class="btn-label">New task</span>
       </button>
     </header>
@@ -217,45 +208,37 @@ async function saveEdit(task: MyTask): Promise<void> {
     <p v-if="error" class="page-error" role="alert">{{ error }}</p>
 
     <section v-if="adding" class="panel task-editor">
-      <form class="field-form task-add" @submit.prevent="submitAdd">
+      <form class="field-form task-add" @submit.prevent="addTask">
         <label class="field field-wide">
           <span>Title</span>
-          <input v-model="newTitle" name="new-title" type="text" maxlength="200" required />
+          <input v-model="newTitle" type="text" name="new-title" maxlength="200" required />
         </label>
         <label class="field">
           <span>Belongs to</span>
           <select v-model="newProject" name="new-project">
             <option :value="null">None (personal)</option>
-            <option v-for="project in writableProjects()" :key="project.id" :value="project.id">
-              {{ project.name }}
-            </option>
+            <option v-for="p in writableProjects" :key="p.id" :value="p.id">{{ p.name }}</option>
           </select>
         </label>
         <label class="field">
           <span>Priority</span>
-          <select v-model="newPriority" name="new-priority">
-            <option v-for="value in priorities" :key="value" :value="value">
-              {{ PRIORITY_NAMES[value] }}
-            </option>
+          <select v-model.number="newPriority" name="new-priority">
+            <option v-for="p in priorities" :key="p" :value="p">{{ PRIORITY_NAMES[p] }}</option>
           </select>
         </label>
         <label class="field">
           <span>Due</span>
-          <input v-model="newDue" name="new-due" type="date" />
+          <input v-model="newDue" type="date" name="new-due" />
         </label>
         <label class="field field-wide">
           <span>Description</span>
           <textarea v-model="newText" name="new-text" maxlength="5000"></textarea>
         </label>
         <div class="actions">
-          <button
-            type="submit"
-            class="button-primary task-add-save"
-            :disabled="!newTitle.trim()"
-          >
+          <button type="submit" class="button-primary task-add-save" :disabled="!newTitle.trim()">
             Add task
           </button>
-          <button type="button" class="button-secondary task-add-cancel" @click="cancelAdd">
+          <button type="button" class="button-secondary task-add-cancel" @click="closeEditor">
             Cancel
           </button>
         </div>
@@ -264,54 +247,50 @@ async function saveEdit(task: MyTask): Promise<void> {
 
     <section class="panel">
       <form class="field-form search-form" role="search" @submit.prevent="load">
-        <label class="field field-wide">
-          <span>Words</span>
-          <input
-            v-model="query"
-            name="q"
-            type="text"
-            maxlength="200"
-            placeholder="Title or description"
-          />
-        </label>
-        <label class="field">
-          <span>Where</span>
-          <select v-model="scope" name="scope">
-            <option value="">Everywhere</option>
-            <option value="personal">Personal</option>
-            <option v-for="project in projects" :key="project.id" :value="project.id">
-              {{ project.name }}
-            </option>
-          </select>
-        </label>
-        <label class="field">
-          <span>Status</span>
-          <select v-model="status" name="status">
-            <option value="">Any status</option>
-            <option v-for="value in STATUSES" :key="value" :value="value">
-              {{ STATUS_NAMES[value] }}
-            </option>
-          </select>
-        </label>
-        <label v-if="typeof scope === 'number' && tags.length > 0" class="field">
-          <span>Tag</span>
-          <select v-model="tag" name="tag">
-            <option value="">Any tag</option>
-            <option v-for="name in tags" :key="name" :value="name">{{ name }}</option>
-          </select>
-        </label>
-        <label class="field search-mine">
-          <input v-model="mine" name="mine" type="checkbox" />
-          <span>Assigned to me</span>
-        </label>
-        <label class="field search-mine">
-          <input v-model="showDone" name="show-done" type="checkbox" />
-          <span>Show done</span>
-        </label>
-        <div class="actions">
-          <button type="submit" class="button-primary">
+        <div class="search-row">
+          <label class="field search-words">
+            <span>Words</span>
+            <input
+              v-model="q"
+              type="text"
+              name="q"
+              maxlength="200"
+              placeholder="Title or description"
+            />
+          </label>
+          <button type="submit" class="button-primary search-button">
             <span class="btn-icon" aria-hidden="true">🔍</span><span class="btn-label">Search</span>
           </button>
+        </div>
+        <div class="filter-row">
+          <label class="field">
+            <span>Where</span>
+            <select v-model="scope" name="scope" @change="onScopeChange">
+              <option value="">Everywhere</option>
+              <option value="personal">Personal</option>
+              <option v-for="p in projects" :key="p.id" :value="p.id">{{ p.name }}</option>
+            </select>
+          </label>
+          <label class="field">
+            <select v-model="status" name="status" aria-label="Status" @change="load">
+              <option value="">Any status</option>
+              <option v-for="s in STATUSES" :key="s" :value="s">{{ STATUS_NAMES[s] }}</option>
+            </select>
+          </label>
+          <label v-if="showTagFilter" class="field">
+            <select v-model="tag" name="tag" aria-label="Tag" @change="load">
+              <option value="">Any tag</option>
+              <option v-for="t in tags" :key="t" :value="t">{{ t }}</option>
+            </select>
+          </label>
+          <label class="field search-mine">
+            <input v-model="mine" type="checkbox" name="mine" @change="load" />
+            <span>Assigned to me</span>
+          </label>
+          <label class="field search-mine">
+            <input v-model="showDone" type="checkbox" name="show-done" @change="load" />
+            <span>Show done</span>
+          </label>
         </div>
       </form>
     </section>
@@ -319,10 +298,8 @@ async function saveEdit(task: MyTask): Promise<void> {
     <section class="panel task-list">
       <p v-if="!loaded" class="muted">Loading…</p>
       <template v-else>
-        <p class="muted task-count">{{ tasks.length === 1 ? '1 task' : `${tasks.length} tasks` }}</p>
-        <p v-if="tasks.length === 0" class="empty">
-          No tasks to show. Add one before there is a project.
-        </p>
+        <p class="muted task-count">{{ countLabel }}</p>
+        <p v-if="tasks.length === 0" class="empty">No tasks to show. Add one before there is a project.</p>
         <ul v-else class="rows">
           <li
             v-for="task in tasks"
@@ -338,35 +315,29 @@ async function saveEdit(task: MyTask): Promise<void> {
             >
               <label class="field field-wide">
                 <span>Title</span>
-                <input v-model="editTitle" name="edit-title" type="text" maxlength="200" required />
+                <input v-model="editTitle" type="text" name="edit-title" maxlength="200" required />
               </label>
               <label class="field">
                 <span>Status</span>
                 <select v-model="editStatus" name="edit-status">
-                  <option v-for="value in STATUSES" :key="value" :value="value">
-                    {{ STATUS_NAMES[value] }}
-                  </option>
+                  <option v-for="s in STATUSES" :key="s" :value="s">{{ STATUS_NAMES[s] }}</option>
                 </select>
               </label>
               <label class="field">
                 <span>Priority</span>
-                <select v-model="editPriority" name="edit-priority">
-                  <option v-for="value in priorities" :key="value" :value="value">
-                    {{ PRIORITY_NAMES[value] }}
-                  </option>
+                <select v-model.number="editPriority" name="edit-priority">
+                  <option v-for="p in priorities" :key="p" :value="p">{{ PRIORITY_NAMES[p] }}</option>
                 </select>
               </label>
               <label class="field">
                 <span>Due</span>
-                <input v-model="editDue" name="edit-due" type="date" />
+                <input v-model="editDue" type="date" name="edit-due" />
               </label>
               <label v-if="task.project_id === null" class="field">
                 <span>Project</span>
                 <select v-model="editProject" name="edit-project">
                   <option :value="null">None (personal)</option>
-                  <option v-for="project in writableProjects()" :key="project.id" :value="project.id">
-                    {{ project.name }}
-                  </option>
+                  <option v-for="p in writableProjects" :key="p.id" :value="p.id">{{ p.name }}</option>
                 </select>
               </label>
               <label class="field field-wide">
@@ -375,7 +346,7 @@ async function saveEdit(task: MyTask): Promise<void> {
               </label>
               <div class="actions">
                 <button type="submit" class="button-primary task-save">Save</button>
-                <button type="button" class="button-secondary task-cancel" @click="editingId = null">
+                <button type="button" class="button-secondary task-cancel" @click="cancelEdit">
                   Cancel
                 </button>
               </div>

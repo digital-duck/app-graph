@@ -28,6 +28,26 @@ async function add() {
 }
 
 describe("UsersView", () => {
+  it("the search form has the words box with the Search button at its right, and the dropdowns below as filters", async () => {
+    const w = mount(UsersView);
+    await flushPromises();
+    const form = w.find("form.search-form");
+    const kids = form.element.children;
+    expect([kids[0].className, kids[1].className]).toEqual(["search-row", "filter-row"]);
+    const row = form.find(".search-row");
+    expect(row.find("label.search-words input[name=q]").exists()).toBe(true);
+    const button = row.find("button[type=submit]");
+    expect(button.classes()).toEqual(expect.arrayContaining(["button-primary", "search-button"]));
+    expect(button.find("span.btn-icon").text()).toBe("🔍");
+    expect(button.find("span.btn-icon").attributes("aria-hidden")).toBe("true");
+    expect(button.find("span.btn-label").text()).toBe("Search");
+    expect(row.element.children[1]).toBe(button.element);
+    const filters = form.find(".filter-row");
+    expect(filters.find("button").exists()).toBe(false);
+    expect(filters.find("select[name=status]").exists()).toBe(true);
+    expect(filters.find("select[name=admin]").exists()).toBe(true);
+  });
+
   it("lists accounts and adds one", async () => {
     const w = await add();
     expect(api.register).toHaveBeenCalledWith("bob@b.co", "correct horse");

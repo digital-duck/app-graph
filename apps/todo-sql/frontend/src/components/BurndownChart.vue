@@ -10,31 +10,35 @@ const PADDING = 8
 
 const round = (value: number): number => Math.round(value * 10) / 10
 
-const first = computed(() => props.points[0])
-const last = computed(() => props.points[props.points.length - 1])
+const first = computed<BurndownPoint | undefined>(() => props.points[0])
+const last = computed<BurndownPoint | undefined>(() => props.points[props.points.length - 1])
 
-const peak = computed(() => Math.max(1, ...props.points.map((point) => point.remaining)))
+const peak = computed<number>(() =>
+  Math.max(1, ...props.points.map((point) => point.remaining)),
+)
 
-const polylinePoints = computed(() => {
+const polylinePoints = computed<string>(() => {
   const count = props.points.length
   return props.points
     .map((point, index) => {
-      const x = count === 1 ? WIDTH / 2 : PADDING + (index * (WIDTH - PADDING * 2)) / (count - 1)
+      const x =
+        count === 1 ? WIDTH / 2 : PADDING + (index * (WIDTH - PADDING * 2)) / (count - 1)
       const y = HEIGHT - PADDING - (point.remaining * (HEIGHT - PADDING * 2)) / peak.value
       return `${round(x)},${round(y)}`
     })
     .join(' ')
 })
 
-const ariaLabel = computed(() =>
-  first.value && last.value
-    ? `Tasks remaining, ${first.value.date} to ${last.value.date}: from ${first.value.remaining} to ${last.value.remaining}`
-    : ''
-)
+const ariaLabel = computed<string>(() => {
+  if (!first.value || !last.value) return ''
+  return `Tasks remaining, ${first.value.date} to ${last.value.date}: from ${first.value.remaining} to ${last.value.remaining}`
+})
 </script>
 
 <template>
-  <p v-if="points.length === 0" class="empty burndown-empty">Not enough history for a burndown yet.</p>
+  <p v-if="points.length === 0" class="empty burndown-empty">
+    Not enough history for a burndown yet.
+  </p>
   <figure v-else class="burndown">
     <svg
       class="burndown-chart"

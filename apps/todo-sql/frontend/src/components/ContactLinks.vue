@@ -2,85 +2,66 @@
 import { computed, onMounted, ref, watch } from 'vue';
 import { detailLink } from '../contactsApi';
 import { addLink, listLinks, removeLink } from '../linksApi';
-import type { ContactRef, LinkList } from '../linksApi';
+import type { LinkList } from '../linksApi';
 
 const props = defineProps<{ path: string }>();
-const emit = defineEmits<{ (e: 'changed'): void }>();
+const emit = defineEmits<{ changed: [] }>();
 
 const links = ref<LinkList | null>(null);
 const loading = ref(false);
 const error = ref('');
 const picked = ref<number | null>(null);
 
-let latestLoad = 0;
+const hasCandidates = computed(() => (links.value?.candidates.length ?? 0) > 0);
 
-const items = computed<ContactRef[]>(() => links.value?.items ?? []);
-const candidates = computed<ContactRef[]>(() => links.value?.candidates ?? []);
-
-function candidateLabel(contact: ContactRef): string {
-  return contact.organisation ? `${contact.name} (${contact.organisation})` : contact.name;
-}
-
-function emailHref(contact: ContactRef): string | null {
-  return contact.email ? detailLink({ kind: 'email', label: '', value: contact.email }) : null;
-}
-
-function phoneHref(contact: ContactRef): string | null {
-  return contact.phone ? detailLink({ kind: 'phone', label: '', value: contact.phone }) : null;
-}
-
-async function load(clearFirst: boolean): Promise<void> {
-  const requested = props.path;
-  const ticket = ++latestLoad;
+async function load(): Promise<void> {
+  const requestedPath = props.path;
+  links.value = null;
   error.value = '';
-  if (clearFirst) {
-    links.value = null;
-    picked.value = null;
-    loading.value = true;
-  }
+  picked.value = null;
+  loading.value = true;
   try {
-    const result = await listLinks(requested);
-    if (ticket !== latestLoad) return;
+    const result = await listLinks(requestedPath);
+    if (requestedPath !== props.path) return;
     links.value = result;
   } catch {
-    if (ticket !== latestLoad) return;
+    if (requestedPath !== props.path) return;
     error.value = 'Could not load the contacts.';
   } finally {
-    if (ticket === latestLoad) loading.value = false;
+    if (requestedPath === props.path) loading.value = false;
   }
 }
 
 async function link(): Promise<void> {
   if (picked.value === null) return;
-  const requested = props.path;
   error.value = '';
+  const requestedPath = props.path;
   try {
-    const result = await addLink(requested, picked.value);
-    if (requested !== props.path) return;
+    const result = await addLink(requestedPath, picked.value);
+    if (requestedPath !== props.path) return;
     links.value = result;
     picked.value = null;
     emit('changed');
   } catch {
+    if (requestedPath !== props.path) return;
     error.value = 'Could not link the contact.';
   }
 }
 
-async function unlink(contact: ContactRef): Promise<void> {
-  const requested = props.path;
+async function unlink(id: number): Promise<void> {
   error.value = '';
   try {
-    await removeLink(requested, contact.id);
+    await removeLink(props.path, id);
   } catch {
     error.value = 'Could not unlink the contact.';
     return;
   }
-  if (requested !== props.path) return;
   emit('changed');
-  await load(false);
+  await load();
 }
 
-onMounted(() => load(true));
-watch(() => props.path, () => load(true));
+onMounted(load);
+watch(() => props.path, load);
 </script>
 
 <template>
@@ -89,32 +70,43 @@ watch(() => props.path, () => load(true));
     <p v-if="error" class="page-error link-error" role="alert">{{ error }}</p>
     <p v-if="loading" class="muted">Loading…</p>
     <template v-else-if="links">
-      <p v-if="items.length === 0" class="muted link-empty">No contacts linked.</p>
+      <p v-if="links.items.length === 0" class="muted link-empty">No contacts linked.</p>
       <ul v-else class="link-list">
-        <li v-for="contact in items" :key="contact.id" class="linked-contact">
+        <li v-for="contact in links.items" :key="contact.id" class="linked-contact">
           <span class="contact-name">{{ contact.name }}</span>
           <span v-if="contact.organisation" class="muted linked-organisation">{{ contact.organisation }}</span>
-          <a v-if="contact.email && emailHref(contact)" class="linked-email" :href="emailHref(contact) ?? undefined">{{ contact.email }}</a>
-          <a v-if="contact.phone && phoneHref(contact)" class="linked-phone" :href="phoneHref(contact) ?? undefined">{{ contact.phone }}</a>
+          <a
+            v-if="contact.email"
+            class="linked-email"
+            :href="detailLink({ kind: 'email', label: '', value: contact.email }) ?? undefined"
+          >{{ contact.email }}</a>
+          <a
+            v-if="contact.phone"
+            class="linked-phone"
+            :href="detailLink({ kind: 'phone', label: '', value: contact.phone }) ?? undefined"
+          >{{ contact.phone }}</a>
           <button
             v-if="links.can_link"
             type="button"
             class="button-ghost link-remove"
             :aria-label="`Unlink ${contact.name}`"
-            @click="unlink(contact)"
-          >
-            Unlink
-          </button>
+            @click="unlink(contact.id)"
+          >Unlink</button>
         </li>
       </ul>
-      <div v-if="links.can_link && candidates.length > 0" class="inline-form">
+      <div v-if="links.can_link && hasCandidates" class="inline-form">
         <select v-model="picked" name="contact" aria-label="Link a contact">
           <option :value="null">Choose a contact</option>
-          <option v-for="candidate in candidates" :key="candidate.id" :value="candidate.id">
-            {{ candidateLabel(candidate) }}
+          <option v-for="candidate in links.candidates" :key="candidate.id" :value="candidate.id">
+            {{ candidate.organisation ? `${candidate.name} (${candidate.organisation})` : candidate.name }}
           </option>
         </select>
-        <button type="button" class="button-secondary link-add" :disabled="picked === null" @click="link">Link</button>
+        <button
+          type="button"
+          class="button-secondary link-add"
+          :disabled="picked === null"
+          @click="link"
+        >Link</button>
       </div>
     </template>
   </section>

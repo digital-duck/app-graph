@@ -8,21 +8,18 @@ import { noteContacts } from '../linksApi';
 import ContactLinks from './ContactLinks.vue';
 
 const props = defineProps<{ note: Note }>();
-const emit = defineEmits<{
-  edit: [note: Note];
-  remove: [note: Note];
-}>();
+const emit = defineEmits<{ edit: [note: Note]; remove: [note: Note] }>();
 
-const showComments = ref(false);
-const showContacts = ref(false);
+const showComments = ref<boolean>(false);
+const showContacts = ref<boolean>(false);
 
-const link = computed<string | null>(() => {
+const link = computed<string>(() => {
   const url = props.note.url;
-  return url && /^https?:\/\//i.test(url) ? url : null;
+  return url !== null && /^https?:\/\//i.test(url) ? url : '';
 });
 
 const host = computed<string>(() => {
-  if (!link.value) return '';
+  if (link.value === '') return '';
   try {
     return new URL(link.value).hostname;
   } catch {

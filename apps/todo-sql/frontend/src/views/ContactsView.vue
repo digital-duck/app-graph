@@ -19,35 +19,33 @@ import ContactItem from '../components/ContactItem.vue';
 const PAGE_SIZE = 20;
 
 const projects = ref<Project[]>([]);
+const tags = ref<string[]>([]);
 const contacts = ref<Contact[]>([]);
 const total = ref(0);
-const tags = ref<string[]>([]);
 const loading = ref(false);
 const error = ref('');
-const offset = ref(0);
-const adding = ref(false);
-const editing = ref<Contact | null>(null);
+const saveError = ref('');
 
 const q = ref('');
 const kind = ref<ContactKind | ''>('');
 const organisation = ref('');
-const scope = ref<'' | 'personal' | number>('');
+const scope = ref<string | number>('');
 const tag = ref('');
+const offset = ref(0);
+
+const adding = ref(false);
+const editing = ref<Contact | null>(null);
+
+let latestRun = 0;
 
 const showEditor = computed(() => adding.value || editing.value !== null);
 const writableProjects = computed(() => projects.value.filter((project) => project.role !== 'viewer'));
-const countText = computed(() =>
-  total.value === 0
-    ? '0 contacts'
-    : `${offset.value + 1}–${offset.value + contacts.value.length} of ${total.value}`,
-);
-
-// a slower, older response must not overwrite a newer one
-let latestRun = 0;
+const firstShown = computed(() => offset.value + 1);
+const lastShown = computed(() => offset.value + contacts.value.length);
 
 async function run(): Promise<void> {
   latestRun += 1;
-  const thisRun = latestRun;
+  const current = latestRun;
   loading.value = true;
   error.value = '';
   try {
@@ -61,14 +59,14 @@ async function run(): Promise<void> {
       limit: PAGE_SIZE,
       offset: offset.value,
     });
-    if (thisRun !== latestRun) return;
+    if (current !== latestRun) return;
     contacts.value = page.items;
     total.value = page.total;
   } catch {
-    if (thisRun !== latestRun) return;
+    if (current !== latestRun) return;
     error.value = 'Could not load contacts. Is the backend running?';
   } finally {
-    if (thisRun === latestRun) loading.value = false;
+    if (current === latestRun) loading.value = false;
   }
 }
 
@@ -76,7 +74,7 @@ async function loadTags(): Promise<void> {
   try {
     tags.value = await listContactTags();
   } catch {
-    tags.value = [];
+    // tags are only a filter aid; the page works without them
   }
 }
 
@@ -87,27 +85,30 @@ function search(): void {
 
 function startAdding(): void {
   editing.value = null;
+  saveError.value = '';
   adding.value = true;
 }
 
 function startEditing(contact: Contact): void {
   adding.value = false;
+  saveError.value = '';
   editing.value = contact;
 }
 
 function closeEditor(): void {
   adding.value = false;
   editing.value = null;
+  saveError.value = '';
 }
 
 async function save(input: ContactInput): Promise<void> {
-  error.value = '';
+  saveError.value = '';
   try {
     if (editing.value) await updateContact(editing.value.id, input);
     else await createContact(input);
-  } catch (e) {
-    error.value =
-      e instanceof ApiError && e.status === 422
+  } catch (err) {
+    saveError.value =
+      err instanceof ApiError && err.status === 422
         ? 'Could not save the contact. Check the emails, phone numbers and web addresses.'
         : 'Could not save the contact.';
     return;
@@ -117,17 +118,14 @@ async function save(input: ContactInput): Promise<void> {
 }
 
 async function remove(contact: Contact): Promise<void> {
-  error.value = '';
   try {
     await deleteContact(contact.id);
   } catch {
     error.value = 'Could not delete the contact.';
     return;
   }
-  if (offset.value > 0 && contacts.value.length === 1) {
-    offset.value = Math.max(0, offset.value - PAGE_SIZE);
-  }
-  await run();
+  if (contacts.value.length === 1 && offset.value > 0) offset.value -= PAGE_SIZE;
+  await Promise.all([run(), loadTags()]);
 }
 
 function previousPage(): void {
@@ -144,7 +142,7 @@ onMounted(async () => {
   try {
     projects.value = await listProjects();
   } catch {
-    projects.value = [];
+    // the project pickers just stay empty
   }
   await Promise.all([run(), loadTags()]);
 });
@@ -160,6 +158,7 @@ onMounted(async () => {
     </header>
 
     <section v-if="showEditor" class="panel contact-editor">
+      <p v-if="saveError" class="page-error" role="alert">{{ saveError }}</p>
       <ContactForm
         :key="editing?.id ?? 'new'"
         :contact="editing"
@@ -170,50 +169,56 @@ onMounted(async () => {
     </section>
 
     <form class="field-form search-form" role="search" @submit.prevent="search">
-      <label class="field">
-        Words
-        <input v-model="q" name="q" />
-      </label>
-      <label class="field">
-        Kind
-        <select v-model="kind" name="kind">
-          <option value="">Anyone</option>
-          <option v-for="option in CONTACT_KINDS" :key="option" :value="option">
-            {{ CONTACT_KIND_NAMES[option] }}
-          </option>
-        </select>
-      </label>
-      <label class="field">
-        Organisation
-        <input v-model="organisation" name="organisation" />
-      </label>
-      <label class="field">
-        Where
-        <select v-model="scope" name="scope">
-          <option value="">Everywhere</option>
-          <option value="personal">Personal</option>
-          <option v-for="project in projects" :key="project.id" :value="project.id">
-            {{ project.name }}
-          </option>
-        </select>
-      </label>
-      <label v-if="tags.length > 0" class="field">
-        Tag
-        <select v-model="tag" name="tag">
-          <option value="">Any tag</option>
-          <option v-for="option in tags" :key="option" :value="option">{{ option }}</option>
-        </select>
-      </label>
-      <button type="submit" class="button-primary">
-        <span class="btn-icon" aria-hidden="true">🔍</span><span class="btn-label">Search</span>
-      </button>
+      <div class="search-row">
+        <label class="field search-words">
+          <span>Words</span>
+          <input v-model="q" name="q" type="search" />
+        </label>
+        <button type="submit" class="button-primary search-button">
+          <span class="btn-icon" aria-hidden="true">🔍</span><span class="btn-label">Search</span>
+        </button>
+      </div>
+      <div class="filter-row">
+        <label class="field">
+          <span>Kind</span>
+          <select v-model="kind" name="kind">
+            <option value="">Anyone</option>
+            <option v-for="option in CONTACT_KINDS" :key="option" :value="option">
+              {{ CONTACT_KIND_NAMES[option] }}
+            </option>
+          </select>
+        </label>
+        <label class="field">
+          <span>Organisation</span>
+          <input v-model="organisation" name="organisation" />
+        </label>
+        <label class="field">
+          <span>Where</span>
+          <select v-model="scope" name="scope">
+            <option value="">Everywhere</option>
+            <option value="personal">Personal</option>
+            <option v-for="project in projects" :key="project.id" :value="project.id">
+              {{ project.name }}
+            </option>
+          </select>
+        </label>
+        <label v-if="tags.length > 0" class="field">
+          <span>Tag</span>
+          <select v-model="tag" name="tag">
+            <option value="">Any tag</option>
+            <option v-for="option in tags" :key="option" :value="option">{{ option }}</option>
+          </select>
+        </label>
+      </div>
     </form>
 
     <section class="panel contact-results">
       <p v-if="error" class="page-error" role="alert">{{ error }}</p>
       <p v-if="loading" class="muted">Loading…</p>
       <template v-else>
-        <p class="muted contact-count">{{ countText }}</p>
+        <p class="muted contact-count">
+          {{ total === 0 ? '0 contacts' : `${firstShown}–${lastShown} of ${total}` }}
+        </p>
         <p v-if="contacts.length === 0" class="empty">No contacts found.</p>
         <ul v-else class="rows">
           <ContactItem

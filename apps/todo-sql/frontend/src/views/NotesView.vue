@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import {
   KINDS,
   KIND_NAMES,
@@ -17,7 +17,7 @@ import NoteItem from '../components/NoteItem.vue'
 
 const PAGE = 20
 
-const filters = reactive<{ q: string; kind: NoteKind | ''; tag: string; scope: string | number }>({
+const filters = reactive<{ q: string; kind: NoteKind | ''; tag: string; scope: '' | 'personal' | number }>({
   q: '',
   kind: '',
   tag: '',
@@ -32,6 +32,13 @@ const loading = ref(true)
 const error = ref('')
 const adding = ref(false)
 const editing = ref<Note | null>(null)
+
+const writableProjects = computed(() => projects.value.filter((project) => project.role !== 'viewer'))
+const editorOpen = computed(() => adding.value || editing.value !== null)
+const lastPage = computed(() => offset.value + PAGE >= total.value)
+const countText = computed(() =>
+  total.value === 0 ? '0 notes' : `${offset.value + 1}–${offset.value + notes.value.length} of ${total.value}`,
+)
 
 async function run() {
   loading.value = true
@@ -63,18 +70,9 @@ async function loadTags() {
   }
 }
 
-onMounted(async () => {
-  try {
-    projects.value = await listProjects()
-  } catch {
-    projects.value = []
-  }
-  await Promise.all([run(), loadTags()])
-})
-
 function search() {
   offset.value = 0
-  void run()
+  run()
 }
 
 function startAdding() {
@@ -87,7 +85,7 @@ function startEditing(note: Note) {
   editing.value = note
 }
 
-function closeForm() {
+function closeEditor() {
   adding.value = false
   editing.value = null
 }
@@ -103,7 +101,7 @@ async function save(input: NoteInput) {
     error.value = 'Could not save the note.'
     return
   }
-  closeForm()
+  closeEditor()
   await Promise.all([run(), loadTags()])
 }
 
@@ -118,67 +116,80 @@ async function remove(note: Note) {
   await run()
 }
 
-function move(step: number) {
-  offset.value = Math.max(0, offset.value + step)
-  void run()
+function previous() {
+  offset.value = Math.max(0, offset.value - PAGE)
+  run()
 }
 
-function editableProjects(): Project[] {
-  return projects.value.filter((project) => project.role !== 'viewer')
+function next() {
+  offset.value += PAGE
+  run()
 }
+
+onMounted(async () => {
+  try {
+    projects.value = await listProjects()
+  } catch {
+    projects.value = []
+  }
+  await Promise.all([run(), loadTags()])
+})
 </script>
 
 <template>
   <main class="page">
     <header class="page-header">
       <h1>Notes</h1>
-      <button
-        v-if="!adding && !editing"
-        type="button"
-        class="button-primary note-new"
-        @click="startAdding"
-      >
+      <button v-if="!editorOpen" type="button" class="button-primary note-new" @click="startAdding">
         <span class="btn-icon" aria-hidden="true">+</span><span class="btn-label">New note</span>
       </button>
     </header>
 
-    <section v-if="adding || editing" class="panel note-editor">
+    <section v-if="editorOpen" class="panel note-editor">
       <NoteForm
         :key="editing?.id ?? 'new'"
         :note="editing"
-        :projects="editableProjects()"
+        :projects="writableProjects"
         @save="save"
-        @cancel="closeForm"
+        @cancel="closeEditor"
       />
     </section>
 
     <section class="panel">
       <form class="field-form search-form" role="search" @submit.prevent="search">
-        <label class="field">
-          Words
-          <input v-model="filters.q" name="q" type="text" maxlength="200" />
-        </label>
-        <select v-model="filters.kind" name="kind" aria-label="Kind">
-          <option value="">Any kind</option>
-          <option v-for="kind in KINDS" :key="kind" :value="kind">{{ KIND_NAMES[kind] }}</option>
-        </select>
-        <label class="field">
-          Where
-          <select v-model="filters.scope" name="scope">
-            <option value="">Everywhere</option>
-            <option value="personal">Personal</option>
-            <option v-for="project in projects" :key="project.id" :value="project.id">
-              {{ project.name }}
-            </option>
-          </select>
-        </label>
-        <select v-if="tags.length" v-model="filters.tag" name="tag" aria-label="Tag">
-          <option value="">Any tag</option>
-          <option v-for="tag in tags" :key="tag" :value="tag">{{ tag }}</option>
-        </select>
-        <button type="submit" class="button-primary">
-          <span class="btn-icon" aria-hidden="true">🔍</span><span class="btn-label">Search</span>
-        </button>
+        <div class="search-row">
+          <label class="field search-words">
+            Words
+            <input v-model="filters.q" name="q" type="text" maxlength="200" />
+          </label>
+          <button type="submit" class="button-primary search-button">
+            <span class="btn-icon" aria-hidden="true">🔍</span><span class="btn-label">Search</span>
+          </button>
+        </div>
+        <div class="filter-row">
+          <label class="field">
+            Kind
+            <select v-model="filters.kind" name="kind">
+              <option value="">Any kind</option>
+              <option v-for="kind in KINDS" :key="kind" :value="kind">{{ KIND_NAMES[kind] }}</option>
+            </select>
+          </label>
+          <label class="field">
+            Where
+            <select v-model="filters.scope" name="scope">
+              <option value="">Everywhere</option>
+              <option value="personal">Personal</option>
+              <option v-for="project in projects" :key="project.id" :value="project.id">{{ project.name }}</option>
+            </select>
+          </label>
+          <label v-if="tags.length > 0" class="field">
+            Tag
+            <select v-model="filters.tag" name="tag">
+              <option value="">Any tag</option>
+              <option v-for="tag in tags" :key="tag" :value="tag">{{ tag }}</option>
+            </select>
+          </label>
+        </div>
       </form>
     </section>
 
@@ -186,40 +197,18 @@ function editableProjects(): Project[] {
       <p v-if="error" class="page-error" role="alert">{{ error }}</p>
       <p v-if="loading" class="muted">Loading…</p>
       <template v-else>
-        <p class="muted note-count">
-          {{ total === 0 ? '0 notes' : `${offset + 1}–${offset + notes.length} of ${total}` }}
-        </p>
-        <p v-if="notes.length === 0" class="empty">
-          No notes yet. Add a thought, an article, a video or a book.
-        </p>
+        <p class="muted note-count">{{ countText }}</p>
+        <p v-if="notes.length === 0" class="empty">No notes yet. Add a thought, an article, a video or a book.</p>
         <ul v-else class="rows">
-          <NoteItem
-            v-for="note in notes"
-            :key="note.id"
-            :note="note"
-            @edit="startEditing"
-            @remove="remove"
-          />
+          <NoteItem v-for="note in notes" :key="note.id" :note="note" @edit="startEditing" @remove="remove" />
         </ul>
-        <div v-if="total > PAGE" class="actions">
-          <button
-            type="button"
-            class="button-secondary note-prev"
-            :disabled="offset === 0"
-            @click="move(-PAGE)"
-          >
-            Previous
-          </button>
-          <button
-            type="button"
-            class="button-secondary note-next"
-            :disabled="offset + PAGE >= total"
-            @click="move(PAGE)"
-          >
-            Next
-          </button>
-        </div>
       </template>
+      <div v-if="total > PAGE" class="actions">
+        <button type="button" class="button-secondary note-prev" :disabled="offset === 0" @click="previous">
+          Previous
+        </button>
+        <button type="button" class="button-secondary note-next" :disabled="lastPage" @click="next">Next</button>
+      </div>
     </section>
   </main>
 </template>
