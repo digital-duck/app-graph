@@ -2,10 +2,7 @@
 import type { Task } from '../tasksApi'
 import TaskMeta from './TaskMeta.vue'
 
-defineProps<{
-  task: Task
-  readonly?: boolean
-}>()
+defineProps<{ task: Task; readonly?: boolean }>()
 
 const emit = defineEmits<{
   toggle: [id: number]
@@ -19,8 +16,8 @@ const emit = defineEmits<{
     <input
       type="checkbox"
       :checked="task.status === 'done'"
-      :disabled="readonly"
       :aria-label="`${task.title} done`"
+      :disabled="readonly"
       @change="emit('toggle', task.id)"
     />
     <div class="task-body">
@@ -35,8 +32,6 @@ const emit = defineEmits<{
       class="button-ghost"
       :aria-label="`Delete ${task.title}`"
       @click="emit('delete', task.id)"
-    >
-      Delete
-    </button>
+    >Delete</button>
   </li>
 </template>

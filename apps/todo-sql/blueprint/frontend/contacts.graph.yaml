@@ -218,7 +218,7 @@ form:
             '../http', { listProjects } and type Project from '../projectsApi', ContactForm and ContactItem from '../components/'
         contract: |
           - NO <style> block; <main class="page">; header.page-header: h1 "Contacts" and, while not adding or editing,
-            .button-primary.contact-new "New contact" (type="button")
+            .button-primary.contact-new "New contact" (type="button") (its content is span.btn-icon aria-hidden="true" with the text "+" followed by span.btn-label with the plain name; nothing else)
           - mount: listProjects (failure: none), then run() and listContactTags() (failure: none) together
           - run(): listContacts({ q, kind, tag, organisation, personal: scope === 'personal', projectId: scope if a number
             else null, limit: 20, offset }); failure "Could not load contacts. Is the backend running?"
@@ -230,7 +230,7 @@ form:
           - <form class="field-form search-form" role="search"> (submit: offset 0, run): input[name=q] "Words";
             select[name=kind] ("Anyone" value '' then CONTACT_KINDS); input[name=organisation]; select[name=scope] "Where"
             ("Everywhere" '', "Personal" 'personal', then each project by id); select[name=tag] ("Any tag") only when there
-            are tags; submit button "Search"
+            are tags; submit button "Search" (its content is span.btn-icon aria-hidden="true" with the text "🔍" followed by span.btn-label with the plain name; nothing else)
           - section.panel.contact-results: p.page-error role="alert"; p.muted "Loading…"; else p.muted.contact-count ("0
             contacts" or "FIRST–LAST of TOTAL"), p.empty "No contacts found." or ul.rows of <ContactItem> (remove:
             deleteContact, failure "Could not delete the contact."; reload, stepping back from an emptied later page); over

@@ -1,47 +1,51 @@
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue'
-import { listActivity } from '../activityApi'
-import type { Activity } from '../activityApi'
-import { localTime } from '../dates'
+import { onMounted, ref, watch } from 'vue';
+import { listActivity } from '../activityApi';
+import type { Activity } from '../activityApi';
+import { localTime } from '../dates';
 
 const props = defineProps<{
-  projectId: number
-  // changes whenever something in the project does
-  revision?: number
-}>()
+  projectId: number;
+  revision?: number;
+}>();
 
-const entries = ref<Activity[]>([])
-const more = ref<boolean>(false)
-const loading = ref<boolean>(true)
-const error = ref<string>('')
+const entries = ref<Activity[]>([]);
+const more = ref(false);
+const loading = ref(false);
+const failed = ref(false);
 
-async function load() {
+async function load(): Promise<void> {
+  loading.value = true;
+  failed.value = false;
   try {
-    const page = await listActivity(props.projectId)
-    entries.value = page.items
-    more.value = page.more
-    error.value = ''
+    const page = await listActivity(props.projectId);
+    entries.value = page.items;
+    more.value = page.more;
   } catch {
-    error.value = 'Could not load the history.'
-  }
-  loading.value = false
-}
-
-async function older() {
-  const last = entries.value[entries.value.length - 1]
-  if (!last) return
-  try {
-    const page = await listActivity(props.projectId, last.id)
-    entries.value = [...entries.value, ...page.items]
-    more.value = page.more
-    error.value = ''
-  } catch {
-    error.value = 'Could not load the history.'
+    failed.value = true;
+  } finally {
+    loading.value = false;
   }
 }
 
-onMounted(load)
-watch(() => props.revision, load)
+async function loadOlder(): Promise<void> {
+  const last = entries.value[entries.value.length - 1];
+  if (!last) return;
+  loading.value = true;
+  failed.value = false;
+  try {
+    const page = await listActivity(props.projectId, last.id);
+    entries.value = [...entries.value, ...page.items];
+    more.value = page.more;
+  } catch {
+    failed.value = true;
+  } finally {
+    loading.value = false;
+  }
+}
+
+onMounted(load);
+watch(() => props.revision, load);
 </script>
 
 <template>
@@ -50,18 +54,18 @@ watch(() => props.revision, load)
       <h2>History</h2>
       <button type="button" class="button-ghost activity-refresh" @click="load">Refresh</button>
     </header>
-    <p v-if="error" class="page-error" role="alert">{{ error }}</p>
+    <p v-if="failed" class="page-error" role="alert">Could not load the history.</p>
     <p v-if="loading" class="muted">Loading…</p>
-    <p v-else-if="!error && entries.length === 0" class="empty">No changes recorded yet.</p>
-    <ol v-else class="activity-list">
-      <li v-for="a in entries" :key="a.id" class="activity-entry" :data-action="a.action">
-        <span class="activity-who">{{ a.actor_email ?? 'someone' }}</span>
-        <span class="activity-what">{{ a.summary }}</span>
-        <time class="muted activity-when">{{ localTime(a.created_at) }}</time>
+    <p v-else-if="!failed && entries.length === 0" class="empty">No changes recorded yet.</p>
+    <ol v-if="entries.length > 0" class="activity-list">
+      <li v-for="entry in entries" :key="entry.id" class="activity-entry" :data-action="entry.action">
+        <span class="activity-who">{{ entry.actor_email ?? 'someone' }}</span>
+        <span class="activity-what">{{ entry.summary }}</span>
+        <time class="muted activity-when">{{ localTime(entry.created_at) }}</time>
       </li>
     </ol>
     <div v-if="more" class="actions">
-      <button type="button" class="button-secondary activity-older" @click="older">Older</button>
+      <button type="button" class="button-secondary activity-older" :disabled="loading" @click="loadOlder">Older</button>
     </div>
   </section>
 </template>

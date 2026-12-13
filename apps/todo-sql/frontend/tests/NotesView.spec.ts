@@ -31,6 +31,18 @@ async function mounted() {
 const titles = (w: Awaited<ReturnType<typeof mounted>>) => w.findAll(".note-title").map((t) => t.text());
 
 describe("NotesView", () => {
+  it("the add button starts with a + and the search button with a magnifier, both decorative, with their plain names kept", async () => {
+    const w = await mounted();
+    const add = w.find("button.note-new");
+    expect(add.find("span.btn-icon").text()).toBe("+");
+    expect(add.find("span.btn-icon").attributes("aria-hidden")).toBe("true");
+    expect(add.find("span.btn-label").text()).toBe("New note");
+    const search = w.find("form button[type=submit].button-primary");
+    expect(search.find("span.btn-icon").text()).toBe("🔍");
+    expect(search.find("span.btn-icon").attributes("aria-hidden")).toBe("true");
+    expect(search.find("span.btn-label").text()).toBe("Search");
+  });
+
   it("lists notes with a count", async () => {
     const w = await mounted();
     expect(titles(w)).toEqual(["one", "two"]);

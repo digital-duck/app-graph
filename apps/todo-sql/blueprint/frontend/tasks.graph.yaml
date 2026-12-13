@@ -213,7 +213,7 @@ form:
             deletePersonalTask, listMyTasks, updatePersonalTask, updateTask } and types MyTask, TaskStatus from '../tasksApi'
         contract: |
           - NO <style> block; <main class="page"> with header.page-header: h1 "Tasks" and, while not adding, button[type=button].
-            button-primary.task-new "New task"
+            button-primary.task-new "New task" (its content is span.btn-icon aria-hidden="true" with the text "+" followed by span.btn-label with the plain name; nothing else)
           - New task opens <section class="panel task-editor"> with <form class="field-form task-add"> of: input[name=new-title] (maxlength 200,
             required, "field-wide"), select[name=new-project] labelled "Belongs to" ("None (personal)" with value null, then the projects where the
             user's role is not 'viewer'), select[name=new-priority] (PRIORITY_NAMES, numeric, default 2), input[name=new-due] type=date,
@@ -226,7 +226,7 @@ form:
             value '', "Personal" value 'personal', then one option per project, value its id); select[name=status] ("Any status" value '' then
             STATUSES with STATUS_NAMES); select[name=tag] ("Any tag", then the tags) only when a project is chosen AND it has tags;
             input[name=mine] type=checkbox "Assigned to me" and input[name=show-done] type=checkbox "Show done" (each in a label.field.search-mine);
-            and div.actions with button[type=submit].button-primary "Search". Changing a select or a checkbox reloads at once
+            and div.actions with button[type=submit].button-primary "Search" (its content is span.btn-icon aria-hidden="true" with the text "🔍" followed by span.btn-label with the plain name; nothing else). Changing a select or a checkbox reloads at once
           - choosing another place clears the tag and loads that project's tags with listTags (none for Everywhere or Personal, or on a failure)
           - load(): listMyTasks({ assignedToMe: mine, personal: scope === 'personal', projectId: scope when it is a number else null, status, q, tag });
             tasks with status 'done' are dropped unless "Show done" is on or the status filter is 'done'; a failure sets p.page-error role="alert"

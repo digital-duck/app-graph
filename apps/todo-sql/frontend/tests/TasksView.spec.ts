@@ -39,6 +39,18 @@ async function mounted() {
 const titles = (w: Awaited<ReturnType<typeof mounted>>) => w.findAll(".task-row .note-title").map((t) => t.text());
 
 describe("TasksView", () => {
+  it("the add button starts with a + and the search button with a magnifier, both decorative, with their plain names kept", async () => {
+    const w = await mounted();
+    const add = w.find("button.task-new");
+    expect(add.find("span.btn-icon").text()).toBe("+");
+    expect(add.find("span.btn-icon").attributes("aria-hidden")).toBe("true");
+    expect(add.find("span.btn-label").text()).toBe("New task");
+    const search = w.find("form button[type=submit].button-primary");
+    expect(search.find("span.btn-icon").text()).toBe("🔍");
+    expect(search.find("span.btn-icon").attributes("aria-hidden")).toBe("true");
+    expect(search.find("span.btn-label").text()).toBe("Search");
+  });
+
   it("lists personal and project tasks in one list, without the finished ones", async () => {
     const w = await mounted();
     expect(titles(w)).toEqual(["call bank", "ship it", "peek"]);

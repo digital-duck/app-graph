@@ -111,6 +111,8 @@ form:
           - props: { initial?: ProjectInput; submitLabel: string }
           - emits: save(project: ProjectInput), cancel()
         contract: |
+          - this file is in src/components/: it imports STATUS_LABELS and the types from '../projectsApi' (one level up, never
+            './projectsApi')
           - without initial: empty name, description and dates, and status 'active'
           - NO <style> block; <form class="field-form"> with .field labels: input name="name" (text),
             textarea description, select status (from STATUS_LABELS), inputs type=date name="start_date"
@@ -155,7 +157,7 @@ form:
             and from '../projectsApi'
         contract: |
           - NO <style> block; <main class="page"> in the layout of the Notes page: header.page-header with h1 "Projects" and, while not
-            creating, button.new-project (.button-primary) "New project"; it opens <section class="panel project-editor"> with ProjectForm
+            creating, button.new-project (.button-primary) "New project" (its content is span.btn-icon aria-hidden="true" with the text "+" followed by span.btn-label with the plain name; nothing else); it opens <section class="panel project-editor"> with ProjectForm
             (submit label "Create project"); saving calls createProject and pushes {name: 'project', params: {id}}
           - after the list, getProjectsProgress() (from '../reportsApi') is read once; a failure just leaves the progress out. Each row then
             also shows progress.progress-bar (max 100, value percent_done, aria-label `NAME: N% done`), span.muted.report-done "DONE of TOTAL done"
@@ -164,7 +166,7 @@ form:
             as they change, to the projects already loaded) of: input[name=q] labelled "Words" (field-wide, every word must occur in the
             name or description, ignoring case), select[name=status] ("Any status" value '', then STATUS_LABELS), select[name=role] labelled
             "My role" ("Any role", then ROLES), input[name=overdue] type=checkbox "Overdue only" (in a label.field.search-mine; keeps the projects
-            with overdue tasks) and div.actions with button[type=submit].button-primary "Search"
+            with overdue tasks) and div.actions with button[type=submit].button-primary "Search" (its content is span.btn-icon aria-hidden="true" with the text "🔍" followed by span.btn-label with the plain name; nothing else)
           - <section class="panel project-results"> with p.muted.project-count ("1 project", else "N projects"; none while loading or failed)
             and the rows
           - each row: RouterLink.project-link to the project, "N open of M tasks" (and " · due DATE"),

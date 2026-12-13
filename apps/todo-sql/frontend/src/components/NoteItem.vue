@@ -1,60 +1,85 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import { noteComments } from '../commentsApi'
-import { noteContacts } from '../linksApi'
-import { KIND_NAMES } from '../notesApi'
-import type { Note } from '../notesApi'
-import CommentThread from './CommentThread.vue'
-import ContactLinks from './ContactLinks.vue'
+import { computed, ref } from 'vue';
+import { KIND_NAMES } from '../notesApi';
+import type { Note } from '../notesApi';
+import { noteComments } from '../commentsApi';
+import CommentThread from './CommentThread.vue';
+import { noteContacts } from '../linksApi';
+import ContactLinks from './ContactLinks.vue';
 
-const props = defineProps<{
-  note: Note
-}>()
-
+const props = defineProps<{ note: Note }>();
 const emit = defineEmits<{
-  edit: [note: Note]
-  remove: [note: Note]
-}>()
+  edit: [note: Note];
+  remove: [note: Note];
+}>();
 
-// only web addresses become links, whatever the server holds
-const link = computed(() => (props.note.url && /^https?:\/\//i.test(props.note.url) ? props.note.url : null))
-const discussing = ref<boolean>(false)
-const linking = ref<boolean>(false)
-const host = computed(() => {
+const showComments = ref(false);
+const showContacts = ref(false);
+
+const link = computed<string | null>(() => {
+  const url = props.note.url;
+  return url && /^https?:\/\//i.test(url) ? url : null;
+});
+
+const host = computed<string>(() => {
+  if (!link.value) return '';
   try {
-    return link.value ? new URL(link.value).hostname : ''
+    return new URL(link.value).hostname;
   } catch {
-    return ''
+    return '';
   }
-})
+});
 </script>
 
 <template>
   <li class="row note-item" :data-kind="note.kind">
     <div class="row-main">
       <span class="badge note-kind">{{ KIND_NAMES[note.kind] }}</span>
-      <a v-if="link" class="note-title note-link" :href="link" target="_blank" rel="noopener noreferrer">{{ note.title }}</a>
+      <a
+        v-if="link"
+        class="note-title note-link"
+        :href="link"
+        target="_blank"
+        rel="noopener noreferrer"
+      >{{ note.title }}</a>
       <span v-else class="note-title">{{ note.title }}</span>
       <span v-if="host" class="muted note-host">{{ host }}</span>
       <p class="muted note-meta">
         <span v-if="note.author" class="note-author">{{ note.author }} · </span>
         <span class="note-scope">{{ note.project_name ?? 'Personal' }}</span>
-        <span v-if="note.project_name"> · {{ note.owner_email }}</span>
+        <span v-if="note.project_id !== null"> · {{ note.owner_email }}</span>
       </p>
       <p v-if="note.body" class="note-body">{{ note.body }}</p>
-      <span v-for="t in note.tags" :key="t" class="badge tag">{{ t }}</span>
-      <button type="button" class="button-ghost note-discuss" :aria-expanded="discussing" @click="discussing = !discussing">
-        {{ discussing ? 'Hide comments' : 'Comments' }}
+      <span v-for="tag in note.tags" :key="tag" class="badge tag">{{ tag }}</span>
+      <button
+        type="button"
+        class="button-ghost note-contacts"
+        :aria-expanded="showContacts"
+        @click="showContacts = !showContacts"
+      >
+        {{ showContacts ? 'Hide contacts' : 'Contacts' }}
       </button>
-      <button type="button" class="button-ghost note-contacts" :aria-expanded="linking" @click="linking = !linking">
-        {{ linking ? 'Hide contacts' : 'Contacts' }}
+      <ContactLinks v-if="showContacts" :path="noteContacts(note.id)" />
+      <button
+        type="button"
+        class="button-ghost note-discuss"
+        :aria-expanded="showComments"
+        @click="showComments = !showComments"
+      >
+        {{ showComments ? 'Hide comments' : 'Comments' }}
       </button>
-      <ContactLinks v-if="linking" :path="noteContacts(note.id)" />
-      <CommentThread v-if="discussing" :path="noteComments(note.id)" />
+      <CommentThread v-if="showComments" :path="noteComments(note.id)" />
     </div>
     <div v-if="note.can_edit" class="actions">
       <button type="button" class="button-secondary note-edit" @click="emit('edit', note)">Edit</button>
-      <button type="button" class="button-ghost note-delete" :aria-label="`Delete ${note.title}`" @click="emit('remove', note)">Delete</button>
+      <button
+        type="button"
+        class="button-ghost note-delete"
+        :aria-label="`Delete ${note.title}`"
+        @click="emit('remove', note)"
+      >
+        Delete
+      </button>
     </div>
   </li>
 </template>

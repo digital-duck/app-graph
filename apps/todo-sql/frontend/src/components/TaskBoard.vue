@@ -1,62 +1,71 @@
 <script setup lang="ts">
-import { ref } from 'vue'
-import { STATUS_NAMES, STATUSES } from '../tasksApi'
-import type { Task, TaskStatus } from '../tasksApi'
+import { computed, ref } from 'vue'
+import { STATUS_NAMES, STATUSES, type Task, type TaskStatus } from '../tasksApi'
 import TaskMeta from './TaskMeta.vue'
 
-const props = defineProps<{
-  tasks: Task[]
-  readonly?: boolean
-}>()
+const props = defineProps<{ tasks: Task[]; readonly?: boolean }>()
 
 const emit = defineEmits<{
-  move: [id: number, status: TaskStatus]
-  open: [id: number]
+  (e: 'move', id: number, status: TaskStatus): void
+  (e: 'open', id: number): void
 }>()
 
-const dragged = ref<number | null>(null)
+const draggedId = ref<number | null>(null)
 
-// high priority first, then the order they were created in
-const column = (status: TaskStatus) =>
-  props.tasks.filter((t) => t.status === status).sort((a, b) => a.priority - b.priority || a.id - b.id)
+const columns = computed(() =>
+  STATUSES.map((status) => {
+    const cards = props.tasks
+      .filter((task) => task.status === status)
+      .sort((a, b) => a.priority - b.priority || a.id - b.id)
+    return { status, name: STATUS_NAMES[status], cards }
+  }),
+)
 
-function move(id: number, status: TaskStatus) {
-  const task = props.tasks.find((t) => t.id === id)
-  if (task && task.status !== status && !props.readonly) emit('move', id, status)
+function requestMove(id: number, status: TaskStatus) {
+  if (props.readonly) return
+  const task = props.tasks.find((candidate) => candidate.id === id)
+  if (!task || task.status === status) return
+  emit('move', id, status)
 }
 
-// Firefox starts a drag only if it carries data
-function onDragStart(id: number, event: DragEvent) {
-  dragged.value = id
+function onDragStart(event: DragEvent, id: number) {
+  draggedId.value = id
   event.dataTransfer?.setData('text/plain', String(id))
 }
 
 function onDrop(status: TaskStatus) {
-  if (dragged.value !== null) move(dragged.value, status)
-  dragged.value = null
+  const id = draggedId.value
+  draggedId.value = null
+  if (id === null) return
+  requestMove(id, status)
+}
+
+function onSelectChange(event: Event, id: number) {
+  requestMove(id, (event.target as HTMLSelectElement).value as TaskStatus)
 }
 </script>
 
 <template>
   <div class="board">
     <section
-      v-for="status in STATUSES"
-      :key="status"
+      v-for="column in columns"
+      :key="column.status"
       class="board-column"
-      :data-status="status"
-      :aria-label="STATUS_NAMES[status]"
+      :data-status="column.status"
       @dragover.prevent
-      @drop.prevent="onDrop(status)"
+      @drop.prevent="onDrop(column.status)"
     >
-      <h3 class="board-heading">{{ STATUS_NAMES[status] }} <span class="board-count">{{ column(status).length }}</span></h3>
+      <h3 class="board-heading">
+        {{ column.name }}
+        <span class="board-count">{{ column.cards.length }}</span>
+      </h3>
       <ul class="board-cards">
         <li
-          v-for="task in column(status)"
+          v-for="task in column.cards"
           :key="task.id"
           class="card"
           :draggable="!readonly"
-          @dragstart="onDragStart(task.id, $event)"
-          @dragend="dragged = null"
+          @dragstart="onDragStart($event, task.id)"
         >
           <button type="button" class="task-open" @click="emit('open', task.id)">
             <span class="task-title">{{ task.title }}</span>
@@ -66,10 +75,11 @@ function onDrop(status: TaskStatus) {
             v-if="!readonly"
             class="card-status"
             :value="task.status"
-            :aria-label="`Status of ${task.title}`"
-            @change="move(task.id, ($event.target as HTMLSelectElement).value as TaskStatus)"
+            @change="onSelectChange($event, task.id)"
           >
-            <option v-for="s in STATUSES" :key="s" :value="s">{{ STATUS_NAMES[s] }}</option>
+            <option v-for="status in STATUSES" :key="status" :value="status">
+              {{ STATUS_NAMES[status] }}
+            </option>
           </select>
         </li>
       </ul>

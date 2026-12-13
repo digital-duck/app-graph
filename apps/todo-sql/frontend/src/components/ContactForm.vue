@@ -1,53 +1,80 @@
 <script setup lang="ts">
-import { reactive } from 'vue'
-import { CONTACT_KINDS, CONTACT_KIND_NAMES, DETAIL_KINDS, DETAIL_NAMES } from '../contactsApi'
-import type { Contact, ContactInput, DetailKind } from '../contactsApi'
-import type { Project } from '../projectsApi'
+import { computed, ref } from 'vue';
+import { CONTACT_KINDS, CONTACT_KIND_NAMES, DETAIL_KINDS, DETAIL_NAMES } from '../contactsApi';
+import type { Contact, ContactInput, ContactKind, DetailKind } from '../contactsApi';
+import type { Project } from '../projectsApi';
 
-const MAX_DETAILS = 20
+interface DetailRow {
+  key: number;
+  kind: DetailKind;
+  label: string;
+  value: string;
+}
 
-const props = defineProps<{
-  // the contact being edited; without one the form adds a contact
-  contact?: Contact | null
-  // the projects a new contact may belong to (those where the user can write)
-  projects: Project[]
-}>()
+const MAX_DETAILS = 20;
 
+const props = defineProps<{ contact?: Contact | null; projects: Project[] }>();
 const emit = defineEmits<{
-  save: [input: ContactInput]
-  cancel: []
-}>()
+  save: [input: ContactInput];
+  cancel: [];
+}>();
 
-let nextKey = 0
-const row = (kind: DetailKind, label = '', value = '') => ({ key: nextKey++, kind, label, value })
+let nextKey = 0;
 
-const form = reactive({
-  kind: props.contact?.kind ?? 'person',
-  name: props.contact?.name ?? '',
-  organisation: props.contact?.organisation ?? '',
-  job_title: props.contact?.job_title ?? '',
-  notes: props.contact?.notes ?? '',
-  details: props.contact ? props.contact.details.map((d) => row(d.kind, d.label, d.value)) : [row('email')],
-  tags: (props.contact?.tags ?? []).join(', '),
-  projectId: props.contact?.project_id ?? (null as number | null),
-})
+function newRow(kind: DetailKind = 'email', label = '', value = ''): DetailRow {
+  nextKey += 1;
+  return { key: nextKey, kind, label, value };
+}
 
-const INPUT_TYPES: Record<DetailKind, string> = { email: 'email', phone: 'tel', address: 'text', url: 'url' }
+const kind = ref<ContactKind>(props.contact?.kind ?? 'person');
+const name = ref(props.contact?.name ?? '');
+const organisation = ref(props.contact?.organisation ?? '');
+const jobTitle = ref(props.contact?.job_title ?? '');
+const notes = ref(props.contact?.notes ?? '');
+const tags = ref(props.contact ? props.contact.tags.join(', ') : '');
+const projectId = ref<number | null>(null);
+const rows = ref<DetailRow[]>(
+  props.contact
+    ? props.contact.details.map((d) => newRow(d.kind, d.label, d.value))
+    : [newRow()],
+);
 
-function submit() {
-  const name = form.name.trim()
-  if (!name) return
+const isEditing = computed(() => !!props.contact);
+const canAddRow = computed(() => rows.value.length < MAX_DETAILS);
+
+function inputType(detailKind: DetailKind): 'email' | 'tel' | 'url' {
+  if (detailKind === 'phone') return 'tel';
+  if (detailKind === 'url') return 'url';
+  return 'email';
+}
+
+function addRow(): void {
+  if (!canAddRow.value) return;
+  rows.value.push(newRow());
+}
+
+function removeRow(key: number): void {
+  rows.value = rows.value.filter((row) => row.key !== key);
+}
+
+function submit(): void {
+  const trimmedName = name.value.trim();
+  if (!trimmedName) return;
   emit('save', {
-    name,
-    kind: form.kind,
-    organisation: form.organisation.trim(),
-    job_title: form.job_title.trim(),
-    notes: form.notes,
-    // rows left blank are not details
-    details: form.details.map((d) => ({ kind: d.kind, label: d.label.trim(), value: d.value.trim() })).filter((d) => d.value),
-    tags: form.tags.split(',').map((t) => t.trim()).filter((t) => t),
-    projectId: form.projectId,
-  })
+    name: trimmedName,
+    kind: kind.value,
+    organisation: organisation.value.trim(),
+    job_title: jobTitle.value.trim(),
+    notes: notes.value,
+    details: rows.value
+      .map((row) => ({ kind: row.kind, label: row.label.trim(), value: row.value.trim() }))
+      .filter((detail) => detail.value !== ''),
+    tags: tags.value
+      .split(',')
+      .map((tag) => tag.trim())
+      .filter((tag) => tag !== ''),
+    projectId: projectId.value,
+  });
 }
 </script>
 
@@ -55,54 +82,72 @@ function submit() {
   <form class="field-form contact-form" @submit.prevent="submit">
     <label class="field">
       Kind
-      <select v-model="form.kind" name="kind">
-        <option v-for="k in CONTACT_KINDS" :key="k" :value="k">{{ CONTACT_KIND_NAMES[k] }}</option>
+      <select v-model="kind" name="kind">
+        <option v-for="option in CONTACT_KINDS" :key="option" :value="option">
+          {{ CONTACT_KIND_NAMES[option] }}
+        </option>
       </select>
     </label>
-    <label class="field field-wide">
+    <label class="field">
       Name
-      <input v-model="form.name" name="name" type="text" maxlength="200" required autocomplete="off" />
+      <input v-model="name" name="name" required maxlength="200" />
     </label>
     <label class="field">
       Organisation
-      <input v-model="form.organisation" name="organisation" type="text" maxlength="200" autocomplete="off" />
+      <input v-model="organisation" name="organisation" />
     </label>
     <label class="field">
       Job title
-      <input v-model="form.job_title" name="job_title" type="text" maxlength="200" autocomplete="off" />
+      <input v-model="jobTitle" name="job_title" />
+    </label>
+    <label class="field field-wide">
+      Notes
+      <textarea v-model="notes" name="notes" rows="4"></textarea>
+    </label>
+    <label class="field">
+      Tags
+      <input v-model="tags" name="tags" placeholder="comma, separated" />
+    </label>
+    <label v-if="!isEditing" class="field">
+      Belongs to
+      <select v-model="projectId" name="project">
+        <option :value="null">Personal (only me)</option>
+        <option v-for="project in projects" :key="project.id" :value="project.id">
+          {{ project.name }}
+        </option>
+      </select>
     </label>
     <fieldset class="field-wide detail-rows">
-      <legend>Emails, phones, addresses and web addresses</legend>
-      <div v-for="(d, i) in form.details" :key="d.key" class="detail-row">
-        <select v-model="d.kind" name="detail-kind" :aria-label="`Kind of detail ${i + 1}`">
-          <option v-for="k in DETAIL_KINDS" :key="k" :value="k">{{ DETAIL_NAMES[k] }}</option>
+      <legend>Details</legend>
+      <div v-for="row in rows" :key="row.key" class="detail-row">
+        <select v-model="row.kind" name="detail-kind">
+          <option v-for="option in DETAIL_KINDS" :key="option" :value="option">
+            {{ DETAIL_NAMES[option] }}
+          </option>
         </select>
-        <input v-model="d.label" name="detail-label" type="text" maxlength="40" placeholder="work, home…" autocomplete="off" :aria-label="`Label of detail ${i + 1}`" />
-        <textarea v-if="d.kind === 'address'" v-model="d.value" name="detail-value" rows="3" maxlength="500" :aria-label="`Value of detail ${i + 1}`" />
-        <input v-else v-model="d.value" name="detail-value" :type="INPUT_TYPES[d.kind]" maxlength="2000" autocomplete="off" :aria-label="`Value of detail ${i + 1}`" />
-        <button type="button" class="button-ghost detail-remove" :aria-label="`Remove detail ${i + 1}`" @click="form.details.splice(i, 1)">Remove</button>
+        <input v-model="row.label" name="detail-label" maxlength="40" placeholder="work, home…" />
+        <textarea
+          v-if="row.kind === 'address'"
+          v-model="row.value"
+          name="detail-value"
+          rows="3"
+          maxlength="500"
+        ></textarea>
+        <input
+          v-else
+          v-model="row.value"
+          name="detail-value"
+          :type="inputType(row.kind)"
+          maxlength="500"
+        />
+        <button type="button" class="button-ghost detail-remove" @click="removeRow(row.key)">Remove</button>
       </div>
-      <button type="button" class="button-secondary detail-add" :disabled="form.details.length >= MAX_DETAILS" @click="form.details.push(row('email'))">
+      <button type="button" class="button-secondary detail-add" :disabled="!canAddRow" @click="addRow">
         Add a detail
       </button>
     </fieldset>
-    <label class="field field-wide">
-      Notes
-      <textarea v-model="form.notes" name="notes" rows="4" maxlength="10000"></textarea>
-    </label>
-    <label class="field field-wide">
-      Tags
-      <input v-model="form.tags" name="tags" type="text" autocomplete="off" placeholder="comma, separated" />
-    </label>
-    <label v-if="!contact" class="field">
-      Belongs to
-      <select v-model="form.projectId" name="project">
-        <option :value="null">Personal (only me)</option>
-        <option v-for="p in projects" :key="p.id" :value="p.id">{{ p.name }}</option>
-      </select>
-    </label>
     <div class="actions">
-      <button type="submit" class="button-primary">{{ contact ? 'Save' : 'Add contact' }}</button>
+      <button type="submit" class="button-primary">{{ isEditing ? 'Save' : 'Add contact' }}</button>
       <button type="button" class="button-secondary contact-cancel" @click="emit('cancel')">Cancel</button>
     </div>
   </form>

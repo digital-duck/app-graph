@@ -5,24 +5,28 @@ import type { ProjectReport } from '../reportsApi'
 import { STATUS_NAMES, STATUSES } from '../tasksApi'
 import BurndownChart from './BurndownChart.vue'
 
-const props = defineProps<{
-  projectId: number
-  // changes whenever the project's tasks do
-  revision?: number
-}>()
+const props = defineProps<{ projectId: number; revision?: number }>()
 
 const report = ref<ProjectReport | null>(null)
-const loading = ref<boolean>(true)
-const error = ref<string>('')
+const failed = ref(false)
+const settled = ref(false)
 
-async function load() {
+// Ignore responses from superseded requests so a slow earlier load cannot overwrite newer data.
+let latestRequest = 0
+
+async function load(): Promise<void> {
+  const requestId = ++latestRequest
   try {
-    report.value = await getProjectReport(props.projectId)
-    error.value = ''
+    const result = await getProjectReport(props.projectId)
+    if (requestId !== latestRequest) return
+    report.value = result
+    failed.value = false
   } catch {
-    error.value = 'Could not load the report.'
+    if (requestId !== latestRequest) return
+    failed.value = true
+  } finally {
+    if (requestId === latestRequest) settled.value = true
   }
-  loading.value = false
 }
 
 onMounted(load)
@@ -32,63 +36,72 @@ watch(() => props.revision, load)
 <template>
   <section class="panel report-panel">
     <h2>Report</h2>
-    <p v-if="error" class="page-error" role="alert">{{ error }}</p>
-    <p v-if="loading" class="muted">Loading…</p>
-    <p v-else-if="report && report.total === 0" class="empty">Nothing to report yet.</p>
+    <p v-if="failed" class="page-error" role="alert">Could not load the report.</p>
+    <p v-else-if="!settled" class="muted">Loading…</p>
     <template v-else-if="report">
-      <div class="report-progress">
-        <progress class="progress-bar" max="100" :value="report.percent_done" :aria-label="`${report.percent_done}% done`" />
-        <span class="report-percent">{{ report.percent_done }}% done</span>
-      </div>
-      <ul class="report-counts">
-        <li v-for="s in STATUSES" :key="s" class="report-count" :data-status="s">
-          <strong>{{ report.by_status[s] }}</strong> {{ STATUS_NAMES[s] }}
-        </li>
-        <li class="report-count report-blocked"><strong>{{ report.blocked }}</strong> Blocked</li>
-        <li class="report-count report-overdue-count" :class="{ overdue: report.overdue.length > 0 }">
-          <strong>{{ report.overdue.length }}</strong> Overdue
-        </li>
-      </ul>
-
-      <h3 class="report-heading">Burndown</h3>
-      <BurndownChart :points="report.burndown" />
-      <p v-if="report.untracked > 0" class="muted report-untracked">
-        {{ report.untracked }} finished {{ report.untracked === 1 ? 'task' : 'tasks' }} from before finish times were recorded
-        {{ report.untracked === 1 ? 'is' : 'are' }} left out.
-      </p>
-
-      <template v-if="report.overdue.length > 0">
-        <h3 class="report-heading">Overdue</h3>
-        <ul class="rows report-overdue">
-          <li v-for="t in report.overdue" :key="t.id" class="row">
-            <div class="row-main">
-              <span class="task-title">{{ t.title }}</span>
-              <span class="muted"> · {{ t.assignee_email ?? 'unassigned' }}</span>
-            </div>
-            <span class="overdue">Overdue {{ t.due_date }}</span>
+      <p v-if="report.total === 0" class="empty">Nothing to report yet.</p>
+      <template v-else>
+        <div class="report-progress">
+          <progress
+            class="progress-bar"
+            max="100"
+            :value="report.percent_done"
+            :aria-label="`${report.percent_done}% done`"
+          ></progress>
+          <span class="report-percent">{{ report.percent_done }}% done</span>
+        </div>
+        <ul class="report-counts">
+          <li v-for="status in STATUSES" :key="status" class="report-count" :data-status="status">
+            <strong>{{ report.by_status[status] }}</strong> {{ STATUS_NAMES[status] }}
+          </li>
+          <li class="report-count report-blocked"><strong>{{ report.blocked }}</strong> Blocked</li>
+          <li
+            class="report-count report-overdue-count"
+            :class="{ overdue: report.overdue.length > 0 }"
+          >
+            <strong>{{ report.overdue.length }}</strong> Overdue
           </li>
         </ul>
-      </template>
 
-      <template v-if="report.workload.length > 0">
-        <h3 class="report-heading">Workload</h3>
-        <ul class="rows report-workload">
-          <li v-for="w in report.workload" :key="w.assignee_id ?? 'none'" class="row">
-            <span class="row-main">{{ w.email ?? 'Unassigned' }}</span>
-            <span class="muted">{{ w.open }} open · {{ w.done }} done</span>
-          </li>
-        </ul>
-      </template>
+        <h3 class="report-heading">Burndown</h3>
+        <BurndownChart :points="report.burndown" />
+        <p v-if="report.untracked > 0" class="muted report-untracked">
+          {{ report.untracked }} finished {{ report.untracked === 1 ? 'task' : 'tasks' }} from before finish times were recorded {{ report.untracked === 1 ? 'is' : 'are' }} left out.
+        </p>
 
-      <template v-if="report.milestones.length > 0">
-        <h3 class="report-heading">Milestones</h3>
-        <ul class="rows report-milestones">
-          <li v-for="m in report.milestones" :key="m.id" class="row">
-            <span class="row-main">{{ m.name }}<span v-if="m.due_date" class="muted"> · due {{ m.due_date }}</span></span>
-            <span v-if="m.overdue" class="overdue">Overdue</span>
-            <span class="muted">{{ m.done_count }} of {{ m.task_count }} done</span>
-          </li>
-        </ul>
+        <template v-if="report.overdue.length > 0">
+          <h3 class="report-heading">Overdue</h3>
+          <ul class="rows report-overdue">
+            <li v-for="task in report.overdue" :key="task.id" class="row">
+              <div class="row-main">
+                <span class="task-title">{{ task.title }}</span>
+                <span class="muted"> · {{ task.assignee_email ?? 'unassigned' }}</span>
+              </div>
+              <span class="overdue">Overdue {{ task.due_date }}</span>
+            </li>
+          </ul>
+        </template>
+
+        <template v-if="report.workload.length > 0">
+          <h3 class="report-heading">Workload</h3>
+          <ul class="rows report-workload">
+            <li v-for="entry in report.workload" :key="entry.assignee_id ?? 'unassigned'" class="row">
+              <span class="row-main">{{ entry.email ?? 'Unassigned' }}</span>
+              <span class="muted">{{ entry.open }} open · {{ entry.done }} done</span>
+            </li>
+          </ul>
+        </template>
+
+        <template v-if="report.milestones.length > 0">
+          <h3 class="report-heading">Milestones</h3>
+          <ul class="rows report-milestones">
+            <li v-for="milestone in report.milestones" :key="milestone.id" class="row">
+              <span class="row-main">{{ milestone.name }}<span v-if="milestone.due_date" class="muted"> · due {{ milestone.due_date }}</span></span>
+              <span v-if="milestone.overdue" class="overdue">Overdue</span>
+              <span class="muted">{{ milestone.done_count }} of {{ milestone.task_count }} done</span>
+            </li>
+          </ul>
+        </template>
       </template>
     </template>
   </section>

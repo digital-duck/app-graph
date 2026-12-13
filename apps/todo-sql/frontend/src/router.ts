@@ -1,14 +1,14 @@
 import { createRouter, createWebHistory } from 'vue-router';
 import type { Router, RouterHistory } from 'vue-router';
-import { sessionToken } from './session';
-import DataView from './views/DataView.vue';
-import ContactsView from './views/ContactsView.vue';
 import LoginView from './views/LoginView.vue';
 import ProjectsView from './views/ProjectsView.vue';
 import ProjectView from './views/ProjectView.vue';
-import NotesView from './views/NotesView.vue';
-import TasksView from './views/TasksView.vue';
 import UsersView from './views/UsersView.vue';
+import DataView from './views/DataView.vue';
+import TasksView from './views/TasksView.vue';
+import NotesView from './views/NotesView.vue';
+import ContactsView from './views/ContactsView.vue';
+import { sessionToken } from './session';
 
 export function createAppRouter(history: RouterHistory = createWebHistory()): Router {
   const router = createRouter({
@@ -23,21 +23,24 @@ export function createAppRouter(history: RouterHistory = createWebHistory()): Ro
         props: (route) => ({ projectId: Number(route.params.id) }),
       },
       { path: '/tasks', name: 'tasks', component: TasksView },
+      { path: '/search', redirect: '/tasks' },
       { path: '/notes', name: 'notes', component: NotesView },
       { path: '/contacts', name: 'contacts', component: ContactsView },
-      { path: '/reports', redirect: '/projects' }, // progress is on the Projects page
-      { path: '/search', redirect: '/tasks' }, // task search is part of the Tasks page
-      // the backend refuses these requests from anyone but an admin
+      { path: '/reports', redirect: '/projects' },
       { path: '/users', name: 'users', component: UsersView },
       { path: '/data', name: 'data', component: DataView },
-      { path: '/:unknown(.*)*', redirect: '/projects' },
+      { path: '/:pathMatch(.*)*', redirect: '/projects' },
     ],
   });
 
-  // convenience only: the backend is what refuses requests without a valid token
   router.beforeEach((to) => {
-    if (!to.meta.public && !sessionToken.value) return { name: 'login', query: { redirect: to.fullPath } };
-    if (to.name === 'login' && sessionToken.value) return { name: 'projects' };
+    const signedIn = sessionToken.value !== null;
+    if (!to.meta.public && !signedIn) {
+      return { name: 'login', query: { redirect: to.fullPath } };
+    }
+    if (to.name === 'login' && signedIn) {
+      return { name: 'projects' };
+    }
     return true;
   });
 

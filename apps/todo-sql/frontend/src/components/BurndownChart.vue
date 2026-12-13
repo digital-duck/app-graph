@@ -2,44 +2,53 @@
 import { computed } from 'vue'
 import type { BurndownPoint } from '../reportsApi'
 
-const props = defineProps<{
-  points: BurndownPoint[]
-}>()
+const props = defineProps<{ points: BurndownPoint[] }>()
 
 const WIDTH = 600
 const HEIGHT = 160
-const PAD = 8
+const PADDING = 8
 
-const peak = computed(() => Math.max(1, ...props.points.map((p) => p.remaining)))
+const round = (value: number): number => Math.round(value * 10) / 10
 
-// one point per day, spread over the width; a single day is drawn as a dot in the middle
-const line = computed(() =>
-  props.points
-    .map((p, i) => {
-      const x = props.points.length === 1 ? WIDTH / 2 : PAD + (i * (WIDTH - 2 * PAD)) / (props.points.length - 1)
-      const y = HEIGHT - PAD - (p.remaining * (HEIGHT - 2 * PAD)) / peak.value
-      return `${Math.round(x * 10) / 10},${Math.round(y * 10) / 10}`
+const first = computed(() => props.points[0])
+const last = computed(() => props.points[props.points.length - 1])
+
+const peak = computed(() => Math.max(1, ...props.points.map((point) => point.remaining)))
+
+const polylinePoints = computed(() => {
+  const count = props.points.length
+  return props.points
+    .map((point, index) => {
+      const x = count === 1 ? WIDTH / 2 : PADDING + (index * (WIDTH - PADDING * 2)) / (count - 1)
+      const y = HEIGHT - PADDING - (point.remaining * (HEIGHT - PADDING * 2)) / peak.value
+      return `${round(x)},${round(y)}`
     })
-    .join(' '),
-)
-
-const summary = computed(() => {
-  const first = props.points[0]
-  const last = props.points[props.points.length - 1]
-  return `Tasks remaining, ${first.date} to ${last.date}: from ${first.remaining} to ${last.remaining}`
+    .join(' ')
 })
+
+const ariaLabel = computed(() =>
+  first.value && last.value
+    ? `Tasks remaining, ${first.value.date} to ${last.value.date}: from ${first.value.remaining} to ${last.value.remaining}`
+    : ''
+)
 </script>
 
 <template>
-  <figure v-if="points.length > 0" class="burndown">
-    <svg class="burndown-chart" :viewBox="`0 0 ${WIDTH} ${HEIGHT}`" role="img" :aria-label="summary" preserveAspectRatio="none">
-      <polyline class="burndown-line" :points="line" fill="none" />
+  <p v-if="points.length === 0" class="empty burndown-empty">Not enough history for a burndown yet.</p>
+  <figure v-else class="burndown">
+    <svg
+      class="burndown-chart"
+      viewBox="0 0 600 160"
+      role="img"
+      preserveAspectRatio="none"
+      :aria-label="ariaLabel"
+    >
+      <polyline class="burndown-line" fill="none" :points="polylinePoints" />
     </svg>
     <figcaption class="burndown-caption muted">
-      <span class="burndown-from">{{ points[0].date }}</span>
+      <span class="burndown-from">{{ first?.date }}</span>
       <span class="burndown-peak">most remaining: {{ peak }}</span>
-      <span class="burndown-to">{{ points[points.length - 1].date }}</span>
+      <span class="burndown-to">{{ last?.date }}</span>
     </figcaption>
   </figure>
-  <p v-else class="empty burndown-empty">Not enough history for a burndown yet.</p>
 </template>

@@ -1,70 +1,86 @@
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue'
-import { detailLink } from '../contactsApi'
-import { addLink, listLinks, removeLink } from '../linksApi'
-import type { LinkList } from '../linksApi'
+import { computed, onMounted, ref, watch } from 'vue';
+import { detailLink } from '../contactsApi';
+import { addLink, listLinks, removeLink } from '../linksApi';
+import type { ContactRef, LinkList } from '../linksApi';
 
-const props = defineProps<{
-  // the address of the links: taskContacts(...) or noteContacts(...)
-  path: string
-}>()
+const props = defineProps<{ path: string }>();
+const emit = defineEmits<{ (e: 'changed'): void }>();
 
-const emit = defineEmits<{
-  changed: []
-}>()
+const links = ref<LinkList | null>(null);
+const loading = ref(false);
+const error = ref('');
+const picked = ref<number | null>(null);
 
-const links = ref<LinkList | null>(null)
-const picked = ref<number | null>(null)
-const loading = ref<boolean>(true)
-const error = ref<string>('')
+let latestLoad = 0;
 
-async function load() {
-  const path = props.path
-  try {
-    const list = await listLinks(path)
-    if (path !== props.path) return
-    links.value = list
-    error.value = ''
-  } catch {
-    if (path !== props.path) return
-    error.value = 'Could not load the contacts.'
-  }
-  loading.value = false
+const items = computed<ContactRef[]>(() => links.value?.items ?? []);
+const candidates = computed<ContactRef[]>(() => links.value?.candidates ?? []);
+
+function candidateLabel(contact: ContactRef): string {
+  return contact.organisation ? `${contact.name} (${contact.organisation})` : contact.name;
 }
 
-onMounted(load)
-watch(
-  () => props.path,
-  () => {
-    links.value = null
-    picked.value = null
-    loading.value = true
-    void load()
-  },
-)
+function emailHref(contact: ContactRef): string | null {
+  return contact.email ? detailLink({ kind: 'email', label: '', value: contact.email }) : null;
+}
 
-async function onLink() {
-  if (picked.value === null) return
+function phoneHref(contact: ContactRef): string | null {
+  return contact.phone ? detailLink({ kind: 'phone', label: '', value: contact.phone }) : null;
+}
+
+async function load(clearFirst: boolean): Promise<void> {
+  const requested = props.path;
+  const ticket = ++latestLoad;
+  error.value = '';
+  if (clearFirst) {
+    links.value = null;
+    picked.value = null;
+    loading.value = true;
+  }
   try {
-    links.value = await addLink(props.path, picked.value)
-    picked.value = null
-    error.value = ''
-    emit('changed')
+    const result = await listLinks(requested);
+    if (ticket !== latestLoad) return;
+    links.value = result;
   } catch {
-    error.value = 'Could not link the contact.'
+    if (ticket !== latestLoad) return;
+    error.value = 'Could not load the contacts.';
+  } finally {
+    if (ticket === latestLoad) loading.value = false;
   }
 }
 
-async function onUnlink(id: number) {
+async function link(): Promise<void> {
+  if (picked.value === null) return;
+  const requested = props.path;
+  error.value = '';
   try {
-    await removeLink(props.path, id)
-    emit('changed')
+    const result = await addLink(requested, picked.value);
+    if (requested !== props.path) return;
+    links.value = result;
+    picked.value = null;
+    emit('changed');
   } catch {
-    error.value = 'Could not unlink the contact.'
-    return
+    error.value = 'Could not link the contact.';
   }
-  await load() // the one removed becomes a candidate again
 }
+
+async function unlink(contact: ContactRef): Promise<void> {
+  const requested = props.path;
+  error.value = '';
+  try {
+    await removeLink(requested, contact.id);
+  } catch {
+    error.value = 'Could not unlink the contact.';
+    return;
+  }
+  if (requested !== props.path) return;
+  emit('changed');
+  await load(false);
+}
+
+onMounted(() => load(true));
+watch(() => props.path, () => load(true));
 </script>
 
 <template>
@@ -73,24 +89,32 @@ async function onUnlink(id: number) {
     <p v-if="error" class="page-error link-error" role="alert">{{ error }}</p>
     <p v-if="loading" class="muted">Loading…</p>
     <template v-else-if="links">
-      <p v-if="links.items.length === 0" class="muted link-empty">No contacts linked.</p>
+      <p v-if="items.length === 0" class="muted link-empty">No contacts linked.</p>
       <ul v-else class="link-list">
-        <li v-for="c in links.items" :key="c.id" class="linked-contact">
-          <span class="contact-name">{{ c.name }}</span>
-          <span v-if="c.organisation" class="muted linked-organisation">{{ c.organisation }}</span>
-          <a v-if="c.email" class="linked-email" :href="detailLink({ kind: 'email', label: '', value: c.email })!">{{ c.email }}</a>
-          <a v-if="c.phone" class="linked-phone" :href="detailLink({ kind: 'phone', label: '', value: c.phone })!">{{ c.phone }}</a>
-          <button v-if="links.can_link" type="button" class="button-ghost link-remove" :aria-label="`Unlink ${c.name}`" @click="onUnlink(c.id)">
+        <li v-for="contact in items" :key="contact.id" class="linked-contact">
+          <span class="contact-name">{{ contact.name }}</span>
+          <span v-if="contact.organisation" class="muted linked-organisation">{{ contact.organisation }}</span>
+          <a v-if="contact.email && emailHref(contact)" class="linked-email" :href="emailHref(contact) ?? undefined">{{ contact.email }}</a>
+          <a v-if="contact.phone && phoneHref(contact)" class="linked-phone" :href="phoneHref(contact) ?? undefined">{{ contact.phone }}</a>
+          <button
+            v-if="links.can_link"
+            type="button"
+            class="button-ghost link-remove"
+            :aria-label="`Unlink ${contact.name}`"
+            @click="unlink(contact)"
+          >
             Unlink
           </button>
         </li>
       </ul>
-      <div v-if="links.can_link && links.candidates.length > 0" class="inline-form">
+      <div v-if="links.can_link && candidates.length > 0" class="inline-form">
         <select v-model="picked" name="contact" aria-label="Link a contact">
           <option :value="null">Choose a contact</option>
-          <option v-for="c in links.candidates" :key="c.id" :value="c.id">{{ c.organisation ? `${c.name} (${c.organisation})` : c.name }}</option>
+          <option v-for="candidate in candidates" :key="candidate.id" :value="candidate.id">
+            {{ candidateLabel(candidate) }}
+          </option>
         </select>
-        <button type="button" class="button-secondary link-add" :disabled="picked === null" @click="onLink">Link</button>
+        <button type="button" class="button-secondary link-add" :disabled="picked === null" @click="link">Link</button>
       </div>
     </template>
   </section>

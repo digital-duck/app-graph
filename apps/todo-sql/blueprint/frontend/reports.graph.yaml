@@ -104,7 +104,8 @@ form:
             span.task-title and span.muted " · EMAIL or unassigned", then span.overdue "Overdue DATE"; h3 "Workload"
             and ul.rows.report-workload of li.row: span.row-main (email, or "Unassigned") and span.muted "N open · M
             done"; h3 "Milestones" and ul.rows.report-milestones of li.row: span.row-main with the name and, if it has a
-            due date, a span.muted " · due DATE"; span.overdue "Overdue" when overdue; span.muted "N of M done"
+            due date, a span.muted " · due DATE" written on ONE line in the template with no line break or extra space between the name and
+            the span, so the row's text is exactly "NAME · due DATE"; span.overdue "Overdue" when overdue; span.muted "N of M done"
 
 verification:
   - node: report_api

@@ -45,7 +45,7 @@ form:
         interface: |
           Output: plain CSS only, all values from tokens.css variables.
           Classes: .app-root, .app-topbar, .app-brand, .app-brand-name, .app-logo, .app-logo-person, .app-topbar-end,
-          .app-admin-nav, .app-shell, .app-content, .app-sidebar, .app-nav, .app-user, .app-signout
+          .app-admin-nav, .app-shell, .app-content, .app-sidebar, .app-nav, .app-nav-icon, .app-nav-label, .app-user, .app-signout
         contract: |
           - .app-topbar is a full-width flex row (space between, centred, wrapping is allowed) in a card like a panel (border,
             large radius, surface, card shadow, small vertical and normal horizontal padding), with a bottom margin
@@ -60,6 +60,8 @@ form:
           - .app-sidebar is a sticky (top: the normal gap) column in a card like a panel (border, large radius, surface, card
             shadow, padding); .app-nav is a column of links, each padded, bold, muted, without underline, with a rounded
             hover background; the active link (a.router-link-active) uses the accent colour on the hover background
+          - .app-nav a is a flex row with a small gap and centred items; .app-nav-icon is a fixed 1.5em wide, centred, so the
+            labels line up; .app-nav-label takes the rest
           - .app-user wraps anywhere, small, muted; .app-signout is bordered, surface background, small, with a hover background
           - below 48rem the grid is one column, the sidebar is not sticky and .app-nav is a wrapping row
 
@@ -103,7 +105,10 @@ form:
             only for an admin, nav.app-admin-nav (aria-label "Admin") with RouterLinks to /users ("Users") and /data ("Data"),
             then the user's email in span.app-user and a type="button" .app-signout "Sign out" that calls endSession
           - the aside has only nav.app-nav (aria-label "Main") with RouterLinks to /projects ("Projects"), /tasks ("Tasks"),
-            /notes ("Notes"), /contacts ("Contacts"); no email, sign out or admin links
+            /notes ("Notes"), /contacts ("Contacts"), in that order; no email, sign out or admin links
+          - each of those four RouterLinks holds a span.app-nav-icon with aria-hidden="true" showing an emoji (Projects 📁, Tasks ✅,
+            Notes 📝, Contacts 👤: the same as the phone app's tabs) followed by a span.app-nav-label with the plain name
+            (the text of the link is the emoji and the name only); the Admin links and the top bar get no emoji
           - loads the user whenever the token changes (and on mount); errors are ignored
           - when the token goes away on a non-public route, push {name: 'login', query: {redirect}}
 

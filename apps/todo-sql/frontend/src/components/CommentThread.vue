@@ -1,77 +1,70 @@
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue'
-import { addComment, deleteComment, listComments } from '../commentsApi'
-import type { Comment } from '../commentsApi'
-import { localTime } from '../dates'
+import { computed, onMounted, ref, watch } from 'vue';
+import { addComment, deleteComment, listComments } from '../commentsApi';
+import type { Comment } from '../commentsApi';
+import { localTime } from '../dates';
 
-const props = defineProps<{
-  // the thread's address: taskComments(...) or noteComments(...)
-  path: string
-}>()
+const props = defineProps<{ path: string }>();
+const emit = defineEmits<{ changed: [] }>();
 
-const emit = defineEmits<{
-  changed: []
-}>()
+const comments = ref<Comment[]>([]);
+const canWrite = ref(false);
+const loading = ref(true);
+const error = ref('');
+const draft = ref('');
+const sending = ref(false);
 
-const comments = ref<Comment[]>([])
-const canWrite = ref<boolean>(false)
-const draft = ref<string>('')
-const loading = ref<boolean>(true)
-const sending = ref<boolean>(false)
-const error = ref<string>('')
+const trimmedDraft = computed(() => draft.value.trim());
 
-async function load() {
-  const path = props.path
+async function load(): Promise<void> {
+  const requested = props.path;
+  comments.value = [];
+  canWrite.value = false;
+  draft.value = '';
+  error.value = '';
+  loading.value = true;
   try {
-    const list = await listComments(path)
-    if (path !== props.path) return
-    comments.value = list.items
-    canWrite.value = list.can_write
-    error.value = ''
+    const list = await listComments(requested);
+    if (requested !== props.path) return;
+    comments.value = list.items;
+    canWrite.value = list.can_write;
   } catch {
-    if (path !== props.path) return
-    error.value = 'Could not load the comments.'
-  }
-  loading.value = false
-}
-
-onMounted(load)
-watch(
-  () => props.path,
-  () => {
-    comments.value = []
-    canWrite.value = false
-    draft.value = ''
-    loading.value = true
-    void load()
-  },
-)
-
-async function onAdd() {
-  const body = draft.value.trim()
-  if (!body || sending.value) return
-  sending.value = true
-  try {
-    comments.value.push(await addComment(props.path, body))
-    draft.value = ''
-    error.value = ''
-    emit('changed')
-  } catch {
-    error.value = 'Could not add the comment.'
-  }
-  sending.value = false
-}
-
-async function onDelete(id: number) {
-  try {
-    await deleteComment(props.path, id)
-    comments.value = comments.value.filter((c) => c.id !== id)
-    error.value = ''
-    emit('changed')
-  } catch {
-    error.value = 'Could not delete the comment.'
+    if (requested !== props.path) return;
+    error.value = 'Could not load the comments.';
+  } finally {
+    if (requested === props.path) loading.value = false;
   }
 }
+
+async function submit(): Promise<void> {
+  if (!trimmedDraft.value || sending.value) return;
+  sending.value = true;
+  try {
+    const created = await addComment(props.path, trimmedDraft.value);
+    comments.value = [...comments.value, created];
+    draft.value = '';
+    error.value = '';
+    emit('changed');
+  } catch {
+    error.value = 'Could not add the comment.';
+  } finally {
+    sending.value = false;
+  }
+}
+
+async function remove(id: number): Promise<void> {
+  try {
+    await deleteComment(props.path, id);
+    comments.value = comments.value.filter((comment) => comment.id !== id);
+    error.value = '';
+    emit('changed');
+  } catch {
+    error.value = 'Could not delete the comment.';
+  }
+}
+
+onMounted(load);
+watch(() => props.path, load);
 </script>
 
 <template>
@@ -81,17 +74,31 @@ async function onDelete(id: number) {
     <p v-if="loading" class="muted">Loading…</p>
     <p v-else-if="comments.length === 0" class="muted comment-empty">No comments yet.</p>
     <ul v-else class="comment-list">
-      <li v-for="c in comments" :key="c.id" class="comment">
-        <p class="muted comment-meta">{{ c.author_email }} · {{ localTime(c.created_at) }}</p>
-        <p class="comment-body">{{ c.body }}</p>
-        <button v-if="c.can_delete" type="button" class="button-ghost comment-delete" :aria-label="`Delete comment by ${c.author_email}`" @click="onDelete(c.id)">
+      <li v-for="comment in comments" :key="comment.id" class="comment">
+        <p class="muted comment-meta">{{ comment.author_email }} · {{ localTime(comment.created_at) }}</p>
+        <p class="comment-body">{{ comment.body }}</p>
+        <button
+          v-if="comment.can_delete"
+          type="button"
+          class="button-ghost comment-delete"
+          :aria-label="`Delete comment by ${comment.author_email}`"
+          @click="remove(comment.id)"
+        >
           Delete
         </button>
       </li>
     </ul>
-    <form v-if="canWrite" class="comment-form" @submit.prevent="onAdd">
-      <textarea v-model="draft" name="comment" rows="2" maxlength="4000" aria-label="Write a comment" />
-      <button type="submit" class="button-secondary comment-add" :disabled="!draft.trim() || sending">Comment</button>
+    <form v-if="canWrite" class="comment-form" @submit.prevent="submit">
+      <textarea
+        v-model="draft"
+        name="comment"
+        rows="2"
+        maxlength="4000"
+        aria-label="Write a comment"
+      ></textarea>
+      <button type="submit" class="button-secondary comment-add" :disabled="!trimmedDraft || sending">
+        Comment
+      </button>
     </form>
   </section>
 </template>

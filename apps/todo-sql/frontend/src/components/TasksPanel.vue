@@ -1,152 +1,182 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { taskComments } from '../commentsApi'
-import { taskContacts } from '../linksApi'
-import { ApiError } from '../http'
-import { listMilestones } from '../milestonesApi'
-import type { Milestone } from '../milestonesApi'
-import { listMembers } from '../projectsApi'
-import type { Member } from '../projectsApi'
-import { addDependency, createTask, deleteTask, getTasks, removeDependency, updateTask } from '../tasksApi'
-import type { Task, TaskInput, TaskStatus } from '../tasksApi'
 import CommentThread from './CommentThread.vue'
 import ContactLinks from './ContactLinks.vue'
 import TaskBoard from './TaskBoard.vue'
 import TaskEditor from './TaskEditor.vue'
 import TaskItem from './TaskItem.vue'
 import TaskTimeline from './TaskTimeline.vue'
+import { taskComments } from '../commentsApi'
+import { taskContacts } from '../linksApi'
+import { ApiError } from '../http'
+import { listMembers } from '../projectsApi'
+import type { Member } from '../projectsApi'
+import { listMilestones } from '../milestonesApi'
+import type { Milestone } from '../milestonesApi'
+import {
+  addDependency,
+  createTask,
+  deleteTask,
+  getTasks,
+  removeDependency,
+  updateTask,
+} from '../tasksApi'
+import type { Task, TaskInput, TaskStatus } from '../tasksApi'
 
-const props = defineProps<{
-  projectId: number
-  readonly?: boolean
-  // changes whenever the project's members or milestones do: that can unassign tasks or clear their milestone
-  revision?: number
-}>()
-
-const emit = defineEmits<{
-  // a task was added, changed or deleted: milestone counts follow
-  changed: []
-}>()
+type TaskView = 'list' | 'board' | 'timeline'
 
 const VIEW_KEY = 'pm.taskView'
+
+const props = defineProps<{ projectId: number; readonly?: boolean; revision?: number }>()
+
+const emit = defineEmits<{ changed: [] }>()
+
+function readStoredView(): TaskView {
+  const stored = localStorage.getItem(VIEW_KEY)
+  return stored === 'board' || stored === 'timeline' ? stored : 'list'
+}
 
 const tasks = ref<Task[]>([])
 const members = ref<Member[]>([])
 const milestones = ref<Milestone[]>([])
-const newTitle = ref<string>('')
-type View = 'list' | 'board' | 'timeline'
-const VIEWS: View[] = ['list', 'board', 'timeline']
-const VIEW_NAMES: Record<View, string> = { list: 'List', board: 'Board', timeline: 'Timeline' }
-const stored = localStorage.getItem(VIEW_KEY)
-const view = ref<View>(VIEWS.find((v) => v === stored) ?? 'list')
+const view = ref<TaskView>(readStoredView())
+const title = ref('')
 const openId = ref<number | null>(null)
-const loading = ref<boolean>(true)
-const error = ref<string>('')
+const error = ref('')
+const loaded = ref(false)
 
-const remaining = computed(() => tasks.value.filter((t) => t.status !== 'done').length)
-const open = computed(() => tasks.value.find((t) => t.id === openId.value) ?? null)
+let latestLoad = 0
 
-async function attempt(failure: string, action: () => Promise<void>): Promise<boolean> {
-  try {
-    await action()
-    error.value = ''
-    return true
-  } catch (cause) {
-    error.value =
-      cause instanceof ApiError && cause.status === 422
-        ? `${failure} Check the values, the assignee and the milestone.`
-        : cause instanceof ApiError && cause.status === 409
-          ? `${failure} That would make a cycle.`
-          : failure
-    return false
+const trimmedTitle = computed(() => title.value.trim())
+const remaining = computed(() => tasks.value.filter((task) => task.status !== 'done').length)
+const openTask = computed<Task | null>(
+  () => tasks.value.find((task) => task.id === openId.value) ?? null,
+)
+
+function failure(base: string, cause: unknown): string {
+  let message = base
+  if (cause instanceof ApiError) {
+    if (cause.status === 422) message += ' Check the values, the assignee and the milestone.'
+    if (cause.status === 409) message += ' That would make a cycle.'
   }
+  return message
+}
+
+function setView(next: TaskView) {
+  view.value = next
+  localStorage.setItem(VIEW_KEY, next)
 }
 
 async function load() {
-  await attempt('Could not load tasks. Is the backend running?', async () => {
-    const [loaded, people, planned] = await Promise.all([
+  const ticket = ++latestLoad
+  try {
+    const [loadedTasks, loadedMembers, loadedMilestones] = await Promise.all([
       getTasks(props.projectId),
       listMembers(props.projectId),
       listMilestones(props.projectId),
     ])
-    tasks.value = loaded
-    members.value = people
-    milestones.value = planned
-  })
-  loading.value = false
+    if (ticket !== latestLoad) return
+    tasks.value = loadedTasks
+    members.value = loadedMembers
+    milestones.value = loadedMilestones
+    error.value = ''
+  } catch (cause) {
+    if (ticket !== latestLoad) return
+    error.value = failure('Could not load tasks. Is the backend running?', cause)
+  } finally {
+    if (ticket === latestLoad) loaded.value = true
+  }
 }
 
-onMounted(load)
-watch(() => props.revision, load)
-watch(view, (value) => localStorage.setItem(VIEW_KEY, value))
+function replaceTask(updated: Task) {
+  tasks.value = tasks.value.map((task) => (task.id === updated.id ? updated : task))
+}
 
-// the counts on a milestone come from the tasks
 async function refreshMilestones() {
   milestones.value = await listMilestones(props.projectId)
 }
 
-async function onSubmit() {
-  const title = newTitle.value.trim()
-  if (!title) return
-  await attempt('Could not add the task.', async () => {
-    const created = await createTask(props.projectId, { title })
+async function submitNew() {
+  const text = trimmedTitle.value
+  if (props.readonly || !text) return
+  try {
+    const created = await createTask(props.projectId, { title: text })
     tasks.value = [...tasks.value, created]
-    newTitle.value = ''
+    title.value = ''
+    error.value = ''
     await refreshMilestones()
     emit('changed')
-  })
+  } catch (cause) {
+    error.value = failure('Could not add the task.', cause)
+  }
 }
 
-function change(id: number, fields: Partial<TaskInput>) {
-  return attempt('Could not update the task.', async () => {
-    const updated = await updateTask(props.projectId, id, fields)
-    tasks.value = tasks.value.map((t) => (t.id === id ? updated : t))
-    // finishing or reopening a task changes whether the tasks waiting for it are blocked
-    if ('status' in fields) tasks.value = await getTasks(props.projectId)
+async function applyUpdate(id: number, change: Partial<TaskInput>): Promise<boolean> {
+  try {
+    const updated = await updateTask(props.projectId, id, change)
+    replaceTask(updated)
+    if ('status' in change) tasks.value = await getTasks(props.projectId)
+    error.value = ''
     await refreshMilestones()
     emit('changed')
-  })
+    return true
+  } catch (cause) {
+    error.value = failure('Could not update the task.', cause)
+    return false
+  }
 }
 
-function swap(updated: Task) {
-  tasks.value = tasks.value.map((t) => (t.id === updated.id ? updated : t))
-}
-
-async function onLink(dependsOnId: number) {
-  if (openId.value === null) return
-  const id = openId.value
-  await attempt('Could not add the dependency.', async () => swap(await addDependency(props.projectId, id, dependsOnId)))
-}
-
-async function onUnlink(dependsOnId: number) {
-  if (openId.value === null) return
-  const id = openId.value
-  await attempt('Could not remove the dependency.', async () => swap(await removeDependency(props.projectId, id, dependsOnId)))
-}
-
-function onToggle(id: number) {
-  const target = tasks.value.find((t) => t.id === id)
-  if (target) void change(id, { status: target.status === 'done' ? 'backlog' : 'done' })
-}
-
-function onMove(id: number, status: TaskStatus) {
-  void change(id, { status })
-}
-
-async function onSave(fields: Partial<TaskInput>) {
-  if (openId.value === null) return
-  if (Object.keys(fields).length === 0 || (await change(openId.value, fields))) openId.value = null
-}
-
-async function onDelete(id: number) {
-  await attempt('Could not delete the task.', async () => {
+async function remove(id: number) {
+  try {
     await deleteTask(props.projectId, id)
-    tasks.value = tasks.value.filter((t) => t.id !== id)
+    tasks.value = tasks.value.filter((task) => task.id !== id)
+    if (openId.value === id) openId.value = null
+    error.value = ''
     await refreshMilestones()
     emit('changed')
-    if (openId.value === id) openId.value = null
-  })
+  } catch (cause) {
+    error.value = failure('Could not delete the task.', cause)
+  }
 }
+
+function toggle(id: number) {
+  const task = tasks.value.find((candidate) => candidate.id === id)
+  if (!task) return
+  void applyUpdate(id, { status: task.status === 'done' ? 'backlog' : 'done' })
+}
+
+function move(id: number, status: TaskStatus) {
+  void applyUpdate(id, { status })
+}
+
+async function save(id: number, change: Partial<TaskInput>) {
+  if (Object.keys(change).length === 0) {
+    openId.value = null
+    return
+  }
+  if (await applyUpdate(id, change)) openId.value = null
+}
+
+async function link(id: number, dependsOnId: number) {
+  try {
+    replaceTask(await addDependency(props.projectId, id, dependsOnId))
+    error.value = ''
+  } catch (cause) {
+    error.value = failure('Could not add the dependency.', cause)
+  }
+}
+
+async function unlink(id: number, dependsOnId: number) {
+  try {
+    replaceTask(await removeDependency(props.projectId, id, dependsOnId))
+    error.value = ''
+  } catch (cause) {
+    error.value = failure('Could not remove the dependency.', cause)
+  }
+}
+
+onMounted(load)
+watch(() => props.revision, load)
 </script>
 
 <template>
@@ -154,62 +184,88 @@ async function onDelete(id: number) {
     <header class="task-header">
       <h2>Tasks</h2>
       <span v-if="tasks.length > 0" class="task-count">{{ remaining }} of {{ tasks.length }} remaining</span>
-      <div class="view-switch" role="group" aria-label="View">
+      <div class="view-switch" role="group">
         <button
-          v-for="option in VIEWS"
-          :key="option"
           type="button"
-          class="button-secondary"
-          :class="`view-${option}`"
-          :aria-pressed="view === option"
-          @click="view = option"
-        >
-          {{ VIEW_NAMES[option] }}
-        </button>
+          class="button-secondary view-list"
+          :aria-pressed="view === 'list'"
+          @click="setView('list')"
+        >List</button>
+        <button
+          type="button"
+          class="button-secondary view-board"
+          :aria-pressed="view === 'board'"
+          @click="setView('board')"
+        >Board</button>
+        <button
+          type="button"
+          class="button-secondary view-timeline"
+          :aria-pressed="view === 'timeline'"
+          @click="setView('timeline')"
+        >Timeline</button>
       </div>
     </header>
 
-    <form v-if="!readonly" class="task-form" @submit.prevent="onSubmit">
-      <label for="new-task" class="visually-hidden">New task</label>
-      <input id="new-task" v-model="newTitle" type="text" placeholder="What needs doing?" autocomplete="off" maxlength="200" />
-      <button type="submit" class="button-primary" :disabled="!newTitle.trim()">Add</button>
+    <form v-if="!readonly" class="task-form" @submit.prevent="submitNew">
+      <label class="visually-hidden" for="new-task">New task</label>
+      <input id="new-task" v-model="title" type="text" name="title" placeholder="New task" />
+      <button type="submit" class="button-primary" :disabled="!trimmedTitle">Add</button>
     </form>
 
     <p v-if="error" class="task-error" role="alert">{{ error }}</p>
 
-    <TaskEditor
-      v-if="open"
-      :key="open.id"
-      :task="open"
-      :members="members"
-      :milestones="milestones"
+    <template v-if="openTask">
+      <TaskEditor
+        :key="openTask.id"
+        :task="openTask"
+        :members="members"
+        :milestones="milestones"
+        :tasks="tasks"
+        :readonly="readonly"
+        @save="save(openTask.id, $event)"
+        @delete="remove(openTask.id)"
+        @cancel="openId = null"
+        @link="link(openTask.id, $event)"
+        @unlink="unlink(openTask.id, $event)"
+      />
+      <ContactLinks
+        :key="`contacts-${openTask.id}`"
+        :path="taskContacts(projectId, openTask.id)"
+        @changed="emit('changed')"
+      />
+      <CommentThread
+        :key="`comments-${openTask.id}`"
+        :path="taskComments(projectId, openTask.id)"
+        @changed="emit('changed')"
+      />
+    </template>
+
+    <p v-if="!loaded" class="task-status">Loading…</p>
+    <p v-else-if="tasks.length === 0 && !error" class="empty">No tasks yet.</p>
+
+    <ul v-if="view === 'list'" class="items">
+      <TaskItem
+        v-for="task in tasks"
+        :key="task.id"
+        :task="task"
+        :readonly="readonly"
+        @toggle="toggle"
+        @open="openId = $event"
+        @delete="remove"
+      />
+    </ul>
+    <TaskBoard
+      v-else-if="view === 'board'"
       :tasks="tasks"
       :readonly="readonly"
-      @save="onSave"
-      @link="onLink"
-      @unlink="onUnlink"
-      @delete="onDelete(open.id)"
-      @cancel="openId = null"
+      @move="move"
+      @open="openId = $event"
     />
-    <ContactLinks v-if="open" :key="`contacts-${open.id}`" :path="taskContacts(projectId, open.id)" @changed="emit('changed')" />
-    <CommentThread v-if="open" :key="`comments-${open.id}`" :path="taskComments(projectId, open.id)" @changed="emit('changed')" />
-
-    <p v-if="loading" class="task-status">Loading…</p>
-    <template v-else-if="tasks.length > 0">
-      <TaskTimeline v-if="view === 'timeline'" :tasks="tasks" :milestones="milestones" @open="openId = $event" />
-      <TaskBoard v-else-if="view === 'board'" :tasks="tasks" :readonly="readonly" @move="onMove" @open="openId = $event" />
-      <ul v-else class="items">
-        <TaskItem
-          v-for="task in tasks"
-          :key="task.id"
-          :task="task"
-          :readonly="readonly"
-          @toggle="onToggle"
-          @open="openId = $event"
-          @delete="onDelete"
-        />
-      </ul>
-    </template>
-    <p v-else-if="!error" class="empty">No tasks yet.</p>
+    <TaskTimeline
+      v-else
+      :tasks="tasks"
+      :milestones="milestones"
+      @open="openId = $event"
+    />
   </section>
 </template>

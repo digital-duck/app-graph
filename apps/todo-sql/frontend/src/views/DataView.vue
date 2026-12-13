@@ -5,71 +5,91 @@ import type { ExportFile, ImportResult } from '../adminApi'
 import { ApiError } from '../http'
 import { endSession } from '../session'
 
-const error = ref<string>('')
-const busy = ref<boolean>(false)
-const file = ref<ExportFile | null>(null)
-const fileName = ref<string>('')
-const confirming = ref<boolean>(false)
-const result = ref<ImportResult | null>(null)
+const busy = ref(false)
+const error = ref('')
+const pendingFile = ref<ExportFile | null>(null)
+const pendingName = ref('')
+const confirming = ref(false)
+const importedRows = ref<number | null>(null)
 
 const summary = computed(() => {
-  const tables = file.value?.tables ?? {}
-  return Object.entries(tables).filter(([, rows]) => rows.length > 0).map(([name, rows]) => `${rows.length} ${name}`).join(', ')
+  if (!pendingFile.value) return ''
+  const parts = Object.entries(pendingFile.value.tables)
+    .filter(([, rows]) => Array.isArray(rows) && rows.length > 0)
+    .map(([name, rows]) => `${rows.length} ${name}`)
+  return `${pendingName.value}: ${parts.length ? parts.join(', ') : 'no rows'}`
 })
 
-async function onExport() {
+async function onExport(): Promise<void> {
   busy.value = true
+  error.value = ''
   try {
     const data = await exportData()
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
+    const url = URL.createObjectURL(blob)
     const link = document.createElement('a')
-    link.href = URL.createObjectURL(blob)
+    link.href = url
     link.download = `todo-sql-${data.exported_at.slice(0, 10)}.json`
     link.click()
-    URL.revokeObjectURL(link.href)
-    error.value = ''
+    URL.revokeObjectURL(url)
   } catch {
     error.value = 'Could not export. Are you an admin, and is the backend running?'
+  } finally {
+    busy.value = false
   }
-  busy.value = false
 }
 
-async function onPick(event: Event) {
-  const picked = (event.target as HTMLInputElement).files?.[0]
-  file.value = null
+function isExportFile(value: unknown): value is ExportFile {
+  if (typeof value !== 'object' || value === null) return false
+  const candidate = value as Record<string, unknown>
+  return (
+    candidate.format === 'todo-sql-export' &&
+    typeof candidate.tables === 'object' &&
+    candidate.tables !== null
+  )
+}
+
+async function onFileChosen(event: Event): Promise<void> {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  pendingFile.value = null
+  pendingName.value = ''
   confirming.value = false
-  result.value = null
-  if (!picked) return
+  importedRows.value = null
+  error.value = ''
+  if (!file) return
   try {
-    const data = JSON.parse(await picked.text()) as ExportFile
-    if (data.format !== 'todo-sql-export' || typeof data.tables !== 'object' || data.tables === null) throw new Error('format')
-    file.value = data
-    fileName.value = picked.name
-    error.value = ''
+    const parsed: unknown = JSON.parse(await file.text())
+    if (!isExportFile(parsed)) throw new Error('invalid')
+    pendingFile.value = parsed
+    pendingName.value = file.name
   } catch {
     error.value = 'That is not a todo-sql export file.'
   }
 }
 
-async function onImport() {
-  if (!file.value) return
+async function onImport(): Promise<void> {
+  if (!pendingFile.value) return
   if (!confirming.value) {
     confirming.value = true
     return
   }
   busy.value = true
+  error.value = ''
   try {
-    result.value = await importData(file.value)
-    file.value = null
-    error.value = ''
-  } catch (failure) {
+    const result: ImportResult = await importData(pendingFile.value)
+    importedRows.value = Object.values(result.rows).reduce((sum, n) => sum + n, 0)
+    pendingFile.value = null
+    confirming.value = false
+  } catch (e) {
+    confirming.value = false
     error.value =
-      failure instanceof ApiError && failure.status === 422
+      e instanceof ApiError && e.status === 422
         ? 'The file was refused, and nothing was changed: it is not valid for this version of the app.'
         : 'Could not import. Nothing was changed.'
+  } finally {
+    busy.value = false
   }
-  confirming.value = false
-  busy.value = false
 }
 </script>
 
@@ -78,33 +98,47 @@ async function onImport() {
     <header class="page-header">
       <h1>Data</h1>
     </header>
+
     <p v-if="error" class="page-error" role="alert">{{ error }}</p>
 
     <section class="panel">
-      <h2>Export</h2>
-      <p class="muted">Everything in one JSON file: accounts (with password hashes, so keep it private), projects, tasks, notes, contacts and history.</p>
-      <div class="actions">
-        <button type="button" class="button-primary data-export" :disabled="busy" @click="onExport">Export all data</button>
+      <div class="panel-header">
+        <h2>Export</h2>
       </div>
+      <button type="button" class="button-primary data-export" :disabled="busy" @click="onExport">
+        Export all data
+      </button>
     </section>
 
     <section class="panel">
-      <h2>Import</h2>
-      <p class="muted">Replaces everything here with the contents of an export file, all or nothing. Accounts come from the file, so you sign in again afterwards.</p>
-      <label class="field">
-        Export file
-        <input type="file" name="file" accept="application/json,.json" @change="onPick" />
-      </label>
-      <p v-if="file" class="data-summary">{{ fileName }}: {{ summary || 'no rows' }}</p>
+      <div class="panel-header">
+        <h2>Import</h2>
+      </div>
+      <input type="file" name="file" accept="application/json,.json" @change="onFileChosen" />
+      <p v-if="pendingFile" class="data-summary">{{ summary }}</p>
       <div class="actions">
-        <button type="button" class="button-primary data-import" :disabled="!file || busy" @click="onImport">
+        <button
+          type="button"
+          class="button-primary data-import"
+          :disabled="!pendingFile || busy"
+          @click="onImport"
+        >
           {{ confirming ? 'Replace everything now' : 'Import' }}
         </button>
-        <button v-if="confirming" type="button" class="button-secondary data-keep" @click="confirming = false">Cancel</button>
+        <button
+          v-if="confirming"
+          type="button"
+          class="button-secondary data-keep"
+          @click="confirming = false"
+        >
+          Cancel
+        </button>
       </div>
-      <div v-if="result" class="data-done" role="status">
-        <p>Imported {{ Object.values(result.rows).reduce((a, b) => a + b, 0) }} rows.</p>
-        <button type="button" class="button-primary data-signin" @click="endSession">Sign in again</button>
+      <div v-if="importedRows !== null" class="data-done" role="status">
+        Imported {{ importedRows }} rows.
+        <button type="button" class="button-primary data-signin" @click="endSession()">
+          Sign in again
+        </button>
       </div>
     </section>
   </main>

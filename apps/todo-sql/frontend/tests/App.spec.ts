@@ -54,6 +54,16 @@ describe("App", () => {
     expect(w.text()).toContain("No projects yet");
   });
 
+  it("each sidebar link starts with the same emoji as the mobile tab, as a decorative span, and keeps its plain name", async () => {
+    startSession("tok");
+    const { w } = await mounted();
+    const links = w.findAll("aside.app-sidebar nav.app-nav a");
+    expect(links.map((l) => l.find("span.app-nav-icon").text())).toEqual(["📁", "✅", "📝", "👤"]);
+    for (const l of links) expect(l.find("span.app-nav-icon").attributes("aria-hidden")).toBe("true");
+    expect(links.map((l) => l.find("span.app-nav-label").text())).toEqual(["Projects", "Tasks", "Notes", "Contacts"]);
+    expect(links.map((l) => l.attributes("href"))).toEqual(["/projects", "/tasks", "/notes", "/contacts"]);
+  });
+
   it("hides the admin links from non-admins", async () => {
     vi.mocked(auth.fetchCurrentUser).mockResolvedValue({ id: 2, email: "bob@example.com", is_admin: false, deleted: false });
     startSession("tok");

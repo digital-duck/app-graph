@@ -48,10 +48,11 @@ form:
       spec:
         interface: |
           Output: plain CSS only, styling elements (not app classes), all values from tokens.css
-          variables. Classes: .button-primary, .button-secondary, .button-ghost, .visually-hidden.
+          variables. Classes: .button-primary, .button-secondary, .button-ghost, .btn-icon, .btn-label, .visually-hidden.
           Text, email, password and date inputs, select and textarea share one look; h1 and h2 sized.
         contract: |
           - visible :focus-visible outline in the accent colour
           - disabled buttons look disabled
+          - .btn-icon (the emoji or + before a button's label) is an inline-block with a small right margin and line-height 1
           - transitions removed under prefers-reduced-motion
 

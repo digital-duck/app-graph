@@ -8,86 +8,90 @@ import { startSession } from '../session'
 const route = useRoute()
 const router = useRouter()
 
-// only the very first account can be created here
-const open = ref<boolean>(false)
-const registering = ref<boolean>(false)
-const email = ref<string>('')
-const password = ref<string>('')
-const busy = ref<boolean>(false)
-const error = ref<string>('')
+const email = ref('')
+const password = ref('')
+const busy = ref(false)
+const error = ref('')
+const registrationOpen = ref(false)
+const registerMode = ref(false)
 
-const action = computed(() => (registering.value ? 'Create account' : 'Sign in'))
+const title = computed(() => (registerMode.value ? 'Create account' : 'Sign in'))
+const canSubmit = computed(() => !busy.value && email.value !== '' && password.value !== '')
 
-const MESSAGES: Record<number, string> = {
-  401: 'Wrong email or password.',
-  403: 'Registration is closed. Ask an admin for an account.',
-  409: 'That email is already registered.',
-  422: 'Enter a valid email and a password of 8 to 72 characters.',
-}
-
-function destination(): string {
-  const target = route.query.redirect
-  // paths inside this app only
-  return typeof target === 'string' && target.startsWith('/') && !target.startsWith('//') ? target : '/projects'
-}
-
-onMounted(async () => {
-  try {
-    open.value = (await registrationStatus()).open
-    registering.value = open.value
-  } catch {
-    // signing in will report that the server cannot be reached
+function messageFor(err: unknown): string {
+  if (err instanceof ApiError) {
+    if (err.status === 401) return 'Wrong email or password.'
+    if (err.status === 403) return 'Registration is closed. Ask an admin for an account.'
+    if (err.status === 409) return 'That email is already registered.'
+    if (err.status === 422) return 'Enter a valid email address and a password of the required length.'
   }
-})
+  return 'Could not reach the server.'
+}
 
-function switchMode() {
-  registering.value = !registering.value
+function redirectTarget(): string {
+  const redirect = route.query.redirect
+  if (typeof redirect === 'string' && redirect.startsWith('/') && !redirect.startsWith('//')) {
+    return redirect
+  }
+  return '/projects'
+}
+
+function toggleMode() {
+  registerMode.value = !registerMode.value
   error.value = ''
 }
 
-async function onSubmit() {
+async function submit() {
+  if (!canSubmit.value) return
   busy.value = true
   error.value = ''
   try {
-    if (registering.value) await register(email.value, password.value)
+    if (registerMode.value) {
+      await register(email.value, password.value)
+    }
     const token = await login(email.value, password.value)
     startSession(token.access_token)
-    await router.replace(destination())
-  } catch (failure) {
-    const status = failure instanceof ApiError ? failure.status : 0
-    error.value = MESSAGES[status] ?? 'Could not reach the server.'
+    await router.replace(redirectTarget())
+  } catch (err) {
+    error.value = messageFor(err)
   } finally {
     busy.value = false
   }
 }
+
+onMounted(async () => {
+  try {
+    const status = await registrationStatus()
+    registrationOpen.value = status.open
+    registerMode.value = status.open
+  } catch {
+    registrationOpen.value = false
+    registerMode.value = false
+  }
+})
 </script>
 
 <template>
   <main class="auth-app">
-    <h1>{{ action }}</h1>
-    <p v-if="registering" class="auth-note">This first account becomes the administrator.</p>
-
-    <form class="auth-form" @submit.prevent="onSubmit">
-      <label for="email">Email</label>
-      <input id="email" v-model="email" type="email" autocomplete="username" required />
-
-      <label for="password">Password</label>
+    <h1>{{ title }}</h1>
+    <form class="auth-form" @submit.prevent="submit">
+      <p v-if="registerMode" class="auth-note">
+        This first account becomes the administrator.
+      </p>
+      <label for="auth-email">Email</label>
+      <input id="auth-email" v-model="email" type="email" autocomplete="email" />
+      <label for="auth-password">Password</label>
       <input
-        id="password"
+        id="auth-password"
         v-model="password"
         type="password"
-        :autocomplete="registering ? 'new-password' : 'current-password'"
-        :minlength="registering ? 8 : undefined"
-        required
+        :autocomplete="registerMode ? 'new-password' : 'current-password'"
       />
-
       <p v-if="error" class="auth-error" role="alert">{{ error }}</p>
-
-      <button type="submit" class="button-primary" :disabled="busy || !email || !password">{{ action }}</button>
+      <button type="submit" class="button-primary" :disabled="!canSubmit">{{ title }}</button>
+      <button v-if="registrationOpen" type="button" class="auth-switch" @click="toggleMode">
+        {{ registerMode ? 'Sign in instead' : 'Create account instead' }}
+      </button>
     </form>
-
-    <button v-if="open" type="button" class="auth-switch" @click="switchMode">
-      {{ registering ? 'I already have an account' : 'Create an account' }}
-    </button>
   </main>
 </template>
