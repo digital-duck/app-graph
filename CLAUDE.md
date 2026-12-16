@@ -27,6 +27,10 @@ pytest -k "contract" -v
 
 `pip install -e .` also registers the `appgraph` console script (alias `agr`) (`src/appgraph/cli.py`, a `click` group). Commands:
 
+Verb groups: `appgraph change {tasks,gate,trace}` and `appgraph blueprint {validate,order,report,drift,prettify}` are the documented names; the old top-level names (`appgraph validate` etc.) stay as hidden aliases of the same command, so the table below works with either. `build`, `extract`, `new-app`, `ide`, `tools` and `diagram` stay top-level. `appgraph openspec ARGS...` runs the `openspec` binary (arguments, streams and exit status forwarded; the one addition: `new change` defaults to `--schema app-graph`). Proposing, applying and archiving a change are `openspec`'s, not appgraph's.
+
+Agent skills: `src/appgraph/skills/<name>/SKILL.md` (`appgraph-blueprint`, `appgraph-change`, `appgraph-extract`, `appgraph-build`) ship as package data and become slash commands in AI coding agents. `appgraph tools install-skills [--link] [--agent claude|none] [--dir DIR]` installs them to `~/.agents/skills/<name>` (copy, or symlink to the package with `--link`) and links each from `~/.claude/skills/`; re-run it after upgrading unless `--link` was used. `tests/test_skills.py` fails when a skill names an `appgraph` command the CLI does not have, names a path of this repo, or says nothing about no arguments, so rename commands and skills together. Change spec: `app-graph__add-agent-skills`.
+
 | Command | Purpose |
 |---|---|
 | `appgraph validate <path>` | A file: `validate_full()` a component graph, or the whole system (every `imports:` entry + cross-component call contracts) if the graph has `imports:`. A folder: validate every `graph.yaml`/`*.graph.yaml` under it and print a pass/fail table (`--fail-fast`, `--format text\|json`, `--out FILE`; exit 1 on any failure). `validate-all` remains as a hidden, deprecated alias |
@@ -162,4 +166,5 @@ OpenSpec specs and changes for this repo live in the shared `graph-store` store 
 
 - Changes are named `app-graph__<kebab-change>` (two underscores), and capabilities `app-graph/<capability>`. `openspec list` shows every repo's changes, so ignore the ones with another prefix.
 - Do not edit the store's `config.yaml` for app-graph alone; it applies to every repo. Put app-graph-specific constraints in this file.
+- Workflow schema: create every app-graph change with `openspec new change <name> --schema app-graph` (proposal, specs, design, blueprint patch, tasks derived from it). The repo's own `config.yaml` cannot set a default (with a `store:` pointer the store's config decides, and it stays `spec-driven` for the other repos), so pass the flag, also when a skill creates the change. `appgraph openspec new change <name>` (alias `agr openspec ...`) adds `--schema app-graph` itself unless you pass `--schema`; skills that call `openspec` directly do not, so they need the flag. The schema is `src/appgraph/openspec_schema/app-graph/`; install it once with `appgraph tools install-openspec-schema` (`--link` while developing). Details: `docs/DEV/BUILD/open-app-spec.md`.
 - Commit and push the store first, then this repo; OpenSpec never pulls or pushes. Name the change in code commits and docs, never a local path.

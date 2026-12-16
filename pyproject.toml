@@ -76,6 +76,9 @@ appgraph = [
     "graph-ide/frontend/*.js",
     "graph-ide/frontend/*.html",
     "graph-ide/README.md",
+    "openspec_schema/**/*.yaml",
+    "openspec_schema/**/*.md",
+    "skills/**/SKILL.md",
 ]
 
 [tool.pytest.ini_options]

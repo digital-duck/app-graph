@@ -2252,3 +2252,145 @@ def diagram_add(graph_yaml: str, node_id: str, dtype: str, hint: str, overwrite:
 
     path.write_text(new_text)
     click.echo(f"OK — diagram hint added to {node_id!r} in {path}")
+
+
+# ---------------------------------------------------------------------------
+# verb groups: `change`, `blueprint`, and the `openspec` passthrough
+# ---------------------------------------------------------------------------
+# The commands above stay defined once. Each is also registered inside its
+# group (the visible, documented name), while the old top-level name stays as a
+# hidden copy of the same command, so scripts, skills and docs keep working.
+
+@main.group("change", short_help="The blueprint side of an OpenSpec change: tasks, gate, trace.")
+def change_group() -> None:
+    """The blueprint side of an OpenSpec change (tasks, gate, trace).
+
+    Proposing, applying and archiving a change stay with `openspec`
+    (reachable as `appgraph openspec ...`).
+    """
+
+
+@main.group("blueprint", short_help="Inspect and check blueprint graphs: validate, order, report, drift, prettify.")
+def blueprint_group() -> None:
+    """Inspect and check blueprint graphs (validate, order, report, drift, prettify)."""
+
+
+def _move_into_group(group: click.Group, names: tuple[str, ...]) -> None:
+    import copy
+
+    for name in names:
+        cmd = main.commands[name]
+        group.add_command(cmd, name)
+        alias = copy.copy(cmd)
+        alias.hidden = True
+        main.commands[name] = alias
+
+
+_move_into_group(change_group, ("tasks", "gate", "trace"))
+_move_into_group(blueprint_group, ("validate", "order", "report", "drift", "prettify"))
+
+
+@main.command(
+    "openspec",
+    short_help="Run the openspec CLI with the given arguments (new change defaults to --schema app-graph).",
+    add_help_option=False,
+    context_settings={"ignore_unknown_options": True, "allow_extra_args": True, "help_option_names": []},
+)
+@click.argument("args", nargs=-1, type=click.UNPROCESSED)
+def openspec_passthrough(args: tuple[str, ...]) -> None:
+    """Run `openspec ARGS...`: same working directory, environment, streams and exit status.
+
+    Everything is forwarded unchanged (even --help goes to openspec), with one
+    default: `new change NAME` gets `--schema app-graph` unless you pass
+    `--schema` yourself (`--schema spec-driven` for the stock workflow).
+    """
+    import shutil
+    import subprocess
+
+    exe = shutil.which("openspec")
+    if exe is None:
+        _fail("`openspec` is not on PATH; install it first")
+    argv = list(args)
+    if argv[:2] == ["new", "change"] and not any(a == "--schema" or a.startswith("--schema=") for a in argv):
+        argv += ["--schema", "app-graph"]
+        click.echo("appgraph: using --schema app-graph (pass --schema to override)", err=True)
+    sys.exit(subprocess.call([exe, *argv]))
+
+
+@tools.command("install-openspec-schema", short_help="Install the app-graph OpenSpec workflow schema for this user.")
+@click.option("--link", is_flag=True, help="Symlink to the package copy instead of copying (for development).")
+def install_openspec_schema(link: bool) -> None:
+    """Install the `app-graph` OpenSpec workflow schema (proposal, specs, design, blueprint, tasks).
+
+    It goes to the user schema folder (`$XDG_DATA_HOME/openspec/schemas`, default
+    `~/.local/share/openspec/schemas`), so it is available to every OpenSpec root
+    and store but used only where a change is created with `--schema app-graph`
+    or a `config.yaml` names it. An existing copy is replaced.
+    """
+    import os
+    import shutil
+
+    src = _PACKAGE_ROOT / "openspec_schema" / "app-graph"
+    base = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share")
+    dest = base / "openspec" / "schemas" / "app-graph"
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    if dest.is_symlink() or dest.is_file():
+        dest.unlink()
+    elif dest.exists():
+        shutil.rmtree(dest)
+    if link:
+        dest.symlink_to(src, target_is_directory=True)
+    else:
+        shutil.copytree(src, dest)
+    click.echo(f"Installed {'(linked) ' if link else ''}{dest}")
+
+
+def _replace_path(dest: Path) -> None:
+    """Remove a file, symlink or folder at `dest` so a fresh skill can go there."""
+    import shutil
+
+    if dest.is_symlink() or dest.is_file():
+        dest.unlink()
+    elif dest.exists():
+        shutil.rmtree(dest)
+
+
+@tools.command("install-skills", short_help="Install the agent skills appgraph ships (slash commands for AI coding agents).")
+@click.option("--link", is_flag=True, help="Symlink to the package copy instead of copying (for development).")
+@click.option("--agent", type=click.Choice(["claude", "none"]), default="claude", show_default=True,
+              help="Also link each skill into this agent's skills folder (~/.claude/skills). `none`: only the shared folder.")
+@click.option("--dir", "skills_dir", type=click.Path(file_okay=False, path_type=Path), default=None,
+              help="Shared skills folder to install into (default ~/.agents/skills).")
+def install_skills(link: bool, agent: str, skills_dir: Path | None) -> None:
+    """Install the skills appgraph ships (appgraph-blueprint, -change, -extract, -build).
+
+    Each goes to the shared skills folder (`~/.agents/skills/<name>`), by copy or, with
+    `--link`, as a symlink to the package copy; for `--agent claude` it is then linked
+    from `~/.claude/skills/<name>`, which makes it a slash command in Claude Code. A skill
+    of the same name is replaced; other skills are not touched. Run it again after
+    upgrading appgraph unless you used --link.
+    """
+    import shutil
+
+    src_root = _PACKAGE_ROOT / "skills"
+    names = sorted(p.parent.name for p in src_root.glob("*/SKILL.md"))
+    if not names:
+        _fail(f"no skills found in {src_root}")
+    shared = skills_dir or Path.home() / ".agents" / "skills"
+    shared.mkdir(parents=True, exist_ok=True)
+    agent_dir = Path.home() / ".claude" / "skills" if agent == "claude" else None
+    if agent_dir is not None:
+        agent_dir.mkdir(parents=True, exist_ok=True)
+    for name in names:
+        dest = shared / name
+        _replace_path(dest)
+        if link:
+            dest.symlink_to(src_root / name, target_is_directory=True)
+        else:
+            shutil.copytree(src_root / name, dest)
+        click.echo(f"{'linked' if link else 'copied'}  {dest}")
+        if agent_dir is not None:
+            alias = agent_dir / name
+            _replace_path(alias)
+            alias.symlink_to(dest, target_is_directory=True)
+            click.echo(f"linked  {alias}")
