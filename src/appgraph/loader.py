@@ -103,6 +103,9 @@ class GraphDomain:
     # that carry no blueprint: block.
     blueprint: Blueprint | None
 
+    # OpenSpec capabilities this graph answers to (top-level `capabilities:`); the default scope of `appgraph trace`
+    capabilities: list[str] = field(default_factory=list)
+
 
 # ---------------------------------------------------------------------------
 # Public entry point
@@ -294,6 +297,7 @@ def _build_graph_domain(data: dict, path: str | None = None) -> GraphDomain:
         verification=data.get("verification") or [],
         capstone=data.get("capstone"),
         blueprint=blueprint,
+        capabilities=[str(c) for c in (data.get("capabilities") or [])],
     )
 
 

@@ -604,8 +604,13 @@ def _jaccard_distance(a: set, b: set) -> float:
 
 
 def _canonical(entries: list[dict], keys: tuple[str, ...]) -> set[tuple]:
-    """Hashable, order-independent signature per dict entry, over given keys."""
-    return {tuple((k, str(e.get(k, ""))) for k in keys) for e in entries}
+    """Hashable, order-independent signature per dict entry, over given keys (a list value, e.g. `covers:`, compares
+    as its sorted members, so reordering it is no drift)."""
+    def val(v):
+        if isinstance(v, (list, tuple)):
+            return ",".join(sorted(str(x) for x in v))
+        return str(v)
+    return {tuple((k, val(e.get(k, ""))) for k in keys) for e in entries}
 
 
 def _levenshtein(a: str, b: str) -> int:
@@ -749,6 +754,10 @@ def interface_drift(
     return _dim_dispatch("interface", _set_text(sig_a), _set_text(sig_b), sig_a, sig_b, mode, judge)
 
 
+# the verification: entry keys that make up "behavior" (covers: = the OpenSpec scenario ids the entry's tests check)
+_VERIFICATION_KEYS = ("node", "tool", "checks", "backend", "tests", "covers")
+
+
 def behavior_drift(
     graph_a: GraphDomain, graph_b: GraphDomain,
     mode: str = "jaccard", judge: Callable[[str, str, str], float] | None = None,
@@ -756,7 +765,7 @@ def behavior_drift(
     """Drift over the top-level verification: list's entries.
     `mode="jaccard"` (default): distance over the exact-match entry set.
     `"edit-dist"`/`"semantic"`: compare the same entries rendered as text."""
-    keys = ("node", "tool", "checks", "backend", "tests")
+    keys = _VERIFICATION_KEYS
     set_a = _canonical(graph_a.verification, keys)
     set_b = _canonical(graph_b.verification, keys)
     return _dim_dispatch("behavior", _set_text(set_a), _set_text(set_b), set_a, set_b, mode, judge)
@@ -847,7 +856,7 @@ _DIM_TEXT_BUILDERS: dict[str, Callable[[GraphDomain], str]] = {
     "structural": _structural_text,
     "interface": lambda g: _set_text(_interface_signature(g)),
     "behavior": lambda g: _set_text(
-        _canonical(g.verification, ("node", "tool", "checks", "backend", "tests"))
+        _canonical(g.verification, _VERIFICATION_KEYS)
     ),
     "implementation": lambda g: _set_text(set(g.primitives)),
     "intent": intent_text,

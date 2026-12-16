@@ -1787,13 +1787,33 @@ def _validate_tree(root: Path, fail_fast: bool, fmt: str, out: str | None) -> No
         sys.exit(1)
 
 
+_SPECS_HELP = ("Folder of OpenSpec specs, laid out <folder>/<repo>/<capability>/spec.md (a store's openspec/specs, "
+               "a change's specs/). Repeatable.")
+
+
+def _trace_graph(graph_yaml: Path, spec_dirs: tuple[Path, ...], capabilities: tuple[str, ...]):
+    """The scenario trace of one blueprint file (a system's imports included): (graph, report)."""
+    from . import trace as trace_lib
+    graph = load_domain(graph_yaml)
+    if graph.imports:
+        graph = graph_lib.resolve_imports(graph)
+    scope = trace_lib.resolve_scope(graph, list(capabilities))
+    scenarios = trace_lib.load_scenarios(list(spec_dirs), scope)
+    return trace_lib.trace(graph, scenarios, scope)
+
+
 @main.command(short_help="Validate a graph.yaml (and its system), or every graph under a folder.")
 @click.argument("path", type=click.Path(exists=True, path_type=Path))
 @click.option("--fail-fast", is_flag=True, help="Folder mode: stop at the first failure.")
 @click.option("--format", "fmt", type=click.Choice(["text", "json"]), default="text", show_default=True,
               help="Folder mode: report format.")
 @click.option("--out", default=None, metavar="FILE", help="Folder mode: write the report to FILE instead of stdout.")
-def validate(path: Path, fail_fast: bool, fmt: str, out: str | None) -> None:
+@click.option("--specs", "specs", multiple=True, type=click.Path(exists=True, file_okay=False, path_type=Path),
+              help="File mode: also run the scenario trace (see `appgraph trace`). " + _SPECS_HELP)
+@click.option("--capability", "capabilities", multiple=True, metavar="CAP",
+              help="With --specs: the capability to check (repeatable); default: the graph's capabilities:.")
+def validate(path: Path, fail_fast: bool, fmt: str, out: str | None, specs: tuple[Path, ...],
+             capabilities: tuple[str, ...]) -> None:
     """Validate a graph.yaml, or every graph under a folder.
 
     PATH is a file or a folder.
@@ -1815,11 +1835,27 @@ def validate(path: Path, fail_fast: bool, fmt: str, out: str | None) -> None:
       appgraph validate apps/todo/blueprint/main.graph.yaml
       appgraph validate apps
       appgraph validate ~/projects/digital-duck/ --format json --out report.json
+      appgraph validate apps/todo-sql/blueprint/mobile/notes.graph.yaml --specs ~/openspec/graph-store/openspec/specs
     """
     if path.is_dir():
+        if specs:
+            _fail("--specs works on one graph file, not a folder")
         _validate_tree(path, fail_fast, fmt, out)
     else:
         _validate_one(str(path))
+        if specs:
+            from . import trace as trace_lib
+            try:
+                report = _trace_graph(path, specs, capabilities)
+            except ToolFailed as e:
+                _fail(str(e))
+                return
+            for sid in report.uncovered:
+                click.echo(f"WARNING: scenario {sid} is covered by no verification entry")
+            for sid, node in report.unknown:
+                click.echo(f"ERROR: {node}: covers {sid}, which matches no scenario")
+            if trace_lib.exit_code(report):
+                sys.exit(1)
 
 
 @main.command("validate-all", hidden=True, deprecated=True)
@@ -1830,6 +1866,180 @@ def validate(path: Path, fail_fast: bool, fmt: str, out: str | None) -> None:
 def validate_all(root: Path, fail_fast: bool, fmt: str, out: str | None) -> None:
     """Deprecated alias of `validate ROOT`."""
     _validate_tree(root, fail_fast, fmt, out)
+
+
+# ---------------------------------------------------------------------------
+# trace  (OpenSpec scenarios <-> verification: covers:)
+# ---------------------------------------------------------------------------
+
+@main.command(short_help="Report which OpenSpec scenarios the blueprint's tests cover (covers:).")
+@click.argument("graph_yaml", type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.option("--specs", "specs", multiple=True, required=True,
+              type=click.Path(exists=True, file_okay=False, path_type=Path), help=_SPECS_HELP)
+@click.option("--capability", "capabilities", multiple=True, metavar="CAP",
+              help="Capability to check, e.g. app-graph/mobile-notes (repeatable). Default: the graph's top-level "
+                   "capabilities:.")
+@click.option("--strict", is_flag=True, help="Also exit 1 when a scenario is uncovered.")
+@click.option("--format", "fmt", type=click.Choice(["text", "json"]), default="text", show_default=True)
+@click.option("--out", default=None, metavar="FILE", help="Write the report to FILE instead of stdout.")
+def trace(graph_yaml: Path, specs: tuple[Path, ...], capabilities: tuple[str, ...], strict: bool, fmt: str,
+          out: str | None) -> None:
+    """Trace OpenSpec scenarios to the verification entries that claim them.
+
+    A scenario id is <capability>#<requirement>/<scenario>, each name lower-cased with runs of other characters turned
+    into one hyphen (app-graph/mobile-notes#note-list/empty-list). A verification: entry lists the ids its tests check
+    under covers:. Exits 1 when a covers: id matches no scenario (and with --strict when a scenario is uncovered).
+
+    \b
+    Example:
+      appgraph trace apps/todo-sql/blueprint/mobile/notes.graph.yaml --specs ~/openspec/graph-store/openspec/specs
+    """
+    from . import trace as trace_lib
+    try:
+        report = _trace_graph(graph_yaml, specs, capabilities)
+    except ToolFailed as e:
+        _fail(str(e))
+        return
+    _write_report(json.dumps(report.to_dict(), indent=2) if fmt == "json" else trace_lib.format_report(report), out)
+    sys.exit(trace_lib.exit_code(report, strict))
+
+
+# ---------------------------------------------------------------------------
+# tasks  (a blueprint change -> blueprint/tasks.graph.yaml)
+# ---------------------------------------------------------------------------
+
+@main.command(short_help="Write a change's task plan (tasks.graph.yaml), render it to tasks.md, or check the two.")
+@click.option("--change", "change_dir", required=True, type=click.Path(exists=True, file_okay=False, path_type=Path),
+              help="The change folder; its blueprint/ holds the patch (whole *.graph.yaml files, laid out like the app's).")
+@click.option("--base", "base_dir", default=None, type=click.Path(exists=True, file_okay=False, path_type=Path),
+              help="The app's current blueprint folder, e.g. apps/todo-sql/blueprint. Needed to write the plan.")
+@click.option("--out", default=None, type=click.Path(dir_okay=False, path_type=Path),
+              help="Write the plan here instead of <change>/blueprint/tasks.graph.yaml.")
+@click.option("--render", "do_render", is_flag=True,
+              help="Write <change>/tasks.md from the plan; an existing tasks.md is first copied to "
+                   "tasks-<timestamp>.md and its ticked tasks stay ticked.")
+@click.option("--check", "do_check", is_flag=True,
+              help="Compare the task ids in tasks.md with the plan's; exit 1 on any difference; writes nothing.")
+def tasks(change_dir: Path, base_dir: Path | None, out: Path | None, do_render: bool, do_check: bool) -> None:
+    """The task plan of a change: derive it, render it to tasks.md, or check the two agree.
+
+    Without --render or --check: one task per node the blueprint patch adds, changes or removes, in the blueprint's
+    build order, each with its test files and the scenario ids it covers, written to
+    <change>/blueprint/tasks.graph.yaml (needs --base). The plan is a normal graph (`appgraph validate`, `appgraph
+    order` work on it). Manual tasks already in the file (no `generated: true`) are kept; a manual task that depends on
+    a task no longer in the plan stops the run, and nothing is written. Only the plan file is written.
+
+    --render: write tasks.md, the checklist OpenSpec's apply works through. tasks.md is the live state, so an existing
+    one whose content would change is copied to tasks-<timestamp>.md first, and tasks ticked there are ticked in the
+    new file (matched by the id in each line's comment). --check: read-only; lists ids that are in only one of
+    tasks.md and the plan.
+
+    \b
+    Examples:
+      appgraph tasks --change ~/openspec/graph-store/openspec/changes/app-graph__add-notes --base apps/todo-sql/blueprint
+      appgraph tasks --change ~/openspec/graph-store/openspec/changes/app-graph__add-notes --render
+      appgraph tasks --change ~/openspec/graph-store/openspec/changes/app-graph__add-notes --check
+    """
+    from . import tasks as tasks_lib
+    if do_render and do_check:
+        _fail("--render and --check are separate runs; pick one")
+        return
+    try:
+        if do_check:
+            res = tasks_lib.check_tasks_md(change_dir)
+            for i in res.not_in_plan:
+                click.echo(f"in tasks.md, not in the plan: {i}")
+            for i in res.not_in_md:
+                click.echo(f"in the plan, not in tasks.md: {i}")
+            if res.ok:
+                click.echo("tasks.md and the plan list the same tasks")
+            sys.exit(0 if res.ok else 1)
+        if do_render:
+            r = tasks_lib.render_tasks_md(change_dir)
+            if not r.written:
+                click.echo(f"{r.path} already matches the plan; nothing written")
+                return
+            click.echo(f"Wrote {r.path}")
+            if r.archived:
+                click.echo(f"Archived the previous file as {r.archived.name}; {len(r.carried)} ticked task(s) carried over"
+                           + ("" if r.had_ids else " (it had no task ids, so no ticks)"))
+            for i in r.dropped:
+                click.echo(f"NOTE: {i} was ticked and is no longer in the plan; not carried over")
+            return
+        if base_dir is None:
+            _fail("--base is required to write the plan")
+            return
+        target, plan = tasks_lib.write_plan(change_dir, base_dir, out)
+    except ToolFailed as e:
+        _fail(str(e))
+        return
+    nodes = plan.data["form"]["nodes"]
+    generated = [n for n in nodes.values() if n.get("generated")]
+    click.echo(f"Wrote {target}: {len(generated)} task(s), {len(nodes) - len(generated)} manual")
+    for w in plan.warnings:
+        click.echo(f"WARNING: {w}")
+    for old, new in plan.renames:
+        click.echo(f"NOTE: {old} was removed and {new} added with the same file; a rename?")
+    for tid, deps in sorted(plan.dependents.items()):
+        click.echo(f"NOTE: {tid} is used by untouched {', '.join(sorted(deps))}; check they still fit")
+
+
+# ---------------------------------------------------------------------------
+# gate  (before `openspec archive`)
+# ---------------------------------------------------------------------------
+
+@main.command(short_help="Check a change's blueprint, code, tests and tasks agree before it is archived.")
+@click.argument("change_dir", type=click.Path(exists=True, file_okay=False, path_type=Path))
+@click.option("--blueprint", "blueprint_dir", required=True, type=click.Path(exists=True, file_okay=False, path_type=Path),
+              help="The app's blueprint folder, e.g. apps/todo-sql/blueprint.")
+@click.option("--base", "base_ref", default=None, metavar="REF",
+              help="Git ref the code changes are measured from (default: the merge base with main, else HEAD).")
+@click.option("--repo", "repo", default=Path("."), show_default=True, type=click.Path(exists=True, file_okay=False, path_type=Path),
+              help="The code repo.")
+@click.option("--specs", "specs", multiple=True, type=click.Path(exists=True, file_okay=False, path_type=Path),
+              help="Extra spec folders for the scenario trace (default: the store's openspec/specs beside the change). "
+                   "Repeatable.")
+@click.option("--skip", "skip", multiple=True, metavar="CHECK",
+              help="Skip a check (named in the output): patch-landed, blueprint-validates, scenario-trace, "
+                   "tasks-complete, code-maps-to-nodes. Repeatable.")
+def gate(change_dir: Path, blueprint_dir: Path, base_ref: str | None, repo: Path, specs: tuple[Path, ...],
+         skip: tuple[str, ...]) -> None:
+    """The pre-archive gate for CHANGE_DIR (the change folder).
+
+    Runs every check and prints one PASS/FAIL line each, with reasons; exits 1 if any fails. Changes no file.
+
+    \b
+      patch-landed         each file under <change>/blueprint/ is identical to the app's blueprint file
+      blueprint-validates  every graph under the blueprint validates (imports and call contracts included)
+      scenario-trace       no covers: id of the change's capabilities matches no scenario
+      tasks-complete       every task in tasks.md is ticked (the one that runs this gate excepted) and tasks.md matches
+                           the plan
+      code-maps-to-nodes   each source file changed since --base under the app folder belongs to a node the change
+                           touched; unowned files must be listed under a top-level gate_ignore: in the blueprint
+
+    \b
+    Example:
+      appgraph gate ~/openspec/graph-store/openspec/changes/app-graph__add-notes --blueprint apps/todo-sql/blueprint
+    """
+    from . import gate as gate_lib
+    spec_dirs = list(specs)
+    store_specs = change_dir.resolve().parent.parent / "specs"
+    if store_specs.is_dir() and store_specs not in spec_dirs:
+        spec_dirs.append(store_specs)
+    try:
+        results = gate_lib.run_gate(change_dir, blueprint_dir, repo, base_ref, spec_dirs, skip)
+    except ToolFailed as e:
+        _fail(str(e))
+        return
+    for r in results:
+        label = {"pass": "PASS", "fail": "FAIL", "skip": "SKIP"}[r.status]
+        first, *rest = r.lines or [""]
+        click.echo(f"{label} {r.name}" + (f"  {first}" if first else ""))
+        for line in rest:
+            click.echo(f"       {line}")
+    failed = [r.name for r in results if r.failed]
+    click.echo(f"\n{len(results) - len(failed)} of {len(results)} checks ok" + (f"; failed: {', '.join(failed)}" if failed else ""))
+    sys.exit(1 if failed else 0)
 
 
 # ---------------------------------------------------------------------------

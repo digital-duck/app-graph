@@ -169,3 +169,11 @@ Cautions: an archive nobody reads is a write-only log, so `config.yaml` should s
   it should be tried before it is fixed.
 - Does OpenSpec's archive step know about blueprint files? Almost certainly not, so the task list carries that duty
   until a hook or a small `appgraph` command takes it over.
+
+## Update 2026-12-16: the tooling that closes the drift gap
+
+The "still process only" notes in the tables above are now covered by commands (see `docs/DEV/BUILD/open-app-spec.md`,
+changes `app-graph__add-scenario-trace`, `-tasks-graph`, `-tasks-md-render`, `-archive-gate`): `appgraph trace` links
+spec scenarios to the tests that check them, `appgraph tasks` derives `tasks.graph.yaml` and `tasks.md` from the
+blueprint patch, and `appgraph gate` runs before `openspec archive` and fails when code changed without its blueprint
+node, a `covers:` id is stale, or a task is open. The last task of every change should be: run `appgraph gate`.

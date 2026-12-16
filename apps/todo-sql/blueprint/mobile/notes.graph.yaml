@@ -3,6 +3,7 @@
 # project notes: the server decides who may change a note (can_edit).
 domain: software/mobile/expo
 tech_profile: react_native_expo
+capabilities: [app-graph/mobile-notes]
 
 blueprint:
   id: todo_sql_mobile_notes
@@ -232,6 +233,11 @@ verification:
   - node: notes_screen
     backend: jest
     tests: tests/notes.test.tsx
+    covers:
+      - app-graph/mobile-notes#notes-tab-and-list/open-the-tab
+      - app-graph/mobile-notes#notes-tab-and-list/no-notes
+      - app-graph/mobile-notes#search-and-filter/search
+      - app-graph/mobile-notes#search-and-filter/tag
   - node: note_screen
     backend: jest
     tests: tests/noteDetail.test.tsx
