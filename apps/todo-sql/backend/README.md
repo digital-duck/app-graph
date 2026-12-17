@@ -20,7 +20,7 @@ An admin exports from the **Data** page (or `GET /admin/export`) and, after star
 ## Running the server
 
 ```bash
-uvicorn app.main:app --reload
+APP_SECRET_KEY=$GRAPH_APP_SECRET_KEY uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 ```
 
 The API is served at http://localhost:8000, with OpenAPI docs at http://localhost:8000/docs.
@@ -32,6 +32,8 @@ Set `APP_SECRET_KEY` (at least 32 bytes) to the key that signs access tokens:
 ```bash
 export APP_SECRET_KEY="$(python3 -c 'import secrets; print(secrets.token_urlsafe(48))')"
 ```
+
+see `~/projects/digital-duck/zinets/docs/graph-vision/todo-sql/readme.md` for APP_SECRET_KEY
 
 Without it a random key is used and everyone is signed out when the server restarts. Tokens last 24 hours.
 

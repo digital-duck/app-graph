@@ -1,5 +1,7 @@
 # Project Manager (todo-sql)
 
+> **Moved on, 2026-12-13.** Development continues in its own repo, **[workbook](https://github.com/digital-duck/workbook)** (local: `~/projects/digital-duck/workbook`), bootstrapped as a snapshot copy of this folder at app-graph commit `461dd69` (no history carried over). This folder stays here as the reference example of an app built with `appgraph`, together with its archived OpenSpec history in graph-store (`app-graph__*-todo-sql-*` changes and the `app-graph/mobile-*`, `web-*` and `todo-sql-deployment` specs). New work (more entities, a calendar, the cloud deploy, files, reminders, notifications) goes to workbook, under `workbook__...` changes; do not expect changes made there to appear here. The cloud-deploy files (`deploy/`) were copied too; the deploy itself has not been done.
+
 A project management app growing out of `apps/todo`: a Vue frontend, a FastAPI backend and SQLite, with the database declared in [SQL migrations](backend/app/migrations/) (no ORM) and the UI styled by [style sheets](frontend/src/styles/). It has accounts, projects with members and roles, and tasks inside projects with an assignee, status, priority and due date, shown as a list, a board or a timeline, grouped into milestones and ordered by dependencies, with tags, full-text search, progress reports, notes (notes, articles, videos, books, links, tasks), comments, a change history and contacts; see the [roadmap](../../docs/DEV/readme-todo-sql.md).
 
 ## Blueprint layout

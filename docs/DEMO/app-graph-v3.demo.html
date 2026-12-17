@@ -1,0 +1,522 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>app-graph v3</title>
+<style>
+  :root {
+    --ink: #1c2330; --muted: #5b6678; --paper: #fbfbfa; --line: #dfe3ea;
+    --blue: #4f8df5; --gray: #8a919c; --green: #2e9e6b; --orange: #e8913a; --red: #d8473f;
+    --code-bg: #0f1623; --code-ink: #dbe4f3;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #e9ebef; color: var(--ink);
+    font: 26px/1.42 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .deck { position: fixed; inset: 0 0 4.5vh 0; display: grid; place-items: center; }
+  .slide { display: none; width: min(96vw, 158vh); height: min(54vw, 89vh); background: var(--paper);
+    border-radius: 14px; box-shadow: 0 8px 40px rgba(20,30,50,.18); padding: 4.2% 5.5% 3.5%;
+    flex-direction: column; overflow: hidden; position: relative; }
+  .slide.on { display: flex; }
+  h1 { font-size: 2.5em; line-height: 1.1; margin: 0 0 .3em; letter-spacing: -.02em; }
+  h2 { font-size: 1.7em; margin: 0 0 .5em; letter-spacing: -.01em; }
+  h2::after { content: ""; display: block; width: 64px; height: 4px; background: var(--blue); border-radius: 2px; margin-top: .25em; }
+  h3 { font-size: 1.05em; margin: 0 0 .3em; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .06em; }
+  p { margin: 0 0 .6em; }
+  ul { margin: 0; padding-left: 1.1em; }
+  li { margin: .3em 0; }
+  li > ul { font-size: .82em; margin-top: .1em; }
+  li::marker { color: var(--blue); }
+  .sub { color: var(--muted); font-size: 1.15em; }
+  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 3%; align-items: start; flex: 1; min-height: 0; }
+  .cols.wide-left { grid-template-columns: 1.25fr 1fr; }
+  .cols.wide-right { grid-template-columns: 1fr 1.25fr; }
+  pre, code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+  code { background: #eef0f4; padding: .05em .35em; border-radius: 4px; font-size: .88em; }
+  pre { background: var(--code-bg); color: var(--code-ink); padding: .7em .9em; border-radius: 10px; font-size: .66em; line-height: 1.45;
+    margin: 0 0 .6em; overflow: hidden; white-space: pre; }
+  pre .c { color: #7d8ba3; } pre .k { color: #8cc4ff; } pre .s { color: #a5e3b4; } pre .h { color: #ffcf7a; }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: .6em .9em; }
+  .tag { display: inline-block; font-size: .62em; font-weight: 700; padding: .12em .6em; border-radius: 99px; color: #fff; vertical-align: middle; }
+  .t-gen { background: var(--blue); } .t-io { background: var(--gray); } .t-sol { background: var(--green); }
+  .t-ctl { background: var(--orange); } .t-safe { background: var(--red); }
+  table { border-collapse: collapse; width: 100%; font-size: .92em; }
+  th, td { text-align: left; padding: .35em .6em; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; font-size: .85em; text-transform: uppercase; letter-spacing: .05em; }
+  .big { font-size: 1.5em; line-height: 1.3; }
+  .center { text-align: center; }
+  .grow { flex: 1; min-height: 0; }
+  .foot { position: absolute; left: 5.5%; right: 5.5%; bottom: 1.8%; display: flex; justify-content: space-between;
+    color: #9aa3b2; font-size: .5em; }
+  .foot a { color: inherit; text-decoration: underline; }
+  .refs a { color: var(--blue); display: block; }
+  .refs li { font-size: .78em; }
+  .quiet { color: var(--muted); }
+  .good { color: var(--green); font-weight: 600; } .bad { color: var(--red); font-weight: 600; }
+  .demo { border-left: 6px solid var(--orange); background: #fff6ea; border-radius: 0 10px 10px 0; padding: .5em .9em; margin-bottom: .7em; font-size: .85em; }
+  .demo b { color: var(--orange); letter-spacing: .06em; font-size: .8em; text-transform: uppercase; }
+  .stack > * { margin-bottom: .45em; }
+  svg { max-width: 100%; height: auto; }
+  svg text { font: 600 13px system-ui, sans-serif; }
+  #bar { position: fixed; left: 0; top: 0; height: 4px; background: var(--blue); width: 0; transition: width .2s; z-index: 5; }
+  #nav { position: fixed; left: 50%; bottom: 8px; transform: translateX(-50%); display: flex; gap: 6px; z-index: 6; }
+  #nav button { font: 600 14px system-ui, sans-serif; min-width: 44px; padding: 6px 12px; border-radius: 8px; border: 1px solid #c9ced8;
+    background: #fff; color: var(--ink); cursor: pointer; }
+  #nav button:hover { background: #eef2fb; border-color: var(--blue); }
+  #nav button:disabled { opacity: .4; cursor: default; background: #fff; border-color: #c9ced8; }
+  #nav #pdf { margin-left: 10px; }
+  #nav #tocbtn { margin-right: 10px; }
+  #hud { position: fixed; right: 14px; bottom: 10px; font-size: 13px; color: #7d8696; z-index: 5; }
+  .toc { columns: 3; column-gap: 3%; list-style: none; margin: 0; padding: 0; font-size: .8em; }
+  .toc li { break-inside: avoid; margin: .22em 0; padding: .12em .3em; border-radius: 6px; cursor: pointer; display: flex; gap: .6em; }
+  .toc li:hover { background: #eef2fb; }
+  .toc .n { color: var(--blue); font-weight: 700; min-width: 1.6em; text-align: right; }
+  .notes { display: none; }
+  #notes-box { display: none; }
+  body.show-notes #notes-box { display: block; position: fixed; left: 0; right: 0; bottom: 0; max-height: 34vh; overflow: auto;
+    background: #141a26; color: #d7deeb; padding: 14px 6vw; font-size: 17px; line-height: 1.5; z-index: 9; }
+  @page { size: 13.333in 7.5in; margin: 0; }
+  @media print {
+    html, body { background: #fff; height: auto; font-size: 24px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    .deck { position: static; display: block; }
+    .slide { display: flex !important; width: 13.333in; height: 7.5in; border-radius: 0; box-shadow: none; break-after: page; page-break-after: always; }
+    .slide:last-child { break-after: auto; page-break-after: auto; }
+    pre { font-size: .58em; }       /* the page is smaller than the screen: keep code lines inside their box */
+    #bar, #hud, #nav, .notes, #notes-box { display: none !important; }
+  }
+</style>
+</head>
+<body data-title="app-graph v3">
+<div id="bar"></div>
+<div id="nav">
+  <button id="tocbtn" title="Outline (T)">TOC</button>
+  <button id="first" title="First slide (Home)">&lt;&lt;</button>
+  <button id="prev" title="Previous slide (←)">&lt;</button>
+  <button id="next" title="Next slide (→ or space)">&gt;</button>
+  <button id="last" title="Last slide (End)">&gt;&gt;</button>
+  <button id="pdf" title="Opens the print dialog: choose Save as PDF, landscape, margins None, and tick Background graphics">PDF</button>
+</div>
+<div id="hud">← → or space · T outline · F fullscreen · N notes · O overview</div>
+<div class="deck" id="deck">
+<section class="slide">
+  <div style="margin:auto 0">
+    <h1>app-graph</h1>
+    <p class="big">Spec-driven development: <br/>OpenSpec for the process <br/> the blueprint for the structure.</p>
+    <p class="sub">v3 · trace, task plan, archive gate, grouped CLI, OpenSpec schema, agent skills</p>
+    <p class="quiet" style="margin-top:3.2em"><a href="mailto:wen.gong.research@gmail.com" style="color:inherit">wen.gong.research@gmail.com</a></p>
+  </div>
+  <div class="foot"><span><a href="https://github.com/digital-duck/app-graph" target="_blank" rel="noopener">https://github.com/digital-duck/app-graph</a></span><span></span></div>
+  <aside class="notes">v2 showed app-graph building eight apps from blueprints. v3 is about the process around the blueprint: app-graph now works with OpenSpec as one spec-driven flow, from the first proposal to the archive check, and it ships skills so an AI coding agent can drive it.</aside>
+</section>
+
+<section class="slide" id="outline">
+  <h2>Outline</h2>
+  <ol class="toc" id="toc"></ol>
+  <aside class="notes">The outline lists every slide title; click a line to jump.</aside>
+</section>
+
+<section class="slide">
+  <h2>What is new since v2</h2>
+  <div class="cols">
+    <ul>
+      <li><b>Scenario trace</b>: which test checks which OpenSpec scenario.</li>
+      <li><b>Task plan</b>: the task list is derived from the blueprint patch.</li>
+      <li><b>tasks.md render</b>: ticks survive a re-plan.</li>
+      <li><b>Archive gate</b>: one check before <code>openspec archive</code>.</li>
+    </ul>
+    <ul>
+      <li><b>Verb groups</b>: <code>appgraph change</code> and <code>appgraph blueprint</code>.</li>
+      <li><b>OpenSpec inside appgraph</b>: <code>appgraph openspec ...</code> and an <code>app-graph</code> workflow schema.</li>
+      <li><b>Agent skills</b>: four slash commands for AI coding agents.</li>
+      <li>Same CLI name: <code>appgraph</code> (alias <code>agr</code>).</li>
+    </ul>
+  </div>
+  <aside class="notes">Six additions since v2. The first four close the gap between an OpenSpec change and the blueprint. The last two make the whole thing easy to use: one command line, and skills for coding agents.</aside>
+</section>
+
+<section class="slide">
+  <h2>Two specs, one flow</h2>
+  <div class="cols wide-left">
+    <ul>
+      <li><b>OpenSpec</b> owns process and behaviour: proposal, scenarios, design, apply, archive.</li>
+      <li>The <b>blueprint</b> owns structure: components, contracts, the tests that prove them.</li>
+      <li>appgraph ties them: <code>trace</code> links scenarios to tests, <code>tasks</code> derives the task list, <code>gate</code> checks before archive.</li>
+      <li>appgraph does not replace OpenSpec; plan, design and change work goes to <code>openspec</code>.</li>
+    </ul>
+    <div class="card"><svg viewBox="0 0 560 330" width="100%" role="img" aria-label="OpenSpec artifacts feed the blueprint patch, which feeds the task plan, apply and the gate">
+  <defs><marker id="ar" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#8a919c"/></marker></defs>
+  <g fill="#fff" stroke-width="2">
+    <rect x="10" y="10" width="120" height="44" rx="8" stroke="#4f8df5"/><text x="70" y="37" text-anchor="middle" fill="#1c2330">proposal</text>
+    <rect x="150" y="10" width="120" height="44" rx="8" stroke="#4f8df5"/><text x="210" y="37" text-anchor="middle" fill="#1c2330">specs</text>
+    <rect x="290" y="10" width="120" height="44" rx="8" stroke="#4f8df5"/><text x="350" y="37" text-anchor="middle" fill="#1c2330">design</text>
+    <rect x="150" y="100" width="260" height="44" rx="8" stroke="#2e9e6b" fill="#eafaf2"/><text x="280" y="127" text-anchor="middle" fill="#1c2330">blueprint patch (*.graph.yaml)</text>
+    <rect x="150" y="190" width="260" height="44" rx="8" stroke="#2e9e6b" fill="#eafaf2"/><text x="280" y="217" text-anchor="middle" fill="#1c2330">tasks.md, derived from the patch</text>
+    <rect x="10" y="276" width="120" height="44" rx="8" stroke="#4f8df5"/><text x="70" y="303" text-anchor="middle" fill="#1c2330">apply</text>
+    <rect x="150" y="276" width="260" height="44" rx="8" stroke="#2e9e6b" fill="#eafaf2"/><text x="280" y="303" text-anchor="middle" fill="#1c2330">gate: appgraph change gate</text>
+    <rect x="430" y="276" width="120" height="44" rx="8" stroke="#4f8df5"/><text x="490" y="303" text-anchor="middle" fill="#1c2330">archive</text>
+  </g>
+  <g stroke="#8a919c" stroke-width="2" fill="none" marker-end="url(#ar)">
+    <path d="M130 32 H148"/><path d="M270 32 H288"/><path d="M210 54 V98"/><path d="M350 54 V76 H280 V98"/>
+    <path d="M280 144 V188"/><path d="M200 234 V255 H70 V274"/><path d="M130 298 H148"/><path d="M410 298 H428"/>
+  </g>
+  <text x="430" y="40" fill="#5b6678" font-size="12">blue: OpenSpec</text>
+  <text x="430" y="58" fill="#2e9e6b" font-size="12">green: appgraph</text>
+</svg></div>
+  </div>
+  <aside class="notes">This is the whole flow. Blue boxes are OpenSpec steps, green boxes are appgraph. The blueprint patch sits between the design and the task list: the tasks are derived from it, not written by hand. The gate runs after apply and before archive.</aside>
+</section>
+
+<section class="slide">
+  <h2>Scenario trace: which test checks which requirement</h2>
+  <div class="cols">
+    <ul>
+      <li>A scenario id is <code>&lt;capability&gt;#&lt;requirement&gt;/&lt;scenario&gt;</code>, lower-cased, with hyphens.</li>
+      <li>A blueprint test lists the ids it checks under <code>covers:</code>.</li>
+      <li><code>appgraph change trace</code> reports uncovered scenarios and unknown ids (a renamed heading). Exit 1 on an unknown id; <code>--strict</code> also fails on an uncovered scenario.</li>
+    </ul>
+    <div>
+      <div class="demo"><b>Real output</b> on the todo-sql mobile notes graph</div>
+      <pre>$ appgraph change trace notes.graph.yaml --specs .../specs
+trace: 9 scenario(s) in app-graph/mobile-notes;
+       4 covered, 5 uncovered, 0 unknown
+uncovered (no verification entry claims these):
+  app-graph/mobile-notes#read-a-note/open-a-link
+  app-graph/mobile-notes#writing-notes/add-a-personal-note
+  app-graph/mobile-notes#writing-notes/blank-title
+  ...</pre>
+    </div>
+  </div>
+  <aside class="notes">The ids need no markers in the spec: they come from the headings. If a heading is renamed, the old id shows as unknown, which is the point. On the real notes graph, four of nine scenarios have a test, and the five that do not are listed.</aside>
+</section>
+
+<section class="slide">
+  <h2>Task plan: derived, not written</h2>
+  <div class="cols">
+    <ul>
+      <li>The change folder holds the blueprint patch as whole files, laid out like the app's blueprint.</li>
+      <li><code>appgraph change tasks --change DIR --base apps/&lt;app&gt;/blueprint</code> writes <code>tasks.graph.yaml</code>: one task per added, changed or removed node, in build order.</li>
+      <li>Each task carries its files, tests and <code>covers</code>. Prose-only edits make no task.</li>
+      <li>Manual tasks (runbooks, phone checks) are kept on every run.</li>
+    </ul>
+    <div>
+      <div class="demo"><b>Real output</b> after one line of one contract was edited</div>
+      <pre>$ appgraph change tasks --change chg --base apps/todo-sql/blueprint
+Wrote chg/blueprint/tasks.graph.yaml: 1 task(s), 0 manual
+NOTE: notes_api is used by untouched note_fields,
+      note_new_screen, note_screen, notes_screen;
+      check they still fit</pre>
+      <p class="quiet" style="font-size:.8em">One edited contract, one task, and a warning about the four nodes that depend on it.</p>
+    </div>
+  </div>
+  <aside class="notes">The plan is an ordinary graph, so validate and order work on it. The note about untouched dependents is the useful part: it is the blast radius of the edit.</aside>
+</section>
+
+<section class="slide">
+  <h2>tasks.md keeps its ticks</h2>
+  <div class="cols">
+    <ul>
+      <li><code>--render</code> writes OpenSpec's numbered checklist. Only <code>openspec apply</code> ticks it.</li>
+      <li>Each line ends with an id comment, so a reworded or renumbered task keeps its tick.</li>
+      <li>Never overwritten silently: the old file is first copied to <code>tasks-&lt;timestamp&gt;.md</code>.</li>
+      <li><code>--check</code> lists ids found in only one of the plan and <code>tasks.md</code>.</li>
+    </ul>
+    <div>
+      <div class="demo"><b>Real output</b> of <code>--render</code></div>
+      <pre># Tasks
+
+## 1. mobile/notes
+
+- [ ] 1.1 Update notes_api (src/notesApi.ts);
+      verify: tests/notesApi.test.ts pass
+      &lt;!-- id: notes_api --&gt;</pre>
+    </div>
+  </div>
+  <aside class="notes">OpenSpec apply parses checkbox lines. The id comment is invisible to it but lets appgraph match a task across re-plans.</aside>
+</section>
+
+<section class="slide">
+  <h2>Archive gate: check before openspec archive</h2>
+  <div class="cols">
+    <ul>
+      <li>Read-only. One PASS or FAIL line per check; all run; exit 1 if any fails.</li>
+      <li><b>patch-landed</b>: the blueprint patch is in the app's blueprint.</li>
+      <li><b>blueprint-validates</b>: every graph, imports and call contracts included.</li>
+      <li><b>scenario-trace</b>: no stale <code>covers:</code> id.</li>
+      <li><b>tasks-complete</b>: all ticked, and in step with the plan.</li>
+      <li><b>code-maps-to-nodes</b>: every changed source file belongs to a touched node.</li>
+    </ul>
+    <div>
+      <div class="demo"><b>Real output</b> on a change that is not finished</div>
+      <pre>FAIL patch-landed  mobile/notes.graph.yaml:
+     differs from the app's blueprint file
+PASS blueprint-validates  37 graph file(s) checked
+PASS scenario-trace  the change has no spec delta
+FAIL tasks-complete  not ticked: 1.1 Update notes_api
+PASS code-maps-to-nodes  0 changed source file(s)
+
+3 of 5 checks ok;
+failed: patch-landed, tasks-complete</pre>
+    </div>
+  </div>
+  <aside class="notes">This is the check that was missing: the top-bar change had code and tests change while the blueprint did not. Here the gate correctly refuses a change whose patch has not landed and whose task is not ticked.</aside>
+</section>
+
+<section class="slide">
+  <h2>One CLI, grouped</h2>
+  <div class="cols">
+    <div class="stack">
+      <h3>Before</h3>
+      <div class="card">14+ flat commands:<br><code>validate order report drift prettify trace tasks gate build extract ...</code></div>
+      <h3>Now</h3>
+      <div class="card"><code>appgraph change</code> tasks, gate, trace<br><code>appgraph blueprint</code> validate, order, report, drift, prettify<br><code>build extract new-app ide tools diagram openspec</code></div>
+    </div>
+    <ul>
+      <li>The old names still work, as hidden aliases of the same commands. No script or doc breaks.</li>
+      <li>The name <code>appgraph</code> (alias <code>agr</code>) is kept; a rename to <code>appspec</code> was considered and dropped.</li>
+      <li><code>appgraph change</code> is the blueprint side of an OpenSpec change only.</li>
+      <li>Tests assert old and new names give the same output and exit code.</li>
+    </ul>
+  </div>
+  <aside class="notes">Grouping gives the commands a place in the flow: change commands for a change, blueprint commands for a blueprint. Because the old names remain as aliases, nothing that already calls appgraph needs to change.</aside>
+</section>
+
+<section class="slide">
+  <h2>openspec is a first-class command</h2>
+  <div class="cols">
+    <ul>
+      <li><code>appgraph openspec ARGS...</code> runs the <code>openspec</code> CLI: same arguments, working directory, streams and exit status.</li>
+      <li>One addition: <code>new change NAME</code> gets <code>--schema app-graph</code> unless you pass <code>--schema</code>.</li>
+      <li>Why not a config default? With a shared store, the store's <code>config.yaml</code> decides and applies to every repo, so the repo's own setting is ignored. We tried it.</li>
+      <li>Skills that call <code>openspec</code> directly do not get the default; a rule in <code>CLAUDE.md</code> covers them.</li>
+    </ul>
+    <div>
+      <pre>$ agr openspec new change my-change
+appgraph: using --schema app-graph
+          (pass --schema to override)
+Created change 'my-change'
+Schema: app-graph
+
+$ agr openspec status --change my-change</pre>
+    </div>
+  </div>
+  <aside class="notes">The passthrough means one command covers both halves of the flow, without appgraph re-implementing OpenSpec. It is forwarded unchanged except for the one default.</aside>
+</section>
+
+<section class="slide">
+  <h2>The app-graph workflow schema</h2>
+  <div class="cols">
+    <ul>
+      <li>An OpenSpec schema is a small file: artifacts, what each generates, what it requires, and an instruction for the agent.</li>
+      <li>Ours: <b>proposal, specs, design, blueprint, tasks</b>. Tasks need the blueprint, so the order is enforced by <code>openspec status</code>.</li>
+      <li>A schema cannot run commands. Its instruction text tells the agent to run <code>appgraph change tasks</code>, <code>--render</code>, <code>trace</code> and <code>gate</code>.</li>
+      <li>A change with no blueprint effect writes only <code>blueprint/NONE.md</code>.</li>
+    </ul>
+    <div class="card stack">
+      <h3>Install</h3>
+      <div><code>appgraph tools install-openspec-schema</code></div>
+      <div class="quiet">goes to the user schema folder, so every OpenSpec root can use it; used only where a change is created with <code>--schema app-graph</code></div>
+      <h3>Status</h3>
+      <div>OpenSpec marks <code>schema</code> experimental; we depend on it, with the skills as the way out</div>
+    </div>
+  </div>
+  <aside class="notes">The schema is where the flow lives, so the skills do not have to repeat it. We tested it on scratch roots: validate passes, status shows each artifact blocked until the one before exists, and apply tracks tasks.md as before.</aside>
+</section>
+
+<section class="slide">
+  <h2>Agent skills: slash commands for AI coding agents</h2>
+  <div class="cols">
+    <table>
+      <tr><th>Skill</th><th>For</th></tr>
+      <tr><td style="white-space:nowrap"><code>/appgraph-blueprint</code></td><td>write and edit a blueprint: the format, and the validate, order, drift loop</td></tr>
+      <tr><td style="white-space:nowrap"><code>/appgraph-change</code></td><td>an OpenSpec change that changes the blueprint; defers to the schema</td></tr>
+      <tr><td style="white-space:nowrap"><code>/appgraph-extract</code></td><td>draft a blueprint from an existing repo</td></tr>
+      <tr><td style="white-space:nowrap"><code>/appgraph-build</code></td><td>generate and test code from a blueprint</td></tr>
+    </table>
+    <ul>
+      <li>Shipped as package data; <code>appgraph tools install-skills [--link]</code> puts them in <code>~/.agents/skills</code> and links them for Claude Code.</li>
+      <li>opencode and pi read <code>~/.agents/skills</code> too, per their docs.</li>
+      <li>A test fails if a skill names a command the CLI does not have.</li>
+    </ul>
+  </div>
+  <aside class="notes">The blueprint skill matters most: it carries the format knowledge the CLI cannot give an agent. The change skill is deliberately thin because the schema already has the steps. The command-name test keeps all four honest when a command is renamed.</aside>
+</section>
+
+<section class="slide">
+  <h2>openspec-ui: human decisions, on the record</h2>
+  <div class="cols">
+    <ul>
+      <li>OpenSpec is the auditable layer between a person and a coding agent. <b>openspec-ui</b> adds <b>mandatory, recorded decision points</b>.</li>
+      <li>Five gates: <code>proposal</code>, <code>design</code>, <code>tasks</code>, <code>before_apply</code>, <code>after_tests</code>. The agent <b>cannot pass a gate</b> until a person approves or requests changes.</li>
+      <li>Every decision (who, when, which gate, comment, test result) is a <b>file committed with the change</b>; the database is only an index.</li>
+      <li>The agent works in its own git worktree; a review console shows each artifact and collects the decision.</li>
+    </ul>
+    <div class="card stack">
+      <h3>With app-graph</h3>
+      <div><b>appgraph gate</b>: a machine checks that code, tests and blueprint agree.</div>
+      <div><b>openspec-ui</b>: a person is on record approving the proposal, design, tasks and test result.</div>
+      <div class="quiet">Together: automated checks plus an audit trail of who approved what.</div>
+      <h3>Status</h3>
+      <div>Proof of concept: local, single user. The idea is not fully worked out.</div>
+    </div>
+  </div>
+  <aside class="notes">This answers a question executives ask: after an incident, who approved this and on what evidence? appgraph checks consistency automatically. openspec-ui records the human decisions at fixed points, as committed files next to the change, so the history is reviewable. It is a proof of concept for one user on one machine, and the design is still open.</aside>
+</section>
+
+<section class="slide">
+  <h2>We practiced what we preach</h2>
+  <div class="cols">
+    <ul>
+      <li>The agent-skills work was itself an OpenSpec change on the new schema: <code>app-graph__add-agent-skills</code>.</li>
+      <li>Explore, then a proposal, one new capability with five requirements, a design, a <code>NONE.md</code> blueprint, and tasks.</li>
+      <li>The skills' own test caught a skill that named a fixed workspace path, which the spec forbids.</li>
+      <li>The same change found two real problems: openspec 2.3.0 rejects <code>__</code> in change names, and a store makes the repo's schema setting inert.</li>
+    </ul>
+    <div class="card stack">
+      <h3>Result</h3>
+      <div>9 of 11 tasks done and committed</div>
+      <div>the rest: a live walk-through of each slash command</div>
+      <div class="quiet">the CLI tests and the skills tests pass</div>
+    </div>
+  </div>
+  <aside class="notes">Dogfooding is the test of the flow. It paid for itself twice: the portability test and two issues with OpenSpec 2.3.0 that we would not have found on paper.</aside>
+</section>
+
+<section class="slide">
+  <h2>How to try it</h2>
+  <div class="cols">
+    <div>
+      <pre>pip install app-graph
+appgraph tools install-openspec-schema
+appgraph tools install-skills
+
+agr openspec new change my-change
+agr openspec status --change my-change
+agr change trace graph.yaml --specs specs/
+agr change tasks --change DIR --base BLUEPRINT
+agr change tasks --change DIR --render
+agr change gate DIR --blueprint BLUEPRINT</pre>
+    </div>
+    <ul>
+      <li>Needs the <code>openspec</code> CLI (2.3 or later).</li>
+      <li>In Claude Code, restart after installing the skills, then type <code>/appgraph-</code>.</li>
+      <li>The flow is written up in the project's <code>docs/DEV/BUILD/open-app-spec.md</code>.</li>
+    </ul>
+  </div>
+  <aside class="notes">Three installs and then the usual flow. The commands in the left box are the real ones; DIR is the change folder and BLUEPRINT the app blueprint folder.</aside>
+</section>
+
+<section class="slide">
+  <h2>What is not done yet</h2>
+  <ul>
+    <li>The slash commands are <b>not yet walked through live</b> in an agent on a scratch app (task 4.2 of the change is open).</li>
+    <li>opencode and pi are read from their documentation, <b>not tried</b>.</li>
+    <li><code>openspec schema</code> is <b>experimental</b>; how <code>validate</code> and <code>archive</code> treat a custom artifact is not fully checked.</li>
+    <li>The gate has nothing to compare for a change whose blueprint is <code>NONE.md</code>, such as this one.</li>
+    <li>Two build tests fail in the full suite (a data-server start and a todo-sql migration reference); not investigated here.</li>
+    <li>Still Alpha (0.2.0); everything in v2's list of open items still stands.</li>
+  </ul>
+  <aside class="notes">These are the honest gaps. The most important is the live walk-through: the tests check command names, but only a run in a real agent shows whether the prose leads it to do the right thing.</aside>
+</section>
+
+<section class="slide">
+  <h2>References</h2>
+  <ul class="refs">
+    <li><a href="https://github.com/digital-duck/app-graph">github.com/digital-duck/app-graph</a></li>
+    <li><a href="https://github.com/Fission-AI/openspec">github.com/Fission-AI/openspec</a></li>
+    <li><a href="https://github.com/digital-duck/openspec-ui">github.com/digital-duck/openspec-ui</a></li>
+    <li>docs/DEV/BUILD/open-app-spec.md: the plan, decisions and research notes</li>
+    <li>OpenSpec changes in the graph-store: <code>app-graph__add-scenario-trace</code>, <code>add-tasks-graph</code>, <code>add-tasks-md-render</code>, <code>add-archive-gate</code>, <code>add-agent-skills</code></li>
+    <li>docs/DEMO/app-graph-v2.demo.html: the previous deck</li>
+  </ul>
+  <aside class="notes">Everything in this deck is in the repository and the shared graph-store.</aside>
+</section>
+
+<section class="slide">
+  <div style="margin:auto 0">
+    <h1>Questions?</h1>
+    <p class="sub"><a href="https://github.com/digital-duck/app-graph" target="_blank" rel="noopener">https://github.com/digital-duck/app-graph</a></p>
+  </div>
+  <aside class="notes">Thank you. Happy to take questions about the trace, the task plan, the gate, the schema or the skills.</aside>
+</section>
+</div>
+
+<script>
+(function () {
+  // the outline slide is built from the other slides' titles, so it cannot drift when a slide is added or renamed
+  (function () {
+    const all = [...document.querySelectorAll('.slide')], toc = document.getElementById('toc');
+    if (!toc) return;
+    all.forEach((sl, k) => {
+      const h = sl.querySelector('h2');
+      if (!h || sl === toc.closest('.slide')) return;
+      const li = document.createElement('li');
+      li.innerHTML = '<span class="n">' + (k + 1) + '</span><span>' + h.innerHTML + '</span>';
+      li.onclick = e => { e.stopPropagation(); window.__show && window.__show(k); };
+      toc.appendChild(li);
+    });
+  })();
+  const slides = [...document.querySelectorAll('.slide')];
+  const bar = document.getElementById('bar');
+  let i = Math.min(Math.max(parseInt(location.hash.slice(1), 10) - 1 || 0, 0), slides.length - 1);
+  let overview = false;
+
+  function notesBox() {
+    let box = document.getElementById('notes-box');
+    if (!box) { box = document.createElement('div'); box.id = 'notes-box'; document.body.appendChild(box); }
+    const aside = slides[i].querySelector('.notes');
+    box.innerHTML = aside ? aside.innerHTML : '';
+  }
+  function show(n) {
+    i = Math.min(Math.max(n, 0), slides.length - 1);
+    slides.forEach((s, k) => s.classList.toggle('on', k === i));
+    ['first', 'prev'].forEach(id => document.getElementById(id).disabled = i === 0);
+    ['next', 'last'].forEach(id => document.getElementById(id).disabled = i === slides.length - 1);
+    bar.style.width = ((i + 1) / slides.length * 100) + '%';
+    history.replaceState(null, '', '#' + (i + 1));
+    notesBox();
+    // page number in the corner of every slide but the first
+    slides.forEach((s, k) => {
+      let f = s.querySelector('.foot');
+      if (!f && k > 0) { f = document.createElement('div'); f.className = 'foot'; f.innerHTML = '<span></span><span></span>'; f.firstElementChild.textContent = document.body.dataset.title; s.appendChild(f); }
+      if (f && k > 0) f.lastElementChild.textContent = (k + 1) + ' / ' + slides.length;
+    });
+  }
+  window.__show = show;
+  function toggleOverview() {
+    overview = !overview;
+    const deck = document.getElementById('deck');
+    if (overview) {
+      deck.style.cssText = 'position:static;display:grid;grid-template-columns:repeat(3,1fr);gap:14px;padding:14px;place-items:start';
+      slides.forEach((s, k) => { s.classList.add('on'); s.style.cssText = 'width:100%;height:auto;aspect-ratio:16/9;font-size:9px;cursor:pointer'; s.onclick = () => { toggleOverview(); show(k); }; });
+      document.documentElement.style.overflow = 'auto'; document.body.style.overflow = 'auto';
+    } else {
+      deck.style.cssText = '';
+      slides.forEach(s => { s.style.cssText = ''; s.onclick = null; });
+      document.documentElement.style.overflow = ''; document.body.style.overflow = '';
+      show(i);
+    }
+  }
+  const go = (id, f) => document.getElementById(id).addEventListener('click', e => { e.stopPropagation(); if (!overview) f(); });
+  const outline = Math.max(0, slides.findIndex(s => s.id === 'outline'));
+  go('tocbtn', () => show(outline)); go('first', () => show(0)); go('prev', () => show(i - 1)); go('next', () => show(i + 1)); go('last', () => show(slides.length - 1));
+  document.getElementById('pdf').addEventListener('click', () => { if (overview) toggleOverview(); window.print(); });
+  document.addEventListener('keydown', e => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (['ArrowRight', 'PageDown', ' ', 'Enter'].includes(e.key)) { e.preventDefault(); if (!overview) show(i + 1); }
+    else if (['ArrowLeft', 'PageUp', 'Backspace'].includes(e.key)) { e.preventDefault(); if (!overview) show(i - 1); }
+    else if (e.key === 't' || e.key === 'T') { if (!overview) show(outline); }
+    else if (e.key === 'Home') show(0);
+    else if (e.key === 'End') show(slides.length - 1);
+    else if (e.key === 'f' || e.key === 'F') { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen(); }
+    else if (e.key === 'n' || e.key === 'N') document.body.classList.toggle('show-notes');
+    else if (e.key === 'o' || e.key === 'O' || e.key === 'Escape' && overview) toggleOverview();
+  });
+  document.addEventListener('click', e => {
+    if (overview || e.target.closest('a, button, pre')) return;
+    show(e.clientX > innerWidth / 2 ? i + 1 : i - 1);
+  });
+  show(i);
+})();
+</script>
+</body>
+</html>
