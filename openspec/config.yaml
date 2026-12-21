@@ -1,5 +1,4 @@
-store: graph-store
-
+store: app-graph
 schema: spec-driven
 
 # Project context (optional)
